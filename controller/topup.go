@@ -26,9 +26,10 @@ import (
 func GetTopUpInfo(c *gin.Context) {
 	complianceConfirmed := operation_setting.IsPaymentComplianceConfirmed()
 
-	// 获取支付方式
+	// 获取支付方式。易支付商户未配置完整时不能广告其支付方式；
+	// 其他直连支付方式在下面按各自配置追加。
 	payMethods := operation_setting.PayMethods
-	if !complianceConfirmed {
+	if !complianceConfirmed || !isEpayTopUpEnabled() {
 		payMethods = []map[string]string{}
 	}
 

@@ -257,6 +257,64 @@ func TestGetTopUpInfoListsAlipayOnlyWhenFullyEnabled(t *testing.T) {
 	}
 }
 
+func TestGetTopUpInfoHidesEpayMethodsWhenEpayNotConfigured(t *testing.T) {
+	confirmPaymentComplianceForTest(t)
+	originalEnabled := setting.AlipayEnabled
+	originalAppId := setting.AlipayAppId
+	originalPrivateKey := setting.AlipayPrivateKey
+	originalPublicKey := setting.AlipayPublicKey
+	originalPayAddress := operation_setting.PayAddress
+	originalEpayID := operation_setting.EpayId
+	originalEpayKey := operation_setting.EpayKey
+	originalPayMethods := operation_setting.PayMethods
+	t.Cleanup(func() {
+		setting.AlipayEnabled = originalEnabled
+		setting.AlipayAppId = originalAppId
+		setting.AlipayPrivateKey = originalPrivateKey
+		setting.AlipayPublicKey = originalPublicKey
+		operation_setting.PayAddress = originalPayAddress
+		operation_setting.EpayId = originalEpayID
+		operation_setting.EpayKey = originalEpayKey
+		operation_setting.PayMethods = originalPayMethods
+	})
+
+	setting.AlipayEnabled = true
+	setting.AlipayAppId = "app"
+	setting.AlipayPrivateKey = "private"
+	setting.AlipayPublicKey = "public"
+	operation_setting.PayAddress = ""
+	operation_setting.EpayId = ""
+	operation_setting.EpayKey = ""
+	operation_setting.PayMethods = []map[string]string{{"type": "alipay"}}
+
+	payMethodTypes := func() []string {
+		recorder := httptest.NewRecorder()
+		context, _ := gin.CreateTestContext(recorder)
+		context.Request = httptest.NewRequest(http.MethodGet, "/api/user/topup/info", nil)
+		GetTopUpInfo(context)
+		require.Equal(t, http.StatusOK, recorder.Code)
+		var response struct {
+			Data struct {
+				PayMethods []map[string]string `json:"pay_methods"`
+			} `json:"data"`
+		}
+		require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response))
+		types := make([]string, 0, len(response.Data.PayMethods))
+		for _, method := range response.Data.PayMethods {
+			types = append(types, method["type"])
+		}
+		return types
+	}
+
+	assert.NotContains(t, payMethodTypes(), "alipay")
+	assert.Contains(t, payMethodTypes(), model.PaymentMethodAlipay)
+
+	operation_setting.PayAddress = "https://pay.example.com"
+	operation_setting.EpayId = "epay_id"
+	operation_setting.EpayKey = "epay_key"
+	assert.Contains(t, payMethodTypes(), "alipay")
+}
+
 func TestGetOptionsRedactsAlipayKeys(t *testing.T) {
 	common.OptionMapRWMutex.Lock()
 	originalOptionMap := common.OptionMap
