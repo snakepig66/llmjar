@@ -15,3 +15,8 @@ export function safeRedirect(raw: string | undefined, fallback: string): string 
     return fallback
   }
 }
+
+/** Same-tab navigation seam for external payment cashier redirects. */
+export function assignWindowLocation(url: string): void {
+  window.location.assign(url)
+}

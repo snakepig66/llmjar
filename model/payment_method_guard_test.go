@@ -309,6 +309,74 @@ func TestRechargeEpayRejectsQuotaOverflowBeforeCompletingOrder(t *testing.T) {
 	assert.Equal(t, common.TopUpStatusPending, getTopUpStatusForPaymentGuardTest(t, order.TradeNo))
 }
 
+func createAlipayTestOrder(t *testing.T, userId int, tradeNo string, provider string, status string) TopUp {
+	t.Helper()
+	topUp := TopUp{
+		UserId:          userId,
+		Amount:          10,
+		Money:           10.0,
+		TradeNo:         tradeNo,
+		PaymentMethod:   PaymentMethodAlipay,
+		PaymentProvider: provider,
+		CreateTime:      common.GetTimestamp(),
+		Status:          status,
+	}
+	require.NoError(t, DB.Create(&topUp).Error)
+	return topUp
+}
+
+func TestRechargeAlipayCreditsPaidQuotaExactlyOnce(t *testing.T) {
+	truncateTables(t)
+
+	oldQuotaPerUnit := common.QuotaPerUnit
+	common.QuotaPerUnit = 500000
+	t.Cleanup(func() { common.QuotaPerUnit = oldQuotaPerUnit })
+
+	user := insertUserForPaymentGuardTest(t, 601, 0)
+	user.GiftQuota = 3
+	require.NoError(t, DB.Save(user).Error)
+	order := createAlipayTestOrder(t, user.Id, "ALIPAYTESTONCE", PaymentProviderAlipay, common.TopUpStatusPending)
+
+	alreadyDone, err := RechargeAlipay(order.TradeNo, "127.0.0.1")
+	require.NoError(t, err)
+	assert.False(t, alreadyDone)
+	assert.Equal(t, 10*500000, getUserQuotaForPaymentGuardTest(t, user.Id))
+
+	var reloadedUser User
+	require.NoError(t, DB.Select("quota", "gift_quota").Where("id = ?", user.Id).First(&reloadedUser).Error)
+	assert.Equal(t, 3, reloadedUser.GiftQuota)
+
+	reloaded := GetTopUpByTradeNo(order.TradeNo)
+	require.NotNil(t, reloaded)
+	assert.Equal(t, common.TopUpStatusSuccess, reloaded.Status)
+	assert.NotZero(t, reloaded.CompleteTime)
+
+	alreadyDone, err = RechargeAlipay(order.TradeNo, "127.0.0.1")
+	require.NoError(t, err)
+	assert.True(t, alreadyDone)
+	assert.Equal(t, 10*500000, getUserQuotaForPaymentGuardTest(t, user.Id))
+}
+
+func TestRechargeAlipayRejectsForeignAndNonPendingOrders(t *testing.T) {
+	truncateTables(t)
+
+	user := insertUserForPaymentGuardTest(t, 602, 7)
+
+	t.Run("order from another payment provider", func(t *testing.T) {
+		order := createAlipayTestOrder(t, user.Id, "ALIPAYTESTEPAY", PaymentProviderEpay, common.TopUpStatusPending)
+		_, err := RechargeAlipay(order.TradeNo, "127.0.0.1")
+		assert.ErrorIs(t, err, ErrPaymentMethodMismatch)
+		assert.Equal(t, 7, getUserQuotaForPaymentGuardTest(t, user.Id))
+	})
+
+	t.Run("order that is not pending", func(t *testing.T) {
+		order := createAlipayTestOrder(t, user.Id, "ALIPAYTESTEXPIRED", PaymentProviderAlipay, common.TopUpStatusExpired)
+		_, err := RechargeAlipay(order.TradeNo, "127.0.0.1")
+		assert.ErrorIs(t, err, ErrTopUpStatusInvalid)
+		assert.Equal(t, 7, getUserQuotaForPaymentGuardTest(t, user.Id))
+	})
+}
+
 func TestRechargeEpayEnforcesFinalWalletQuotaLimit(t *testing.T) {
 	oldQuotaPerUnit := common.QuotaPerUnit
 	common.QuotaPerUnit = 500000

@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
 import { copy } from '@/copy'
 import { ApiError } from '@/lib/api'
 import { formatYuan } from '@/lib/money'
+import { assignWindowLocation } from '@/lib/navigation'
 import { formatDateTime } from '@/lib/time'
 import {
   Button,
@@ -25,9 +26,11 @@ import {
 
 import {
   redeemCode,
+  fetchAlipayTradeStatus,
   fetchTopUpRecord,
   fetchWalletTransactionsCsv,
   quoteTopupAmount,
+  requestAlipayTopup,
   requestEpayTopup,
   topupInfoQuery,
   walletFlowQuery,
@@ -434,6 +437,9 @@ function RechargePanel() {
 
   const methods = info.data?.pay_methods ?? []
   const amountOptions = info.data?.amount_options ?? []
+  const onlineTopupEnabled = Boolean(
+    info.data?.enable_online_topup || info.data?.enable_alipay_topup,
+  )
   const amountValue = Number(amount)
   const amountValid = Number.isInteger(amountValue) && amountValue > 0
   const selectedMethod = methods.find((item) => item.type === method)
@@ -447,7 +453,7 @@ function RechargePanel() {
   const quote = useQuery({
     queryKey: ['console', 'topup-quote', amountValue, method],
     queryFn: () => quoteTopupAmount(amountValue),
-    enabled: Boolean(info.data?.enable_online_topup) && amountValid && amountValue >= minAmount,
+    enabled: methods.length > 0 && onlineTopupEnabled && amountValid && amountValue >= minAmount,
     retry: false,
     staleTime: 0,
   })
@@ -491,6 +497,29 @@ function RechargePanel() {
     }
     setSubmitting(true)
     try {
+      if (method === 'alipay_direct') {
+        const client =
+          typeof window.matchMedia === 'function' &&
+          window.matchMedia('(max-width: 768px)').matches
+            ? 'wap'
+            : 'pc'
+        const payment = await requestAlipayTopup(value, client)
+        if (!payment?.data?.pay_url || !payment.data.trade_no) {
+          throw new ApiError(200, undefined, page.recharge.errors.failed)
+        }
+        sessionStorage.setItem(
+          'mp:last-topup',
+          JSON.stringify({
+            trade_no: payment.data.trade_no,
+            provider: 'alipay',
+            at: Date.now(),
+          }),
+        )
+        toast.show({ title: page.recharge.redirecting, tone: 'success' })
+        assignWindowLocation(payment.data.pay_url)
+        return
+      }
+
       const payment = await requestEpayTopup(value, method)
       if (!payment?.url || !payment.data) {
         throw new ApiError(200, undefined, page.recharge.errors.failed)
@@ -525,7 +554,7 @@ function RechargePanel() {
         <h2 className="text-title font-semibold tracking-tight text-ink">
           {page.recharge.title}
         </h2>
-        {info.data?.enable_online_topup && methods.length > 0 ? (
+        {onlineTopupEnabled && methods.length > 0 ? (
           <Tag tone="brand">
             {methods.find((item) => item.type === method)?.name ?? methods[0]?.name}
           </Tag>
@@ -542,7 +571,7 @@ function RechargePanel() {
         </div>
       ) : info.isError ? (
         <ErrorBlock className="mt-4" error={info.error} onRetry={() => void info.refetch()} />
-      ) : !info.data.enable_online_topup || methods.length === 0 ? (
+      ) : !onlineTopupEnabled || methods.length === 0 ? (
         <>
           <p className="mt-2 text-meta leading-6 text-ink-3">
             {page.recharge.unavailableBody}
@@ -689,11 +718,13 @@ function TopupReturnWatcher() {
   useEffect(() => {
     if (topup !== 'returning') return
     let tradeNo = ''
+    let provider = 'epay'
     try {
       const raw = sessionStorage.getItem('mp:last-topup')
       if (raw) {
-        const parsed = JSON.parse(raw) as { trade_no?: unknown }
+        const parsed = JSON.parse(raw) as { trade_no?: unknown; provider?: unknown }
         if (typeof parsed.trade_no === 'string') tradeNo = parsed.trade_no
+        if (typeof parsed.provider === 'string') provider = parsed.provider
       }
     } catch {
       // A corrupt entry is equivalent to a missing one.
@@ -709,15 +740,22 @@ function TopupReturnWatcher() {
     const tick = async () => {
       attempts += 1
       try {
-        const record = await fetchTopUpRecord(tradeNo)
+        const status =
+          provider === 'alipay'
+            ? await fetchAlipayTradeStatus(tradeNo)
+            : (await fetchTopUpRecord(tradeNo))?.status
         if (cancelled) return
-        if (record?.status === 'success') {
+        if (status === 'success') {
           setState('success')
           sessionStorage.removeItem('mp:last-topup')
           await Promise.all([
             queryClient.invalidateQueries({ queryKey: ['console', 'wallet'] }),
             queryClient.invalidateQueries({ queryKey: ['console', 'wallet-transactions'] }),
           ])
+          return
+        }
+        if (provider === 'alipay' && status === 'closed') {
+          setState('timeout')
           return
         }
       } catch {

@@ -17,6 +17,8 @@ import { ApiError, api } from '@/lib/api'
 import { getSession } from '@/lib/session'
 
 import type {
+  AlipayPayment,
+  AlipayTradeStatus,
   ConsoleKey,
   CreateKeyInput,
   CreateKeyResult,
@@ -404,6 +406,28 @@ export async function requestEpayTopup(
     amount,
     payment_method: paymentMethod,
   })
+}
+
+/** POST /user/alipay/pay — create a direct Alipay cashier redirect. */
+export async function requestAlipayTopup(
+  amount: number,
+  client: 'pc' | 'wap',
+): Promise<AlipayPayment> {
+  return api.post<AlipayPayment>('/user/alipay/pay', {
+    amount,
+    payment_method: 'alipay_direct',
+    client,
+  })
+}
+
+/** GET /user/alipay/status — actively query Alipay and settle a paid order. */
+export async function fetchAlipayTradeStatus(
+  tradeNo: string,
+): Promise<AlipayTradeStatus['data']['status']> {
+  const payload = await api.get<AlipayTradeStatus>('/user/alipay/status', {
+    query: { trade_no: tradeNo },
+  })
+  return payload.data.status
 }
 
 export const topUpRecordsQuery = (page = 1, pageSize = 10) =>
