@@ -610,7 +610,7 @@ function SettingsContent() {
               <p className="mt-1 text-caption leading-5 text-ink-3">
                 异步通知地址：{paymentCallbackBase || '<回调地址>'}/api/alipay/notify。
                 充值方式在完成支付合规确认后才会对用户显示；合规确认位于旧版运营后台
-                /ops-legacy → 系统设置 → 计费 → 支付设置。
+                /ops-legacy → 系统设置 → 计费与支付 → 支付网关。
               </p>
               <div className="mt-3 space-y-3">
                 <ToggleRow

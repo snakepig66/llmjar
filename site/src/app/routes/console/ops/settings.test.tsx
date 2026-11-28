@@ -134,7 +134,7 @@ describe('ops settings page', () => {
 
     expect((await screen.findByLabelText('支付宝应用私钥') as HTMLTextAreaElement).value).toBe('')
     expect(screen.getByText(/\/api\/alipay\/notify/)).toBeTruthy()
-    expect(screen.getByText(/\/ops-legacy → 系统设置 → 计费 → 支付设置/)).toBeTruthy()
+    expect(screen.getByText(/\/ops-legacy → 系统设置 → 计费与支付 → 支付网关/)).toBeTruthy()
 
     fireEvent.change(screen.getByLabelText('支付宝 App ID'), {
       target: { value: '2021000000000001' },
