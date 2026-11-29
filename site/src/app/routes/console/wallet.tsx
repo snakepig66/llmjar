@@ -464,7 +464,7 @@ function RechargePanel() {
     if (!data) return
     setMethod((current) => {
       if (current) return current
-      const preferred = data.pay_methods?.find((item) => item.type === 'alipay')
+      const preferred = data.pay_methods?.find((item) => item.type === 'alipay_direct')
       return preferred?.type ?? data.pay_methods?.[0]?.type ?? ''
     })
     setAmount((current) => {

@@ -117,7 +117,9 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
     return jsonResponse({ message: 'success', data: { status: alipayStatus } })
   }
   if (url === '/api/user/amount' && init?.method === 'POST') {
-    return jsonResponse({ success: true, data: '10' })
+    // The real backend answers gin.H{"message","data"} without the boolean
+    // success flag, so the api helper cannot unwrap this as an envelope.
+    return jsonResponse({ message: 'success', data: '10' })
   }
   if (url.startsWith('/api/marketplace/wallet/transactions')) {
     transactionUrls.push(url)
