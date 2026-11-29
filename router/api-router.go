@@ -271,6 +271,15 @@ func SetApiRouter(router *gin.Engine) {
 			optionRoute.GET("/waffo-pancake/subscription-product-options", controller.ListWaffoPancakeSubscriptionProductOptions)
 		}
 
+		// Built-in Devin gateway console (operator session required); the page
+		// proxies to the loopback panel that holds the upstream credentials.
+		devinGatewayRoute := apiRouter.Group("/devin-gateway")
+		devinGatewayRoute.Use(middleware.AdminAuth())
+		{
+			devinGatewayRoute.GET("/status", controller.GetDevinGatewayStatus)
+			devinGatewayRoute.POST("/switch", controller.SwitchDevinGatewayModel)
+		}
+
 		// Custom OAuth provider management (root only)
 		customOAuthRoute := apiRouter.Group("/custom-oauth-provider")
 		customOAuthRoute.Use(middleware.RootAuth())

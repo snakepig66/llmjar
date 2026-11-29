@@ -172,6 +172,10 @@ function ModelBoard({
                     <dd className="tabular-nums text-ink-2">{formatCount(item.requests)}</dd>
                   </div>
                   <div className="flex items-baseline gap-1">
+                    <dt>{page.models.buyers}</dt>
+                    <dd className="tabular-nums text-ink-2">{formatCount(item.buyers)}</dd>
+                  </div>
+                  <div className="flex items-baseline gap-1">
                     <dt>{page.models.success}</dt>
                     <dd
                       className={cn(
@@ -263,6 +267,10 @@ function SellerBoard({
                   <div className="flex items-baseline gap-1">
                     <dt>{page.sellers.requests}</dt>
                     <dd className="tabular-nums text-ink-2">{formatCount(item.requests)}</dd>
+                  </div>
+                  <div className="flex items-baseline gap-1">
+                    <dt>{page.sellers.buyers}</dt>
+                    <dd className="tabular-nums text-ink-2">{formatCount(item.buyers)}</dd>
                   </div>
                   <div className="flex items-baseline gap-1">
                     <dt>{page.sellers.success}</dt>

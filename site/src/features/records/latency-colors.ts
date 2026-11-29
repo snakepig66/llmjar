@@ -44,6 +44,13 @@ export function getFirstTokenColor(ms: number): LatencyColor {
   return DANGER
 }
 
+/** 生成速度（token/s）→ 颜色。 */
+export function getThroughputColor(tokensPerSecond: number): LatencyColor {
+  if (tokensPerSecond >= 30) return OK
+  if (tokensPerSecond >= 15) return WARN
+  return DANGER
+}
+
 /** 总耗时（毫秒）→ 颜色；输出 token 足够多时按吞吐量判定。 */
 export function getTotalLatencyColor(
   ms: number,
@@ -56,8 +63,5 @@ export function getTotalLatencyColor(
     if (seconds < 30) return WARN
     return DANGER
   }
-  const tokensPerSecond = completionTokens / seconds
-  if (tokensPerSecond >= 30) return OK
-  if (tokensPerSecond >= 15) return WARN
-  return DANGER
+  return getThroughputColor(completionTokens / seconds)
 }
