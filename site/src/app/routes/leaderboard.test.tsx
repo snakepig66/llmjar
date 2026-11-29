@@ -32,6 +32,7 @@ function defaultFixtures(): Fixtures {
           rank: 1,
           model: 'deepseek-chat',
           requests: 321,
+          buyers: 18,
           success_rate_milli: 995,
           avg_latency_ms: 420,
           tokens: 12_000,
@@ -40,6 +41,7 @@ function defaultFixtures(): Fixtures {
           rank: 2,
           model: 'gpt-4o',
           requests: 210,
+          buyers: 12,
           success_rate_milli: 1000,
           avg_latency_ms: 1800,
           tokens: 5_000,
@@ -48,6 +50,7 @@ function defaultFixtures(): Fixtures {
           rank: 3,
           model: 'claude-sonnet',
           requests: 50,
+          buyers: 4,
           success_rate_milli: -1,
           avg_latency_ms: 0,
           tokens: 300,
@@ -56,6 +59,7 @@ function defaultFixtures(): Fixtures {
           rank: 4,
           model: 'gemini-pro',
           requests: 8,
+          buyers: 2,
           success_rate_milli: 875,
           avg_latency_ms: 950,
           tokens: 90,
@@ -66,6 +70,7 @@ function defaultFixtures(): Fixtures {
           rank: 1,
           model: 'qwen-max',
           requests: 900,
+          buyers: 33,
           success_rate_milli: 990,
           avg_latency_ms: 600,
           tokens: 40_000,
@@ -78,6 +83,7 @@ function defaultFixtures(): Fixtures {
           rank: 1,
           alias: '分享者 #a1b2',
           requests: 321,
+          buyers: 18,
           success_rate_milli: 995,
           income_micro: 42_500_000,
         },
@@ -85,6 +91,7 @@ function defaultFixtures(): Fixtures {
           rank: 2,
           alias: '分享者 #b2c3',
           requests: 120,
+          buyers: 7,
           success_rate_milli: -1,
           income_micro: 1_000_000,
         },
@@ -94,6 +101,7 @@ function defaultFixtures(): Fixtures {
           rank: 1,
           alias: '分享者 #d4e5',
           requests: 800,
+          buyers: 25,
           success_rate_milli: 980,
           income_micro: 99_000_000,
         },
@@ -198,6 +206,7 @@ describe('leaderboard page', () => {
 
     const first = screen.getByText('deepseek-chat').closest('li')!
     expect(first.textContent).toContain('321')
+    expect(first.textContent).toContain('付费买家18')
     expect(first.textContent).toContain('99.5%')
     expect(first.textContent).toContain('420ms')
     expect(first.textContent).toContain('12,000')
@@ -212,6 +221,7 @@ describe('leaderboard page', () => {
 
     const seller = screen.getByText('分享者 #a1b2').closest('li')!
     expect(seller.textContent).toContain('¥42.50')
+    expect(seller.textContent).toContain('付费买家18')
     expect(seller.textContent).toContain('99.5%')
 
     // -1 means "no sample", never 0%.

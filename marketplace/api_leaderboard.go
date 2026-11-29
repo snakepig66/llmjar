@@ -153,8 +153,8 @@ const (
 
 // modelLeaderboardItem is one model's aggregate over the requested window.
 // Buyers is the deduplicated paid-buyer count the board ranks by; Requests is
-// kept for compatibility and carries the same deduplicated count. IncomeMicro
-// is the settlement amount after the per-buyer cap.
+// the real number of qualifying requests. IncomeMicro is the settlement amount
+// after the per-buyer cap.
 type modelLeaderboardItem struct {
 	Rank             int    `json:"rank"`
 	Model            string `json:"model"`
@@ -299,6 +299,12 @@ func computeModelLeaderboard(db *gorm.DB, now time.Time, windowName string, wind
 		if a.income != b.income {
 			return compareInt64Desc(a.income, b.income)
 		}
+		if a.agg.reqCount != b.agg.reqCount {
+			return compareInt64Desc(a.agg.reqCount, b.agg.reqCount)
+		}
+		if a.agg.tokens != b.agg.tokens {
+			return compareInt64Desc(a.agg.tokens, b.agg.tokens)
+		}
 		return strings.Compare(a.model, b.model)
 	})
 	if len(scores) > limit {
@@ -310,7 +316,7 @@ func computeModelLeaderboard(db *gorm.DB, now time.Time, windowName string, wind
 			Rank:             i + 1,
 			Model:            score.model,
 			Buyers:           score.buyers,
-			Requests:         score.buyers,
+			Requests:         score.agg.reqCount,
 			SuccessRateMilli: rateMilli(score.agg.reqCount, score.agg.successCount),
 			Tokens:           score.agg.tokens,
 			IncomeMicro:      score.income,
@@ -369,7 +375,8 @@ func getModelLeaderboard(c *gin.Context) {
 
 // sellerLeaderboardItem is one anonymized seller board row. SellerID is
 // deliberately absent: the seller appears only as Alias. Buyers is the
-// deduplicated paid-buyer count; Requests mirrors it for compatibility.
+// deduplicated paid-buyer count; Requests is the real number of qualifying
+// requests.
 type sellerLeaderboardItem struct {
 	Rank             int    `json:"rank"`
 	Alias            string `json:"alias"`
@@ -476,6 +483,9 @@ func computeSellerLeaderboard(db *gorm.DB, now time.Time, windowName string, win
 		if a.income != b.income {
 			return compareInt64Desc(a.income, b.income)
 		}
+		if a.agg.reqCount != b.agg.reqCount {
+			return compareInt64Desc(a.agg.reqCount, b.agg.reqCount)
+		}
 		return compareInt64Desc(b.sellerID, a.sellerID)
 	})
 	if len(scores) > limit {
@@ -487,7 +497,7 @@ func computeSellerLeaderboard(db *gorm.DB, now time.Time, windowName string, win
 			Rank:             i + 1,
 			Alias:            sellerAlias(score.sellerID),
 			Buyers:           score.buyers,
-			Requests:         score.buyers,
+			Requests:         score.agg.reqCount,
 			SuccessRateMilli: rateMilli(score.agg.reqCount, score.agg.successCount),
 			IncomeMicro:      score.income,
 		})

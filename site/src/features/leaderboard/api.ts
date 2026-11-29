@@ -18,7 +18,10 @@ export type LeaderboardRange = '24h' | '7d'
 export interface ModelLeaderboardItem {
   rank: number
   model: string
+  /** Real qualifying request count over the window. */
   requests: number
+  /** Deduplicated paid-buyer count used by the anti-gaming ranking. */
+  buyers: number
   /** Thousandths of a percent: 995 = 99.5%; -1 = no sample. */
   success_rate_milli: number
   /** Average relay latency in milliseconds; 0 = no sample. */
@@ -40,7 +43,10 @@ export interface SellerLeaderboardItem {
   rank: number
   /** Anonymized server-side, e.g. "分享者 #a1b2". */
   alias: string
+  /** Real qualifying request count over the window. */
   requests: number
+  /** Deduplicated paid-buyer count used by the anti-gaming ranking. */
+  buyers: number
   /** Thousandths of a percent; -1 = no sample. */
   success_rate_milli: number
   /** Seller income in micro-yuan. */
