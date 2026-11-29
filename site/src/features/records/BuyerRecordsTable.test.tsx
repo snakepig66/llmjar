@@ -74,6 +74,7 @@ describe('BuyerRecordsTable', () => {
 
     expect(screen.getByText('0.80s')).toBeTruthy()
     expect(screen.getByText(/12\.4s/)).toBeTruthy()
+    expect(screen.getByText('40 t/s')).toBeTruthy()
     expect(screen.getByText('¥0.60')).toBeTruthy()
     expect(screen.queryByText('¥0.90')).toBeNull()
     expect(screen.queryByText('省 33.3%')).toBeNull()
@@ -124,6 +125,7 @@ describe('BuyerRecordsTable', () => {
     expect(within(row).getByText('进行中')).toBeTruthy()
     expect(within(row).getAllByText('-').length).toBe(2)
     expect(within(row).getByText('0.0s')).toBeTruthy()
+    expect(within(row).queryByText(/t\/s/)).toBeNull()
     expect(within(row).getByText('¥ 0')).toBeTruthy()
     expect(within(row).getByText('消耗')).toBeTruthy()
   })

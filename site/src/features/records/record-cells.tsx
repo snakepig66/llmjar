@@ -5,7 +5,7 @@ import { formatDateTime } from '@/lib/time'
 import { ModelName } from '@/ui/model-name'
 import { cn } from '@/lib/cn'
 
-import { getFirstTokenColor, getTotalLatencyColor } from './latency-colors'
+import { getFirstTokenColor, getThroughputColor, getTotalLatencyColor } from './latency-colors'
 
 /** Formats a number with standard commas (e.g. 294,938). */
 export function formatNum(n: number | undefined | null): string {
@@ -261,6 +261,8 @@ export function TimingMetricCell({
       : formatDuration(firstTokenMs)
 
   const totalTimeText = formatDuration(latencyMs)
+  const tokensPerSecond =
+    latencyMs > 0 && outputTokens > 0 ? outputTokens / (latencyMs / 1000) : null
 
   return (
     <div className={cn('flex items-stretch gap-2 whitespace-nowrap', className)}>
@@ -296,6 +298,22 @@ export function TimingMetricCell({
             {totalTimeText}
           </span>
         </div>
+        {tokensPerSecond !== null ? (
+          <div
+            className="flex items-baseline gap-1.5 whitespace-nowrap"
+            title="输出 token ÷ 总耗时"
+          >
+            <span className="text-ink-3 shrink-0 whitespace-nowrap">速度</span>
+            <span
+              className={cn(
+                'font-medium whitespace-nowrap',
+                getThroughputColor(tokensPerSecond).text,
+              )}
+            >
+              {Math.round(tokensPerSecond)} t/s
+            </span>
+          </div>
+        ) : null}
       </div>
     </div>
   )

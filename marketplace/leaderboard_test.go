@@ -114,11 +114,36 @@ func TestLeaderboardModelDedupesBuyerTraffic(t *testing.T) {
 	item := data.Items[0]
 	assert.Equal(t, "model-a", item.Model)
 	assert.Equal(t, int64(2), item.Buyers, "two distinct buyers, not four requests")
-	assert.Equal(t, int64(2), item.Requests, "Requests mirrors the deduplicated buyer count")
+	assert.Equal(t, int64(4), item.Requests, "Requests is the real request count")
 	assert.Equal(t, int64(1000), item.SuccessRateMilli)
 	assert.Equal(t, int64(8000), item.Tokens, "all qualifying tokens are still reported")
 	// Pre-cap settlement 400; 10% cap is 40 per buyer → 80 total.
 	assert.Equal(t, int64(80), item.IncomeMicro)
+}
+
+func TestLeaderboardZeroIncomeKeepsRealRequestCount(t *testing.T) {
+	f := newLeaderboardFixture(t)
+	now := time.Now()
+	// Zero-credit traffic has no paid-buyer score, but it is still real usage.
+	// The heavier z-model must not lose the tie to the alphabetically earlier a-model.
+	for i := range 3 {
+		seedBoardRequest(t, f.db, "free-z-"+time.Duration(i).String(), 100, 10011, "z-model",
+			RequestSuccess, 100, 1200, 800, 0, now.Add(-time.Hour))
+	}
+	seedBoardRequest(t, f.db, "free-a", 100, 10011, "a-model",
+		RequestSuccess, 100, 1200, 800, 0, now.Add(-time.Hour))
+
+	models := decodeLeaderboardData[modelLeaderboard](t, f.get(t, "/api/marketplace/leaderboard/models?range=24h"))
+	require.Len(t, models.Items, 2)
+	assert.Equal(t, "z-model", models.Items[0].Model)
+	assert.Equal(t, int64(3), models.Items[0].Requests)
+	assert.Equal(t, int64(0), models.Items[0].Buyers)
+	assert.Equal(t, int64(1), models.Items[1].Requests)
+
+	sellers := decodeLeaderboardData[sellerLeaderboard](t, f.get(t, "/api/marketplace/leaderboard/sellers?range=24h"))
+	require.Len(t, sellers.Items, 1)
+	assert.Equal(t, int64(4), sellers.Items[0].Requests)
+	assert.Equal(t, int64(0), sellers.Items[0].Buyers)
 }
 
 // TestLeaderboardBuyerContributionCap verifies a buyer contributing more than
@@ -232,7 +257,7 @@ func TestLeaderboardSellersAnonymized(t *testing.T) {
 	assert.Equal(t, 1, data.Items[0].Rank)
 	assert.Regexp(t, regexp.MustCompile(`^分享者 #[0-9a-f]{4}$`), data.Items[0].Alias)
 	assert.Equal(t, int64(2), data.Items[0].Buyers, "buyer 100 counts once")
-	assert.Equal(t, int64(2), data.Items[0].Requests)
+	assert.Equal(t, int64(4), data.Items[0].Requests, "Requests is the real request count")
 	assert.Equal(t, int64(750), data.Items[0].SuccessRateMilli, "3 successes of 4 qualifying requests")
 	assert.Equal(t, int64(60), data.Items[0].IncomeMicro, "buyer 100's 200 and buyer 101's 100 capped at 30 each")
 	assert.Equal(t, 2, data.Items[1].Rank)
