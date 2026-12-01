@@ -14,6 +14,17 @@ interface PayloadLog {
   response_truncated?: boolean
 }
 
+function formatPayloadText(value: string | undefined): string {
+  const text = value || ''
+  const trimmed = text.trim()
+  if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) return text
+  try {
+    return JSON.stringify(JSON.parse(trimmed), null, 2)
+  } catch {
+    return text
+  }
+}
+
 function compactId(id: string): string {
   if (!id) return '—'
   return id.length > 18 ? `…${id.slice(-16)}` : id
@@ -59,6 +70,39 @@ export function AdminLogDetailDrawer(props: {
     >
       <div className="space-y-7">
         <section>
+          <div className="flex items-center justify-between gap-3 border-b border-line pb-1.5">
+            <h3 className="text-meta font-medium text-ink">明文日志</h3>
+            {log.request_id ? <span className="font-mono text-caption text-ink-3">{compactId(log.request_id)}</span> : null}
+          </div>
+          {payload.isPending ? (
+            <p className="mt-3 text-meta text-ink-3">正在读取明文日志…</p>
+          ) : payload.isError || !payload.data ? (
+            <p className="mt-3 text-meta text-ink-3">
+              这条请求没有可用的明文日志；只记录开关开启后的 /v1 POST 中继请求，旧请求无法补录。
+            </p>
+          ) : (
+            <div className="mt-3 space-y-4">
+              <div>
+                <div className="mb-1 text-caption font-medium text-ink-3">
+                  请求明文{payload.data.request_truncated ? '（已截断）' : ''}
+                </div>
+                <pre className="max-h-72 overflow-auto rounded-lg border border-line bg-surface/70 p-3 font-mono text-caption leading-relaxed text-ink whitespace-pre-wrap break-all">
+                  {formatPayloadText(payload.data.request_body) || '无内容'}
+                </pre>
+              </div>
+              <div>
+                <div className="mb-1 text-caption font-medium text-ink-3">
+                  响应明文{payload.data.response_truncated ? '（已截断）' : ''}
+                </div>
+                <pre className="max-h-72 overflow-auto rounded-lg border border-line bg-surface/70 p-3 font-mono text-caption leading-relaxed text-ink whitespace-pre-wrap break-all">
+                  {formatPayloadText(payload.data.response_body) || '无内容'}
+                </pre>
+              </div>
+            </div>
+          )}
+        </section>
+
+        <section>
           <h3 className="border-b border-line pb-1.5 text-meta font-medium text-ink">基本信息</h3>
           <dl className="mt-3 grid grid-cols-1 gap-x-6 gap-y-3 text-meta sm:grid-cols-2">
             <div className="sm:col-span-2">
@@ -97,38 +141,7 @@ export function AdminLogDetailDrawer(props: {
           </dl>
         </section>
 
-        <section>
-          <div className="flex items-center justify-between gap-3 border-b border-line pb-1.5">
-            <h3 className="text-meta font-medium text-ink">明文日志</h3>
-            {log.request_id ? <span className="font-mono text-caption text-ink-3">{compactId(log.request_id)}</span> : null}
-          </div>
-          {payload.isPending ? (
-            <p className="mt-3 text-meta text-ink-3">正在读取明文日志…</p>
-          ) : payload.isError || !payload.data ? (
-            <p className="mt-3 text-meta text-ink-3">
-              这条请求没有可用的明文日志；只有开启「记录请求明文」后的 /v1 POST 中继请求会记录。
-            </p>
-          ) : (
-            <div className="mt-3 space-y-4">
-              <div>
-                <div className="mb-1 text-caption font-medium text-ink-3">
-                  请求明文{payload.data.request_truncated ? '（已截断）' : ''}
-                </div>
-                <pre className="max-h-72 overflow-auto rounded-lg border border-line bg-surface/70 p-3 font-mono text-caption leading-relaxed text-ink whitespace-pre-wrap break-all">
-                  {payload.data.request_body || '无内容'}
-                </pre>
-              </div>
-              <div>
-                <div className="mb-1 text-caption font-medium text-ink-3">
-                  响应明文{payload.data.response_truncated ? '（已截断）' : ''}
-                </div>
-                <pre className="max-h-72 overflow-auto rounded-lg border border-line bg-surface/70 p-3 font-mono text-caption leading-relaxed text-ink whitespace-pre-wrap break-all">
-                  {payload.data.response_body || '无内容'}
-                </pre>
-              </div>
-            </div>
-          )}
-        </section>
+
       </div>
     </Drawer>
   )
