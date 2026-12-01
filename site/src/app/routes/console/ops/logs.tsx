@@ -312,16 +312,28 @@ function LogsPage() {
                       />
                     </TableCell>
                     <TableCell className="text-center whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={(event) => {
-                          event.stopPropagation()
-                          setSelectedLog(row)
-                        }}
-                        className="inline-flex items-center justify-center rounded-md px-1.5 py-1 text-caption font-medium text-brand transition-colors hover:bg-brand/10"
-                      >
-                        查看
-                      </button>
+                      <div className="flex flex-col items-center gap-0.5">
+                        <button
+                          type="button"
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            setSelectedLog(row)
+                          }}
+                          className="inline-flex items-center justify-center rounded-md px-1.5 py-0.5 text-caption font-medium text-brand transition-colors hover:bg-brand/10"
+                        >
+                          查看
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            setSelectedLog(row)
+                          }}
+                          className="inline-flex items-center justify-center rounded-md px-1.5 py-0.5 text-caption font-medium text-emerald-600 transition-colors hover:bg-emerald-500/10"
+                        >
+                          明文
+                        </button>
+                      </div>
                     </TableCell>
                     <TableCell className="whitespace-nowrap">
                       <div className="flex min-w-0 flex-col gap-1">
