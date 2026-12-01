@@ -142,6 +142,18 @@ export function getConsoleNavIcon(to: string): ReactNode {
         </svg>
       )
 
+    case '/console/ops/payload-logs':
+      // 明文日志: document with visible text lines
+      return (
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M5 2.5h7l3 3v12H5z" />
+          <polyline points="12 2.5 12 5.5 15 5.5" />
+          <line x1="7.5" y1="9" x2="12.5" y2="9" />
+          <line x1="7.5" y1="12" x2="12.5" y2="12" />
+          <line x1="7.5" y1="15" x2="11" y2="15" />
+        </svg>
+      )
+
     case '/console/ops/channels':
       // 广场渠道: Sliders / Server rack
       return (

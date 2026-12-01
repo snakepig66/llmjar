@@ -60,6 +60,7 @@ import { Route as ConsoleOpsChannelsRouteImport } from './routes/console/ops/cha
 import { Route as ConsoleOpsLogsRouteImport } from './routes/console/ops/logs'
 import { Route as ConsoleOpsMetricsRouteImport } from './routes/console/ops/metrics'
 import { Route as ConsoleOpsModelsRouteImport } from './routes/console/ops/models'
+import { Route as ConsoleOpsPayloadLogsRouteImport } from './routes/console/ops/payload-logs'
 import { Route as ConsoleOpsPlazaRouteImport } from './routes/console/ops/plaza'
 import { Route as ConsoleOpsPricingRouteImport } from './routes/console/ops/pricing'
 import { Route as ConsoleOpsRequestPoliciesRouteImport } from './routes/console/ops/request-policies'
@@ -334,6 +335,11 @@ const ConsoleOpsModelsRoute = ConsoleOpsModelsRouteImport.update({
   path: '/models',
   getParentRoute: () => ConsoleOpsRoute,
 } as any)
+const ConsoleOpsPayloadLogsRoute = ConsoleOpsPayloadLogsRouteImport.update({
+  id: '/payload-logs',
+  path: '/payload-logs',
+  getParentRoute: () => ConsoleOpsRoute,
+} as any)
 const ConsoleOpsPlazaRoute = ConsoleOpsPlazaRouteImport.update({
   id: '/plaza',
   path: '/plaza',
@@ -476,6 +482,7 @@ export interface FileRoutesByFullPath {
   '/console/ops/logs': typeof ConsoleOpsLogsRoute
   '/console/ops/metrics': typeof ConsoleOpsMetricsRoute
   '/console/ops/models': typeof ConsoleOpsModelsRoute
+  '/console/ops/payload-logs': typeof ConsoleOpsPayloadLogsRoute
   '/console/ops/plaza': typeof ConsoleOpsPlazaRoute
   '/console/ops/pricing': typeof ConsoleOpsPricingRouteWithChildren
   '/console/ops/request-policies': typeof ConsoleOpsRequestPoliciesRoute
@@ -542,6 +549,7 @@ export interface FileRoutesByTo {
   '/console/ops/logs': typeof ConsoleOpsLogsRoute
   '/console/ops/metrics': typeof ConsoleOpsMetricsRoute
   '/console/ops/models': typeof ConsoleOpsModelsRoute
+  '/console/ops/payload-logs': typeof ConsoleOpsPayloadLogsRoute
   '/console/ops/plaza': typeof ConsoleOpsPlazaRoute
   '/console/ops/request-policies': typeof ConsoleOpsRequestPoliciesRoute
   '/console/ops/risk': typeof ConsoleOpsRiskRoute
@@ -611,6 +619,7 @@ export interface FileRoutesById {
   '/console/ops/logs': typeof ConsoleOpsLogsRoute
   '/console/ops/metrics': typeof ConsoleOpsMetricsRoute
   '/console/ops/models': typeof ConsoleOpsModelsRoute
+  '/console/ops/payload-logs': typeof ConsoleOpsPayloadLogsRoute
   '/console/ops/plaza': typeof ConsoleOpsPlazaRoute
   '/console/ops/pricing': typeof ConsoleOpsPricingRouteWithChildren
   '/console/ops/request-policies': typeof ConsoleOpsRequestPoliciesRoute
@@ -684,6 +693,7 @@ export interface FileRouteTypes {
     | '/console/ops/logs'
     | '/console/ops/metrics'
     | '/console/ops/models'
+    | '/console/ops/payload-logs'
     | '/console/ops/plaza'
     | '/console/ops/pricing'
     | '/console/ops/request-policies'
@@ -750,6 +760,7 @@ export interface FileRouteTypes {
     | '/console/ops/logs'
     | '/console/ops/metrics'
     | '/console/ops/models'
+    | '/console/ops/payload-logs'
     | '/console/ops/plaza'
     | '/console/ops/request-policies'
     | '/console/ops/risk'
@@ -818,6 +829,7 @@ export interface FileRouteTypes {
     | '/console/ops/logs'
     | '/console/ops/metrics'
     | '/console/ops/models'
+    | '/console/ops/payload-logs'
     | '/console/ops/plaza'
     | '/console/ops/pricing'
     | '/console/ops/request-policies'
@@ -1222,6 +1234,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ConsoleOpsModelsRouteImport
       parentRoute: typeof ConsoleOpsRoute
     }
+    '/console/ops/payload-logs': {
+      id: '/console/ops/payload-logs'
+      path: '/payload-logs'
+      fullPath: '/console/ops/payload-logs'
+      preLoaderRoute: typeof ConsoleOpsPayloadLogsRouteImport
+      parentRoute: typeof ConsoleOpsRoute
+    }
     '/console/ops/plaza': {
       id: '/console/ops/plaza'
       path: '/plaza'
@@ -1456,6 +1475,7 @@ interface ConsoleOpsRouteChildren {
   ConsoleOpsLogsRoute: typeof ConsoleOpsLogsRoute
   ConsoleOpsMetricsRoute: typeof ConsoleOpsMetricsRoute
   ConsoleOpsModelsRoute: typeof ConsoleOpsModelsRoute
+  ConsoleOpsPayloadLogsRoute: typeof ConsoleOpsPayloadLogsRoute
   ConsoleOpsPlazaRoute: typeof ConsoleOpsPlazaRoute
   ConsoleOpsPricingRoute: typeof ConsoleOpsPricingRouteWithChildren
   ConsoleOpsRequestPoliciesRoute: typeof ConsoleOpsRequestPoliciesRoute
@@ -1474,6 +1494,7 @@ const ConsoleOpsRouteChildren: ConsoleOpsRouteChildren = {
   ConsoleOpsLogsRoute: ConsoleOpsLogsRoute,
   ConsoleOpsMetricsRoute: ConsoleOpsMetricsRoute,
   ConsoleOpsModelsRoute: ConsoleOpsModelsRoute,
+  ConsoleOpsPayloadLogsRoute: ConsoleOpsPayloadLogsRoute,
   ConsoleOpsPlazaRoute: ConsoleOpsPlazaRoute,
   ConsoleOpsPricingRoute: ConsoleOpsPricingRouteWithChildren,
   ConsoleOpsRequestPoliciesRoute: ConsoleOpsRequestPoliciesRoute,

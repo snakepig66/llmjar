@@ -72,6 +72,7 @@ export function consoleGroups({
             items: [
               { to: '/console/ops/metrics', label: '运营看板' },
               { to: '/console/ops/logs', label: '调用记录' },
+              { to: '/console/ops/payload-logs', label: '明文日志' },
               { to: '/console/ops/channels', label: '广场渠道' },
               { to: '/console/ops/models', label: '模型池' },
               { to: '/console/ops/plaza', label: '广场上架' },
