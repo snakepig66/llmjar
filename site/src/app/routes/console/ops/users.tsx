@@ -5,7 +5,7 @@ import { useMemo, useState } from 'react'
 import { useAuth } from '@/lib/auth'
 import { cn } from '@/lib/cn'
 import { formatYuan } from '@/lib/money'
-import { formatDateTime } from '@/lib/time'
+import { formatDate, formatDateTime, formatMonthDay } from '@/lib/time'
 import {
   Button,
   Dialog,
@@ -164,7 +164,7 @@ function UsersPanel({ perUnit }: { perUnit: number }) {
       </div>
 
       {users.isPending ? (
-        <TableSkeleton rows={8} columns={8} />
+        <TableSkeleton rows={8} columns={7} />
       ) : users.isError ? (
         <ErrorBlock error={users.error} onRetry={refresh} />
       ) : rows.length === 0 ? (
@@ -175,17 +175,14 @@ function UsersPanel({ perUnit }: { perUnit: number }) {
         />
       ) : (
         <>
-          <Table minWidth={980}>
+          <Table minWidth={940} className="[&_td]:px-3 [&_th]:px-3">
             <TableHead>
               <TableRow interactive={false}>
-                <TableHeaderCell>ID</TableHeaderCell>
-                <TableHeaderCell>用户名 / 显示名</TableHeaderCell>
-                <TableHeaderCell>邮箱</TableHeaderCell>
+                <TableHeaderCell>用户</TableHeaderCell>
                 <TableHeaderCell>角色</TableHeaderCell>
                 <TableHeaderCell>状态</TableHeaderCell>
                 <TableHeaderCell numeric>余额</TableHeaderCell>
-                <TableHeaderCell numeric>已用</TableHeaderCell>
-                <TableHeaderCell numeric>请求数</TableHeaderCell>
+                <TableHeaderCell numeric>已用 / 请求数</TableHeaderCell>
                 <TableHeaderCell>注册时间</TableHeaderCell>
                 <TableHeaderCell numeric>操作</TableHeaderCell>
               </TableRow>
@@ -197,20 +194,27 @@ function UsersPanel({ perUnit }: { perUnit: number }) {
                 const busy = manage.isPending && manage.variables?.user.id === row.id
                 return (
                   <TableRow key={row.id}>
-                    <TableCell className="tabular-nums text-ink-3">{row.id}</TableCell>
                     <TableCell>
                       <div className="flex flex-col">
                         <span className="font-medium text-ink">{row.username}</span>
-                        {row.display_name ? (
-                          <span className="text-caption text-ink-3">{row.display_name}</span>
+                        <span className="text-caption text-ink-3">
+                          #{row.id}
+                          {row.display_name ? ` · ${row.display_name}` : ''}
+                        </span>
+                        {row.email ? (
+                          <span className="max-w-[150px] truncate text-caption text-ink-4">
+                            {row.email}
+                          </span>
                         ) : null}
                       </div>
                     </TableCell>
-                    <TableCell className="text-ink-2">
-                      {row.email || <span className="text-ink-4">—</span>}
-                    </TableCell>
                     <TableCell>
-                      <Tag tone={row.role >= 10 ? 'brand' : 'neutral'}>{roleLabel(row.role)}</Tag>
+                      <Tag
+                        tone={row.role >= 10 ? 'brand' : 'neutral'}
+                        className="whitespace-nowrap"
+                      >
+                        {roleLabel(row.role)}
+                      </Tag>
                     </TableCell>
                     <TableCell>
                       <div className="flex items-center gap-2 whitespace-nowrap">
@@ -234,24 +238,32 @@ function UsersPanel({ perUnit }: { perUnit: number }) {
                     <TableCell numeric className="tabular-nums">
                       {formatQuota(row.quota, perUnit)}
                     </TableCell>
-                    <TableCell numeric className="tabular-nums text-ink-3">
-                      {formatQuota(row.used_quota, perUnit)}
+                    <TableCell numeric className="tabular-nums text-ink-3 whitespace-nowrap">
+                      {formatQuota(row.used_quota, perUnit)} / {row.request_count}
                     </TableCell>
-                    <TableCell numeric className="tabular-nums text-ink-3">
-                      {row.request_count}
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap text-ink-3">
-                      {row.created_at ? formatDateTime(row.created_at) : '—'}
+                    <TableCell
+                      className="whitespace-nowrap text-ink-3"
+                      title={row.created_at ? formatDate(row.created_at) : undefined}
+                    >
+                      {row.created_at ? formatMonthDay(row.created_at) : '—'}
                     </TableCell>
                     <TableCell numeric>
-                      <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
-                        <Button variant="secondary" size="sm" onClick={() => openQuota(row)}>
-                          调整余额
+                      <div className="flex items-center justify-end gap-1 whitespace-nowrap">
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          className="px-2"
+                          title="调整余额"
+                          onClick={() => openQuota(row)}
+                        >
+                          余额
                         </Button>
                         {isRoot && row.role < 100 ? (
                           <Button
                             variant="ghost"
                             size="sm"
+                            className="px-2"
+                            title={row.role >= 10 ? '取消管理员' : '设为管理员'}
                             loading={manage.isPending && manage.variables?.user.id === row.id}
                             onClick={() =>
                               manage.mutate({
@@ -260,7 +272,7 @@ function UsersPanel({ perUnit }: { perUnit: number }) {
                               })
                             }
                           >
-                            {row.role >= 10 ? '取消管理员' : '设为管理员'}
+                            {row.role >= 10 ? '取消管理' : '设为管理'}
                           </Button>
                         ) : null}
                       </div>

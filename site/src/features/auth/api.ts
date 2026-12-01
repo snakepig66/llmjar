@@ -25,6 +25,17 @@ export interface SystemStatus {
   smtp_configured?: boolean
   turnstile_check?: boolean
   turnstile_site_key?: string
+  custom_oauth_providers?: CustomOAuthProviderInfo[]
+}
+
+export interface CustomOAuthProviderInfo {
+  id: number
+  name: string
+  slug: string
+  icon?: string
+  client_id: string
+  authorization_endpoint: string
+  scopes: string
 }
 
 export const systemStatusQuery = () =>
@@ -157,8 +168,41 @@ export async function startGithubLogin(redirectTo: string): Promise<void> {
   rememberOAuthRedirect(redirectTo)
   const url = new URL('https://github.com/login/oauth/authorize')
   url.searchParams.set('client_id', status.github_client_id)
+  // Pin the callback explicitly: a GitHub App can register several redirect
+  // URIs and, without this, GitHub falls back to the first one (often the
+  // bare site root), where no route handles the code.
+  url.searchParams.set('redirect_uri', `${window.location.origin}/oauth/github`)
   url.searchParams.set('state', flow.flow_token)
   url.searchParams.set('scope', 'user:email')
+  window.location.assign(url.toString())
+}
+
+/**
+ * Google login start via the generic custom-provider flow: create the CSRF
+ * state, then hand the browser to the provider's authorization endpoint. The
+ * callback URL https://<origin>/oauth/google lands on the shared /oauth/$provider
+ * route, which exchanges code+state for a login bundle.
+ */
+export async function startGoogleLogin(redirectTo: string): Promise<void> {
+  const status = await api.get<SystemStatus>('/status')
+  const provider = status.custom_oauth_providers?.find((p) => p.slug === 'google')
+  if (!provider) {
+    throw new ApiError(400, undefined, copy.pages.login.googleUnavailable)
+  }
+  const flow = await api.post<{ flow_token: string }>('/oauth/state', {
+    provider: 'google',
+    intent: 'login',
+  })
+  if (!flow?.flow_token) {
+    throw new ApiError(200, undefined, copy.pages.login.googleFailed)
+  }
+  rememberOAuthRedirect(redirectTo)
+  const url = new URL(provider.authorization_endpoint)
+  url.searchParams.set('client_id', provider.client_id)
+  url.searchParams.set('redirect_uri', `${window.location.origin}/oauth/google`)
+  url.searchParams.set('response_type', 'code')
+  url.searchParams.set('scope', provider.scopes || 'openid email profile')
+  url.searchParams.set('state', flow.flow_token)
   window.location.assign(url.toString())
 }
 

@@ -43,20 +43,20 @@ import (
 	_ "net/http/pprof"
 )
 
-//go:embed web/dist
+//go:embed all:web/dist
 var buildFS embed.FS
 
-//go:embed web/dist/index.html
+//go:embed all:web/dist/index.html
 var indexPage []byte
 
 // MP-HOOK: standalone marketplace frontend (site/). Build it with
 // `cd site && bun install && bun run build`; site/dist/index.html stays in
 // the tree so `go build` also works before the first frontend build.
 //
-//go:embed site/dist
+//go:embed all:site/dist
 var siteBuildFS embed.FS
 
-//go:embed site/dist/index.html
+//go:embed all:site/dist/index.html
 var siteIndexPage []byte
 
 func main() {

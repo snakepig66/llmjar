@@ -9,6 +9,7 @@ import { copy } from '@/copy'
 import { registerUser, sendEmailCode as requestEmailCode, systemStatusQuery } from '@/features/auth/api'
 import { AuthSplit } from '@/features/auth/auth-split'
 import { GithubButton } from '@/features/auth/github-button'
+import { GoogleButton } from '@/features/auth/google-button'
 import { Turnstile, isTurnstileConfigured } from '@/features/auth/turnstile'
 import { ApiError } from '@/lib/api'
 import { isLoggedIn } from '@/lib/auth'
@@ -274,6 +275,11 @@ function RegisterPage() {
       </div>
 
       <GithubButton
+        redirectTo={safeRedirect(redirectTo, '/console')}
+        onError={(message) => setError('root', { message })}
+      />
+
+      <GoogleButton
         redirectTo={safeRedirect(redirectTo, '/console')}
         onError={(message) => setError('root', { message })}
       />

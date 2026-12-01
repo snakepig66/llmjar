@@ -140,7 +140,7 @@ export const adminUsersQuery = (filters: AdminUserFilters = {}) => {
               status: filters.status,
             },
           })
-        : await api.get<unknown>('/user', { query })
+        : await api.get<unknown>('/user/', { query })
       return normalizePage(raw)
     },
     staleTime: 15_000,
