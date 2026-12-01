@@ -74,6 +74,20 @@ function logStatus(row: AdminLog): { label: string; title: string; className: st
       className: 'border-amber-200/80 bg-amber-50 text-amber-700',
     }
   }
+  if (row.stream_error_kind === 'context_length_exceeded') {
+    return {
+      label: '超限',
+      title: '输入超过模型上下文限制，应压缩会话或缩短历史',
+      className: 'border-orange-200/80 bg-orange-50 text-orange-700',
+    }
+  }
+  if (row.stream_error_kind === 'reasoning_output_exhausted') {
+    return {
+      label: '空输出',
+      title: 'max_tokens 被 reasoning 用完，模型没有返回正文',
+      className: 'border-violet-200/80 bg-violet-50 text-violet-700',
+    }
+  }
   if (row.stream_end_reason === 'eof' || row.stream_end_reason === 'scanner_error') {
     return {
       label: '断流',

@@ -27,6 +27,7 @@ func (r *StreamResult) Error(err error) {
 		return
 	}
 	r.status.RecordError(err.Error())
+	r.status.MarkErrorKind(relaycommon.ClassifyStreamError(err.Error()))
 	var apiErr *types.NewAPIError
 	if errors.As(err, &apiErr) {
 		r.status.MarkFailed(string(apiErr.GetErrorCode()), apiErr.ToOpenAIError().Type, apiErr.StatusCode)

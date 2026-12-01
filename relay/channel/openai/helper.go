@@ -139,6 +139,33 @@ func ProcessStreamResponse(streamResponse dto.ChatCompletionsStreamResponse, res
 }
 
 func processTokenData(info *relaycommon.RelayInfo, data string, responseTextBuilder *strings.Builder, toolCount *int) error {
+	var errorProbe struct {
+		Error struct {
+			Message string `json:"message"`
+			Type    string `json:"type"`
+			Code    string `json:"code"`
+		} `json:"error"`
+		Message string `json:"message"`
+		Type    string `json:"type"`
+		Code    string `json:"code"`
+	}
+	if err := common.UnmarshalJsonStr(data, &errorProbe); err == nil {
+		message := errorProbe.Error.Message
+		code := errorProbe.Error.Code
+		errorType := errorProbe.Error.Type
+		if message == "" && errorProbe.Error.Type == "" && errorProbe.Error.Code == "" && (errorProbe.Type == "error" || errorProbe.Code != "") {
+			message = errorProbe.Message
+			code = errorProbe.Code
+			errorType = errorProbe.Type
+		}
+		if message != "" || code != "" {
+			if info.StreamStatus != nil {
+				info.StreamStatus.MarkErrorKind(relaycommon.ClassifyStreamError(message + " " + code))
+				info.StreamStatus.MarkFailed(code, errorType, 0)
+			}
+			return fmt.Errorf("upstream stream error")
+		}
+	}
 	switch info.RelayMode {
 	case relayconstant.RelayModeChatCompletions:
 		var streamResponse dto.ChatCompletionsStreamResponse

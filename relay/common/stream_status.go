@@ -50,6 +50,7 @@ type StreamStatus struct {
 	ErrorCount int
 
 	response         ResponseOutcome
+	errorKind        string
 	errorCode        string
 	errorType        string
 	errorStatus      int
@@ -82,6 +83,45 @@ func (s *StreamStatus) SetEndReason(reason StreamEndReason, err error) {
 		s.EndReason = reason
 		s.EndError = err
 	})
+}
+
+func (s *StreamStatus) MarkErrorKind(kind string) {
+	if s == nil || kind == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.errorKind == "" {
+		s.errorKind = kind
+	}
+}
+
+func (s *StreamStatus) ErrorKind() string {
+	if s == nil {
+		return ""
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.errorKind
+}
+
+// ClassifyStreamError turns upstream error text into a stable public enum.
+// The raw upstream message is not stored because it may expose provider or
+// credential details to downstream users.
+func ClassifyStreamError(message string) string {
+	lower := strings.ToLower(message)
+	switch {
+	case strings.Contains(lower, "context_length_exceeded"),
+		strings.Contains(lower, "input is too long"),
+		strings.Contains(lower, "token context limit"):
+		return "context_length_exceeded"
+	case strings.Contains(lower, "empty reply"),
+		strings.Contains(lower, "whole output spent on reasoning"),
+		strings.Contains(lower, "output spent on reasoning"):
+		return "reasoning_output_exhausted"
+	default:
+		return ""
+	}
 }
 
 func (s *StreamStatus) RecordError(msg string) {

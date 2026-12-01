@@ -60,6 +60,7 @@ export interface AdminLog {
   stream_status: string
   stream_end_reason: string
   stream_end_error: string
+  stream_error_kind: string
   cache_read_tokens: number
   cache_write_tokens: number
   first_token_ms: number
@@ -124,6 +125,7 @@ export function normalizeAdminLog(raw: unknown): AdminLog {
     stream_status: text(streamStatus.status),
     stream_end_reason: text(streamStatus.end_reason),
     stream_end_error: text(streamStatus.end_error),
+    stream_error_kind: text(streamStatus.error_kind),
     cache_read_tokens: int(other.cache_tokens) || int(marketplace.cache_read_tokens),
     cache_write_tokens: cacheWrite || int(marketplace.cache_write_tokens),
     first_token_ms: int(marketplace.first_token_ms) || int(other.frt),

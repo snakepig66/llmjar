@@ -180,3 +180,9 @@ func TestStreamStatus_Summary_NilSafe(t *testing.T) {
 	var s *StreamStatus
 	assert.Equal(t, "StreamStatus<nil>", s.Summary())
 }
+
+func TestClassifyStreamError(t *testing.T) {
+	assert.Equal(t, "context_length_exceeded", ClassifyStreamError("Input is too long: the request exceeds the model's token context limit"))
+	assert.Equal(t, "reasoning_output_exhausted", ClassifyStreamError("an empty reply — the whole output spent on reasoning"))
+	assert.Equal(t, "", ClassifyStreamError("context canceled"))
+}
