@@ -2846,7 +2846,7 @@
     "footer.columns.related.links.oneApi": "One API",
     "footer.columns.related.title": "Các Dự Án Liên Quan",
     "footer.defaultCopyright": "Bản quyền được bảo lưu.",
-    "footer.new\u0061pi.projectAttributionSuffix": "Bản quyền được bảo lưu. Được thiết kế và phát triển bởi các cộng tác viên dự án.",
+    "footer.newapi.projectAttributionSuffix": "Bản quyền được bảo lưu. Được thiết kế và phát triển bởi các cộng tác viên dự án.",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "Với kênh tùy chỉnh nâng cao, thiết lập này chỉ áp dụng cho các route /v1/responses không chuyển đổi giao thức.",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "Đối với các kênh được thêm sau ngày 10 tháng 5 năm 2025, không cần loại bỏ \".\" khỏi tên mô hình trong quá trình triển khai",
     "For private deployments, format: https://fastgpt.run/api/openapi": "Đối với các triển khai riêng tư, định dạng: https://fastgpt.run/api/openapi",
@@ -7359,5 +7359,12 @@
     "Zhipu GLM": "Zhipu GLM",
     "Zhipu V4": "Zhipu V4",
     "Zoom": "Zoom"
-  }
+  },
+  "Plaintext Log": "Nhật ký văn bản thuần",
+  "Request Body": "Nội dung yêu cầu",
+  "Response Body": "Nội dung phản hồi",
+  "Truncated": "Đã cắt ngắn",
+  "No content": "Không có nội dung",
+  "Record plaintext requests": "Ghi yêu cầu dạng văn bản thuần",
+  "Store bounded plaintext copies of relay requests and responses on this server for administrator diagnostics. This may contain prompts, private user data, and secrets.": "Lưu bản sao văn bản thuần có giới hạn của yêu cầu và phản hồi relay trên máy chủ này để quản trị viên chẩn đoán. Nội dung có thể chứa prompt, dữ liệu riêng tư và bí mật."
 }

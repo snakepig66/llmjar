@@ -32,6 +32,7 @@ const STATUS_RELATED_KEYS = new Set([
   'SidebarModulesAdmin',
   'Notice',
   'LogConsumeEnabled',
+  'PayloadLogEnabled',
   'log_setting.user_export_enabled',
   'log_setting.max_range_days',
   'QuotaPerUnit',

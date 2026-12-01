@@ -2846,7 +2846,7 @@
     "footer.columns.related.links.oneApi": "One API",
     "footer.columns.related.title": "相关项目",
     "footer.defaultCopyright": "版权所有。",
-    "footer.new\u0061pi.projectAttributionSuffix": "版权所有，由项目贡献者设计与开发。",
+    "footer.newapi.projectAttributionSuffix": "版权所有，由项目贡献者设计与开发。",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "高级自定义渠道仅对 /v1/responses 且不做协议转换的路由生效。",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "对于 2025 年 5 月 10 日之后添加的渠道，在部署时无需从模型名称中移除 \".\"",
     "For private deployments, format: https://fastgpt.run/api/openapi": "对于私有部署，格式为：https://fastgpt.run/api/openapi",
@@ -7359,5 +7359,12 @@
     "Zhipu GLM": "智谱GLM",
     "Zhipu V4": "智谱 V4",
     "Zoom": "缩放"
-  }
+  },
+  "Plaintext Log": "明文日志",
+  "Request Body": "请求明文",
+  "Response Body": "响应明文",
+  "Truncated": "已截断",
+  "No content": "无内容",
+  "Record plaintext requests": "记录请求明文",
+  "Store bounded plaintext copies of relay requests and responses on this server for administrator diagnostics. This may contain prompts, private user data, and secrets.": "在服务器上保存中继请求和响应的有限长度明文，仅供管理员诊断。内容可能包含提示词、用户隐私和密钥。"
 }

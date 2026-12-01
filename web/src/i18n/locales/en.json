@@ -2846,7 +2846,7 @@
     "footer.columns.related.links.oneApi": "One API",
     "footer.columns.related.title": "Related Projects",
     "footer.defaultCopyright": "All rights reserved.",
-    "footer.new\u0061pi.projectAttributionSuffix": "All rights reserved. Designed and developed by the project contributors.",
+    "footer.newapi.projectAttributionSuffix": "All rights reserved. Designed and developed by the project contributors.",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment",
     "For private deployments, format: https://fastgpt.run/api/openapi": "For private deployments, format: https://fastgpt.run/api/openapi",
@@ -7359,5 +7359,12 @@
     "Zhipu GLM": "Zhipu GLM",
     "Zhipu V4": "Zhipu V4",
     "Zoom": "Zoom"
-  }
+  },
+  "Plaintext Log": "Plaintext Log",
+  "Request Body": "Request Body",
+  "Response Body": "Response Body",
+  "Truncated": "Truncated",
+  "No content": "No content",
+  "Record plaintext requests": "Record plaintext requests",
+  "Store bounded plaintext copies of relay requests and responses on this server for administrator diagnostics. This may contain prompts, private user data, and secrets.": "Store bounded plaintext copies of relay requests and responses on this server for administrator diagnostics. This may contain prompts, private user data, and secrets."
 }
