@@ -57,6 +57,9 @@ export interface AdminLog {
   request_id: string
   created_at: number
   other: string
+  stream_status: string
+  stream_end_reason: string
+  stream_end_error: string
   cache_read_tokens: number
   cache_write_tokens: number
   first_token_ms: number
@@ -99,6 +102,7 @@ export function normalizeAdminLog(raw: unknown): AdminLog {
     int(other.cache_creation_tokens_1h) +
     int(other.cache_creation_tokens_12h)
   const useTime = int(pick(row, 'use_time', 'UseTime'))
+  const streamStatus = nestedRecord(other, 'stream_status')
   return {
     id: int(pick(row, 'id', 'Id', 'ID')),
     user_id: int(pick(row, 'user_id', 'UserId')),
@@ -117,6 +121,9 @@ export function normalizeAdminLog(raw: unknown): AdminLog {
     request_id: text(pick(row, 'request_id', 'RequestId')),
     created_at: int(pick(row, 'created_at', 'CreatedAt')),
     other: text(pick(row, 'other', 'Other')),
+    stream_status: text(streamStatus.status),
+    stream_end_reason: text(streamStatus.end_reason),
+    stream_end_error: text(streamStatus.end_error),
     cache_read_tokens: int(other.cache_tokens) || int(marketplace.cache_read_tokens),
     cache_write_tokens: cacheWrite || int(marketplace.cache_write_tokens),
     first_token_ms: int(marketplace.first_token_ms) || int(other.frt),

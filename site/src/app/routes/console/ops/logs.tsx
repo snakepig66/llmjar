@@ -65,6 +65,36 @@ function compactText(value: string, max = 14): string {
 }
 
 
+
+function logStatus(row: AdminLog): { label: string; title: string; className: string } {
+  if (row.stream_end_reason === 'client_gone' || row.stream_end_error === 'context canceled') {
+    return {
+      label: '取消',
+      title: '客户端提前取消，不是上游报错；输入 tokens 可能已计费',
+      className: 'border-amber-200/80 bg-amber-50 text-amber-700',
+    }
+  }
+  if (row.stream_end_reason === 'eof' || row.stream_end_reason === 'scanner_error') {
+    return {
+      label: '断流',
+      title: '上游连接提前结束或响应不完整',
+      className: 'border-rose-200/80 bg-rose-50 text-rose-700',
+    }
+  }
+  if (row.stream_status === 'error' || row.marketplace_status === 'failed') {
+    return {
+      label: '失败',
+      title: '请求失败，打开详情查看明文或上游响应',
+      className: 'border-rose-200/80 bg-rose-50 text-rose-700',
+    }
+  }
+  return {
+    label: '消耗',
+    title: '正常消耗',
+    className: 'border-emerald-200/80 bg-emerald-50 text-emerald-700',
+  }
+}
+
 function LogsPage() {
   const { user } = useAuth()
   const [scope, setScope] = useState<Scope>('all')
@@ -340,15 +370,17 @@ function LogsPage() {
                         <span className="font-mono text-caption tabular-nums text-ink-2">
                           {compactTime(row.created_at)}
                         </span>
-                        <span
-                          className={
-                            row.marketplace_status === 'failed'
-                              ? 'inline-flex w-fit items-center rounded-full border border-rose-200/80 bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-rose-700'
-                              : 'inline-flex w-fit items-center rounded-full border border-emerald-200/80 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700'
-                          }
-                        >
-                          {row.marketplace_status === 'failed' ? '失败' : '消耗'}
-                        </span>
+                        {(() => {
+                          const status = logStatus(row)
+                          return (
+                            <span
+                              title={status.title}
+                              className={`inline-flex w-fit items-center rounded-full border px-2 py-0.5 text-[11px] font-medium ${status.className}`}
+                            >
+                              {status.label}
+                            </span>
+                          )
+                        })()}
                       </div>
                     </TableCell>
                   </TableRow>
