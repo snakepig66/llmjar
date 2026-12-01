@@ -1,11 +1,13 @@
 package controller
 
 import (
+	"encoding/json"
 	"net/http"
 	"strconv"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/i18n"
+	"github.com/QuantumNous/new-api/marketplace"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
@@ -54,6 +56,86 @@ func limitLogTimeRange(startTimestamp int64, endTimestamp int64) (int64, error) 
 	return startTimestamp, nil
 }
 
+// enrichAdminLogsWithMarketplace attaches marketplace settlement telemetry to
+// usage logs by request_id. The ops console needs seller income and precise
+// first-token timing next to the gateway log row; non-marketplace rows simply
+// keep zero values. This is admin-only data and stays nested in admin_info.
+func enrichAdminLogsWithMarketplace(logs []*model.Log) {
+	if !marketplace.Enabled() || len(logs) == 0 {
+		return
+	}
+	idSet := make(map[string]struct{}, len(logs))
+	ids := make([]string, 0, len(logs))
+	for _, log := range logs {
+		if log.RequestId == "" {
+			continue
+		}
+		if _, ok := idSet[log.RequestId]; ok {
+			continue
+		}
+		idSet[log.RequestId] = struct{}{}
+		ids = append(ids, log.RequestId)
+	}
+	if len(ids) == 0 {
+		return
+	}
+	var rows []marketplace.Request
+	if err := model.DB.Select("request_id", "total_debit_micro", "platform_fee_micro", "seller_credit_micro", "official_cost_micro", "first_token_ms", "latency_ms", "status", "source", "endpoint", "converted", "listing_id").Where("request_id IN ?", ids).Find(&rows).Error; err != nil {
+		common.SysError(common.LogText("failed to enrich logs with marketplace records: %s", err.Error()))
+		return
+	}
+	byID := make(map[string]marketplace.Request, len(rows))
+	for _, row := range rows {
+		byID[row.RequestID] = row
+	}
+	for _, log := range logs {
+		row, ok := byID[log.RequestId]
+		if !ok {
+			continue
+		}
+		var values map[string]json.RawMessage
+		if log.Other != "" {
+			if err := common.UnmarshalJsonStr(log.Other, &values); err != nil {
+				values = nil
+			}
+		}
+		if values == nil {
+			values = make(map[string]json.RawMessage)
+		}
+		adminInfo := make(map[string]json.RawMessage)
+		if raw, exists := values["admin_info"]; exists {
+			_ = common.Unmarshal(raw, &adminInfo)
+		}
+		marketplaceJSON, err := common.Marshal(map[string]any{
+			"total_debit_micro":   row.TotalDebitMicro,
+			"platform_fee_micro":  row.PlatformFeeMicro,
+			"seller_credit_micro": row.SellerCreditMicro,
+			"official_cost_micro": row.OfficialCostMicro,
+			"first_token_ms":      row.FirstTokenMs,
+			"latency_ms":          row.LatencyMs,
+			"status":              row.Status,
+			"source":              row.Source,
+			"endpoint":            row.Endpoint,
+			"converted":           row.Converted,
+			"listing_id":          row.ListingID,
+		})
+		if err != nil {
+			continue
+		}
+		adminInfo["marketplace"] = marketplaceJSON
+		adminJSON, err := common.Marshal(adminInfo)
+		if err != nil {
+			continue
+		}
+		values["admin_info"] = adminJSON
+		merged, err := common.Marshal(values)
+		if err != nil {
+			continue
+		}
+		log.Other = string(merged)
+	}
+}
+
 func GetAllLogs(c *gin.Context) {
 	pageInfo := common.GetPageQuery(c)
 	logs, total, err := model.GetAllLogs(logFilterFromQuery(c, true), pageInfo.GetStartIdx(), pageInfo.GetPageSize())
@@ -61,6 +143,7 @@ func GetAllLogs(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
+	enrichAdminLogsWithMarketplace(logs)
 	if c.GetInt("role") < common.RoleRootUser {
 		model.FormatAdminLogs(logs)
 	} else {

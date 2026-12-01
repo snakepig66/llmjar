@@ -56,10 +56,49 @@ export interface AdminLog {
   ip: string
   request_id: string
   created_at: number
+  other: string
+  cache_read_tokens: number
+  cache_write_tokens: number
+  first_token_ms: number
+  latency_ms: number
+  total_debit_micro: number
+  platform_fee_micro: number
+  seller_credit_micro: number
+  official_cost_micro: number
+  marketplace_status: string
+  source: string
+  endpoint: string
+  converted: boolean
+  listing_id: number
+}
+
+function parseJSONRecord(value: unknown): UnknownRecord {
+  if (typeof value !== 'string' || value.trim() === '') return {}
+  try {
+    return record(JSON.parse(value))
+  } catch {
+    return {}
+  }
+}
+
+function nestedRecord(value: unknown, ...path: string[]): UnknownRecord {
+  let current = record(value)
+  for (const key of path) {
+    current = record(current[key])
+  }
+  return current
 }
 
 export function normalizeAdminLog(raw: unknown): AdminLog {
   const row = record(raw)
+  const other = parseJSONRecord(pick(row, 'other', 'Other'))
+  const marketplace = nestedRecord(other, 'admin_info', 'marketplace')
+  const cacheWrite =
+    int(other.cache_creation_tokens) +
+    int(other.cache_creation_tokens_5m) +
+    int(other.cache_creation_tokens_1h) +
+    int(other.cache_creation_tokens_12h)
+  const useTime = int(pick(row, 'use_time', 'UseTime'))
   return {
     id: int(pick(row, 'id', 'Id', 'ID')),
     user_id: int(pick(row, 'user_id', 'UserId')),
@@ -77,6 +116,20 @@ export function normalizeAdminLog(raw: unknown): AdminLog {
     ip: text(pick(row, 'ip', 'Ip')),
     request_id: text(pick(row, 'request_id', 'RequestId')),
     created_at: int(pick(row, 'created_at', 'CreatedAt')),
+    other: text(pick(row, 'other', 'Other')),
+    cache_read_tokens: int(other.cache_tokens) || int(marketplace.cache_read_tokens),
+    cache_write_tokens: cacheWrite || int(marketplace.cache_write_tokens),
+    first_token_ms: int(marketplace.first_token_ms) || int(other.frt),
+    latency_ms: int(marketplace.latency_ms) || useTime * 1000,
+    total_debit_micro: int(marketplace.total_debit_micro),
+    platform_fee_micro: int(marketplace.platform_fee_micro),
+    seller_credit_micro: int(marketplace.seller_credit_micro),
+    official_cost_micro: int(marketplace.official_cost_micro),
+    marketplace_status: text(marketplace.status),
+    source: text(marketplace.source),
+    endpoint: text(marketplace.endpoint),
+    converted: Boolean(marketplace.converted),
+    listing_id: int(marketplace.listing_id),
   }
 }
 
@@ -97,7 +150,7 @@ export interface AdminLogFilters {
   page_size?: number
 }
 
-export const ADMIN_LOGS_PAGE_SIZE = 20
+export const ADMIN_LOGS_PAGE_SIZE = 50
 
 export const adminLogsQuery = (filters: AdminLogFilters = {}) => {
   const page = filters.page ?? 1

@@ -3,8 +3,6 @@ import { createFileRoute } from '@tanstack/react-router'
 import { useMemo, useState } from 'react'
 
 import { useAuth } from '@/lib/auth'
-import { formatYuan } from '@/lib/money'
-import { formatDateTime } from '@/lib/time'
 import {
   Button,
   Empty,
@@ -17,11 +15,22 @@ import {
   TableHead,
   TableHeaderCell,
   TableRow,
-  Tag,
 } from '@/ui'
 
 import { ADMIN_LOGS_PAGE_SIZE, adminLogsQuery } from '@/features/admin/logs-api'
 import { ErrorBlock, TableSkeleton, TextInput } from '@/features/admin/components'
+import { AdminLogDetailDrawer } from '@/features/admin/log-detail-drawer'
+import type { AdminLog } from '@/features/admin/logs-api'
+import {
+  ChannelPillBadge,
+  CostPillBadge,
+  IncomePillBadge,
+  ModelPillBadge,
+  TableSortHeader,
+  TimeAndStatusCell,
+  TimingMetricCell,
+  TokensMetricCell,
+} from '@/features/records/record-cells'
 import { fetchQuotaPerUnit } from '@/features/admin/users-api'
 
 export const Route = createFileRoute('/console/ops/logs')({
@@ -46,9 +55,6 @@ function presetRange(preset: Preset, anchor: number): { start: number; end: numb
   return { start: Math.floor(startOfDay.getTime() / 1000) - (days - 1) * 86400, end }
 }
 
-function formatQuota(quota: number, perUnit: number): string {
-  return formatYuan(Math.round((quota / perUnit) * 1_000_000))
-}
 
 function LogsPage() {
   const { user } = useAuth()
@@ -60,6 +66,7 @@ function LogsPage() {
   const [model, setModel] = useState('')
   const [page, setPage] = useState(1)
   const [anchor, setAnchor] = useState(() => Date.now())
+  const [selectedLog, setSelectedLog] = useState<AdminLog | null>(null)
 
   const range = useMemo(() => presetRange(preset, anchor), [preset, anchor])
   const effectiveUsername = scope === 'self' ? user?.username ?? '' : username
@@ -176,61 +183,144 @@ function LogsPage() {
         />
       ) : (
         <>
-          <Table minWidth={1000} className="[&_td]:px-3 [&_th]:px-3">
+          <Table minWidth={1420} className="[&_td]:px-3 [&_th]:px-3">
             <TableHead>
               <TableRow interactive={false}>
-                <TableHeaderCell>时间</TableHeaderCell>
-                <TableHeaderCell>用户</TableHeaderCell>
-                <TableHeaderCell>模型</TableHeaderCell>
-                <TableHeaderCell>令牌</TableHeaderCell>
-                <TableHeaderCell numeric>输入 tokens</TableHeaderCell>
-                <TableHeaderCell numeric>输出 tokens</TableHeaderCell>
-                <TableHeaderCell numeric>额度</TableHeaderCell>
-                <TableHeaderCell numeric>耗时</TableHeaderCell>
-                <TableHeaderCell>渠道</TableHeaderCell>
+                <TableHeaderCell className="w-[145px] min-w-[135px]">
+                  <TableSortHeader title="请求 ID" />
+                </TableHeaderCell>
+                <TableHeaderCell className="w-[235px] min-w-[220px]">
+                  <TableSortHeader title="模型" />
+                </TableHeaderCell>
+                <TableHeaderCell className="w-[135px] min-w-[125px]">
+                  <TableSortHeader title="渠道" />
+                </TableHeaderCell>
+                <TableHeaderCell className="w-[115px] min-w-[105px]">
+                  <TableSortHeader title="用户" />
+                </TableHeaderCell>
+                <TableHeaderCell className="w-[185px] min-w-[175px]">
+                  <TableSortHeader title="TOKENS" />
+                </TableHeaderCell>
+                <TableHeaderCell className="w-[130px] min-w-[120px]">
+                  <TableSortHeader title="耗时" />
+                </TableHeaderCell>
+                <TableHeaderCell className="w-[112px] min-w-[105px]">
+                  <TableSortHeader title="费用" />
+                </TableHeaderCell>
+                <TableHeaderCell className="w-[125px] min-w-[112px]">
+                  <TableSortHeader title="收益" />
+                </TableHeaderCell>
+                <TableHeaderCell className="w-[72px] min-w-[72px] text-center">
+                  <TableSortHeader title="详情" />
+                </TableHeaderCell>
+                <TableHeaderCell className="w-[162px] min-w-[152px]">
+                  <TableSortHeader title="时间" />
+                </TableHeaderCell>
               </TableRow>
             </TableHead>
             <TableBody>
-              {rows.map((row) => (
-                <TableRow key={row.id}>
-                  <TableCell className="whitespace-nowrap text-ink-3">
-                    {formatDateTime(row.created_at)}
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap font-medium text-ink">
-                    {row.username || '—'}
-                  </TableCell>
-                  <TableCell className="max-w-[240px] truncate" title={row.model_name}>
-                    {row.model_name || '—'}
-                  </TableCell>
-                  <TableCell className="max-w-[140px] truncate text-ink-3" title={row.token_name}>
-                    {row.token_name || '—'}
-                  </TableCell>
-                  <TableCell numeric className="tabular-nums text-ink-3">
-                    {row.prompt_tokens.toLocaleString()}
-                  </TableCell>
-                  <TableCell numeric className="tabular-nums text-ink-3">
-                    {row.completion_tokens.toLocaleString()}
-                  </TableCell>
-                  <TableCell numeric className="whitespace-nowrap tabular-nums">
-                    {formatQuota(row.quota, unit)}
-                  </TableCell>
-                  <TableCell numeric className="whitespace-nowrap tabular-nums text-ink-3">
-                    {row.use_time > 0 ? `${row.use_time}s` : '—'}
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap text-ink-3">
-                    <div className="flex items-center gap-1.5">
-                      {row.channel_name ? (
-                        <span className="max-w-[140px] truncate" title={row.channel_name}>
-                          {row.channel_name}
+              {rows.map((row) => {
+                const inProgress = row.marketplace_status === 'in_progress'
+                const costMicro =
+                  row.total_debit_micro || Math.round((row.quota / unit) * 1_000_000)
+                const channelId = row.listing_id || row.channel
+                const compactRequestId = row.request_id
+                  ? row.request_id.length > 17
+                    ? `…${row.request_id.slice(-15)}`
+                    : row.request_id
+                  : '—'
+                return (
+                  <TableRow
+                    key={`${row.request_id || row.id}-${row.created_at}`}
+                    interactive
+                    className="h-[68px]"
+                    onClick={() => setSelectedLog(row)}
+                  >
+                    <TableCell className="whitespace-nowrap">
+                      <button
+                        type="button"
+                        className="rounded-full border border-line bg-surface px-2 py-0.5 font-mono text-caption text-ink-2 shadow-2xs"
+                        title={row.request_id || undefined}
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          setSelectedLog(row)
+                        }}
+                      >
+                        {compactRequestId}
+                      </button>
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      <ModelPillBadge
+                        model={row.model_name || '—'}
+                        converted={row.converted}
+                        source={row.source === 'plaza' || row.source === 'market' ? row.source : undefined}
+                      />
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      <ChannelPillBadge
+                        id={channelId}
+                        subtext={row.channel_name || row.group || '—'}
+                        cacheHit={row.cache_read_tokens > 0}
+                        isInProgress={inProgress}
+                      />
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      <div className="flex min-w-0 flex-col gap-0.5">
+                        <span className="font-mono text-caption text-ink-2">#{row.user_id}</span>
+                        <span className="max-w-[100px] truncate text-caption text-ink-3" title={row.username}>
+                          {row.username || '—'}
                         </span>
-                      ) : (
-                        <span className="text-ink-4">#{row.channel}</span>
-                      )}
-                      {row.is_stream ? <Tag tone="brand">流式</Tag> : null}
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
+                      </div>
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      <TokensMetricCell
+                        input={row.prompt_tokens}
+                        output={row.completion_tokens}
+                        cacheRead={row.cache_read_tokens}
+                        cacheWrite={row.cache_write_tokens}
+                        isInProgress={inProgress}
+                      />
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      <TimingMetricCell
+                        firstTokenMs={row.first_token_ms}
+                        latencyMs={row.latency_ms}
+                        outputTokens={row.completion_tokens}
+                        isStream={row.is_stream}
+                        isInProgress={inProgress}
+                      />
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      <CostPillBadge amountMicro={costMicro} />
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      <IncomePillBadge
+                        sellerCreditMicro={row.seller_credit_micro}
+                        buyerPaidMicro={row.total_debit_micro}
+                        platformFeeMicro={row.platform_fee_micro}
+                      />
+                    </TableCell>
+                    <TableCell className="text-center whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          setSelectedLog(row)
+                        }}
+                        className="inline-flex items-center justify-center rounded-md px-2.5 py-1 text-meta font-medium text-brand transition-colors hover:bg-brand/10"
+                      >
+                        查看
+                      </button>
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      <TimeAndStatusCell
+                        createdAt={String(row.created_at)}
+                        status={row.marketplace_status || 'success'}
+                      />
+                    </TableCell>
+                  </TableRow>
+                )
+              })}
             </TableBody>
           </Table>
 
@@ -246,6 +336,7 @@ function LogsPage() {
           </div>
         </>
       )}
+      <AdminLogDetailDrawer log={selectedLog} onClose={() => setSelectedLog(null)} />
     </div>
   )
 }
