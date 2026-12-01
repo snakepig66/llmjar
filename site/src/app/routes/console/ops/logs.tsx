@@ -3,11 +3,14 @@ import { createFileRoute } from '@tanstack/react-router'
 import { useMemo, useState } from 'react'
 
 import { useAuth } from '@/lib/auth'
+import { formatYuan } from '@/lib/money'
+import { formatDateTime } from '@/lib/time'
 import {
   Button,
   Empty,
   PageHeader,
   Pagination,
+  ModelName,
   Segmented,
   Table,
   TableBody,
@@ -23,11 +26,8 @@ import { AdminLogDetailDrawer } from '@/features/admin/log-detail-drawer'
 import type { AdminLog } from '@/features/admin/logs-api'
 import {
   ChannelPillBadge,
-  CostPillBadge,
   IncomePillBadge,
-  ModelPillBadge,
   TableSortHeader,
-  TimeAndStatusCell,
   TimingMetricCell,
   TokensMetricCell,
 } from '@/features/records/record-cells'
@@ -53,6 +53,15 @@ function presetRange(preset: Preset, anchor: number): { start: number; end: numb
   if (preset === 'today') return { start: Math.floor(startOfDay.getTime() / 1000), end }
   const days = preset === '7d' ? 7 : 30
   return { start: Math.floor(startOfDay.getTime() / 1000) - (days - 1) * 86400, end }
+}
+
+function compactTime(timestamp: number): string {
+  const full = formatDateTime(timestamp)
+  return full.length >= 19 ? `${full.slice(5, 10)} ${full.slice(11, 19)}` : full
+}
+
+function compactText(value: string, max = 14): string {
+  return value.length > max ? `${value.slice(0, max - 1)}…` : value
 }
 
 
@@ -183,37 +192,37 @@ function LogsPage() {
         />
       ) : (
         <>
-          <Table minWidth={1420} className="[&_td]:px-3 [&_th]:px-3">
+          <Table minWidth={980} className="[&_td]:px-2 [&_th]:px-2">
             <TableHead>
               <TableRow interactive={false}>
-                <TableHeaderCell className="w-[145px] min-w-[135px]">
+                <TableHeaderCell className="w-[102px] min-w-[96px]">
                   <TableSortHeader title="请求 ID" />
                 </TableHeaderCell>
-                <TableHeaderCell className="w-[235px] min-w-[220px]">
+                <TableHeaderCell className="w-[178px] min-w-[165px]">
                   <TableSortHeader title="模型" />
                 </TableHeaderCell>
-                <TableHeaderCell className="w-[135px] min-w-[125px]">
+                <TableHeaderCell className="w-[96px] min-w-[88px]">
                   <TableSortHeader title="渠道" />
                 </TableHeaderCell>
-                <TableHeaderCell className="w-[115px] min-w-[105px]">
+                <TableHeaderCell className="w-[72px] min-w-[66px]">
                   <TableSortHeader title="用户" />
                 </TableHeaderCell>
-                <TableHeaderCell className="w-[185px] min-w-[175px]">
+                <TableHeaderCell className="w-[136px] min-w-[126px]">
                   <TableSortHeader title="TOKENS" />
                 </TableHeaderCell>
-                <TableHeaderCell className="w-[130px] min-w-[120px]">
+                <TableHeaderCell className="w-[96px] min-w-[88px]">
                   <TableSortHeader title="耗时" />
                 </TableHeaderCell>
-                <TableHeaderCell className="w-[112px] min-w-[105px]">
+                <TableHeaderCell className="w-[86px] min-w-[80px]">
                   <TableSortHeader title="费用" />
                 </TableHeaderCell>
-                <TableHeaderCell className="w-[125px] min-w-[112px]">
+                <TableHeaderCell className="w-[88px] min-w-[82px]">
                   <TableSortHeader title="收益" />
                 </TableHeaderCell>
-                <TableHeaderCell className="w-[72px] min-w-[72px] text-center">
+                <TableHeaderCell className="w-[48px] min-w-[48px] text-center">
                   <TableSortHeader title="详情" />
                 </TableHeaderCell>
-                <TableHeaderCell className="w-[162px] min-w-[152px]">
+                <TableHeaderCell className="w-[126px] min-w-[118px]">
                   <TableSortHeader title="时间" />
                 </TableHeaderCell>
               </TableRow>
@@ -226,7 +235,7 @@ function LogsPage() {
                 const channelId = row.listing_id || row.channel
                 const compactRequestId = row.request_id
                   ? row.request_id.length > 17
-                    ? `…${row.request_id.slice(-15)}`
+                    ? `…${row.request_id.slice(-10)}`
                     : row.request_id
                   : '—'
                 return (
@@ -250,16 +259,16 @@ function LogsPage() {
                       </button>
                     </TableCell>
                     <TableCell className="whitespace-nowrap">
-                      <ModelPillBadge
+                      <ModelName
                         model={row.model_name || '—'}
-                        converted={row.converted}
-                        source={row.source === 'plaza' || row.source === 'market' ? row.source : undefined}
+                        size="sm"
+                        className="w-[150px] text-meta font-medium text-ink"
                       />
                     </TableCell>
                     <TableCell className="whitespace-nowrap">
                       <ChannelPillBadge
                         id={channelId}
-                        subtext={row.channel_name || row.group || '—'}
+                        subtext={compactText(row.channel_name || row.group || '—')}
                         cacheHit={row.cache_read_tokens > 0}
                         isInProgress={inProgress}
                       />
@@ -267,7 +276,7 @@ function LogsPage() {
                     <TableCell className="whitespace-nowrap">
                       <div className="flex min-w-0 flex-col gap-0.5">
                         <span className="font-mono text-caption text-ink-2">#{row.user_id}</span>
-                        <span className="max-w-[100px] truncate text-caption text-ink-3" title={row.username}>
+                        <span className="max-w-[76px] truncate text-caption text-ink-3" title={row.username}>
                           {row.username || '—'}
                         </span>
                       </div>
@@ -291,7 +300,9 @@ function LogsPage() {
                       />
                     </TableCell>
                     <TableCell className="whitespace-nowrap">
-                      <CostPillBadge amountMicro={costMicro} />
+                      <span className="font-mono text-meta font-medium tabular-nums text-emerald-600 dark:text-emerald-400">
+                        {formatYuan(costMicro)}
+                      </span>
                     </TableCell>
                     <TableCell className="whitespace-nowrap">
                       <IncomePillBadge
@@ -307,16 +318,26 @@ function LogsPage() {
                           event.stopPropagation()
                           setSelectedLog(row)
                         }}
-                        className="inline-flex items-center justify-center rounded-md px-2.5 py-1 text-meta font-medium text-brand transition-colors hover:bg-brand/10"
+                        className="inline-flex items-center justify-center rounded-md px-1.5 py-1 text-caption font-medium text-brand transition-colors hover:bg-brand/10"
                       >
                         查看
                       </button>
                     </TableCell>
                     <TableCell className="whitespace-nowrap">
-                      <TimeAndStatusCell
-                        createdAt={String(row.created_at)}
-                        status={row.marketplace_status || 'success'}
-                      />
+                      <div className="flex min-w-0 flex-col gap-1">
+                        <span className="font-mono text-caption tabular-nums text-ink-2">
+                          {compactTime(row.created_at)}
+                        </span>
+                        <span
+                          className={
+                            row.marketplace_status === 'failed'
+                              ? 'inline-flex w-fit items-center rounded-full border border-rose-200/80 bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-rose-700'
+                              : 'inline-flex w-fit items-center rounded-full border border-emerald-200/80 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700'
+                          }
+                        >
+                          {row.marketplace_status === 'failed' ? '失败' : '消耗'}
+                        </span>
+                      </div>
                     </TableCell>
                   </TableRow>
                 )
