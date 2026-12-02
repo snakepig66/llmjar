@@ -209,7 +209,7 @@ func GetRandomSatisfiedChannel(
 	scaledWeights := make([]int, len(targetChannels))
 	totalWeight := 0
 	for i, channel := range targetChannels {
-		scaled := int(float64(channel.GetWeight()*smoothingFactor)*channelrpm.HeadroomFactor(channel.Id)) + smoothingAdjustment
+		scaled := int(float64(channel.GetWeight()*smoothingFactor+smoothingAdjustment) * channelrpm.HeadroomFactor(channel.Id))
 		if scaled < 1 {
 			scaled = 1
 		}
