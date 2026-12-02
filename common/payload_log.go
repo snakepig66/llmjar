@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -29,10 +30,14 @@ type PayloadLogEntry struct {
 	ResponseTruncated bool   `json:"response_truncated,omitempty"`
 }
 
-var payloadLogWriteMu sync.Mutex
+var (
+	payloadLogWriteMu   sync.Mutex
+	payloadLogCleanupMu sync.Mutex
+	payloadLogLastClean time.Time
+)
 
 func PayloadLogEnabled() bool {
-	return GetEnvOrDefaultBool("PAYLOAD_LOG_ENABLED", true)
+	return GetEnvOrDefaultBool("PAYLOAD_LOG_ENABLED", false)
 }
 
 func PayloadLogDir() string {
@@ -74,7 +79,75 @@ func AppendPayloadLog(entry *PayloadLogEntry) error {
 	}
 	defer file.Close()
 	_, err = file.Write(append(line, '\n'))
+	if err == nil {
+		maybeCleanupPayloadLogs()
+	}
 	return err
+}
+
+func maybeCleanupPayloadLogs() {
+	payloadLogCleanupMu.Lock()
+	defer payloadLogCleanupMu.Unlock()
+	if time.Since(payloadLogLastClean) < time.Hour {
+		return
+	}
+	payloadLogLastClean = time.Now()
+	if err := CleanupPayloadLogs(); err != nil {
+		SysError(LogText("failed to clean payload logs: %s", err.Error()))
+	}
+}
+
+// CleanupPayloadLogs removes old plaintext diagnostic files. Retention is
+// deliberately short because these files can contain full prompts and responses.
+func CleanupPayloadLogs() error {
+	dir := PayloadLogDir()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	retentionHours := GetEnvOrDefault("PAYLOAD_LOG_RETENTION_HOURS", 48)
+	cutoff := time.Now().Add(-time.Duration(retentionHours) * time.Hour)
+	type payloadFile struct {
+		name string
+		date time.Time
+		size int64
+	}
+	files := make([]payloadFile, 0, len(entries))
+	var total int64
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasSuffix(name, ".jsonl") {
+			continue
+		}
+		date, err := time.ParseInLocation("2006-01-02", strings.TrimSuffix(name, ".jsonl"), time.Local)
+		if err != nil {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil {
+			continue
+		}
+		total += info.Size()
+		files = append(files, payloadFile{name: name, date: date, size: info.Size()})
+	}
+	slices.SortFunc(files, func(a, b payloadFile) int { return a.date.Compare(b.date) })
+	maxTotal := int64(GetEnvOrDefault("PAYLOAD_LOG_MAX_TOTAL_MB", 1024)) * 1024 * 1024
+	today := time.Now().Format("2006-01-02") + ".jsonl"
+	for _, file := range files {
+		expired := retentionHours > 0 && file.date.Add(24*time.Hour).Before(cutoff)
+		overCap := maxTotal > 0 && total > maxTotal && file.name != today
+		if !expired && !overCap {
+			continue
+		}
+		if err := os.Remove(filepath.Join(dir, file.name)); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		total -= file.size
+	}
+	return nil
 }
 
 // ScanPayloadLogLines calls fn for every line in one JSONL payload-log file.
