@@ -837,9 +837,15 @@ func computeLeaderboardTrend(db *gorm.DB, now time.Time, days int, model string)
 		index[date] = i
 	}
 
+	// SQLite stores datetime values as strings, so comparing bounds in +08:00
+	// with rows written in the process-local timezone would be a lexicographic
+	// timezone mismatch. Query with bounds rendered in the writer's location,
+	// then bucket the exact instants in Shanghai time below.
+	queryStart := startDay.In(now.Location())
+	queryEnd := endExclusive.In(now.Location())
 	query := db.Model(&Request{}).
 		Select("created_at", "input_tokens", "output_tokens").
-		Where("created_at >= ? AND created_at < ?", startDay, endExclusive)
+		Where("created_at >= ? AND created_at < ?", queryStart, queryEnd)
 	if model != "" {
 		query = query.Where("model = ?", model)
 	}
