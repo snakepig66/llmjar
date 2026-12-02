@@ -25,6 +25,19 @@ nginx -t && systemctl reload nginx
 curl -s http://127.0.0.1:3000/api/status
 ```
 
+## 部署前强制同步
+
+任何生产部署都必须先同步远端代码和线上状态，禁止用未同步的本地副本直接覆盖生产。
+
+1. 先同步远端：`git fetch origin && git status -sb`。本地分支必须包含最新 `origin/mp`；落后时先 merge 或 rebase，解决冲突后再构建。
+2. 部署前记录线上状态：
+   ```bash
+   ssh <SERVER> 'sha256sum /opt/llmjar/new-api-linux; ls -l /opt/llmjar/new-api-linux*; systemctl is-active llmjar'
+   ```
+3. 如果线上二进制、备份文件或服务状态和预期不一致，先停止部署，核对 `.bak*`、`journalctl -u llmjar` 和登录日志；确认合并基线后才能继续。
+4. 替换二进制前必须保留当前文件为 `.bak-<用途>-<时间戳>`；涉及数据库或环境配置时先备份对应文件。
+5. 只能部署从“已同步并合并后的源码”构建出的二进制。部署后必须验证二进制哈希、`/api/status` 和本次影响的关键页面/API。
+
 ## 更新代码
 
 本地构建前端后，把源码和 `site/dist` 一起上传：
