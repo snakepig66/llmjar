@@ -371,6 +371,20 @@ func TestSelectChannelsForAutomaticTestAutoBanOnlyUsesEligibleChannels(t *testin
 	require.Equal(t, 3, selected[1].Id)
 }
 
+func TestSelectChannelsForAutomaticTestKeepsModelRecoveryUnthrottled(t *testing.T) {
+	service.MarkHealthyTested(910001)
+	service.MarkHealthyTested(910002)
+	channels := []*model.Channel{
+		{Id: 910001, Status: common.ChannelStatusEnabled},
+		{Id: 910002, Status: common.ChannelStatusEnabled, OtherSettings: `{"auto_disabled_models":["beta"]}`},
+	}
+
+	selected := selectChannelsForAutomaticTest(channels, operation_setting.ChannelTestModeScheduledAll)
+
+	require.Len(t, selected, 1)
+	require.Equal(t, 910002, selected[0].Id)
+}
+
 func TestRunChannelTestWorkersHonorsConfiguredConcurrency(t *testing.T) {
 	originalInterval := common.RequestInterval
 	common.RequestInterval = 0

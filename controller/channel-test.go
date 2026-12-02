@@ -1157,7 +1157,7 @@ func selectChannelsForAutomaticTest(channels []*model.Channel, mode string) []*m
 		if channel.Status == common.ChannelStatusAutoDisabled && !service.IsChannelRecoveryDue(channel.Id) {
 			continue
 		}
-		if channel.Status == common.ChannelStatusEnabled && !service.IsHealthyTestDue(channel.Id) {
+		if channel.Status == common.ChannelStatusEnabled && len(channel.GetOtherSettings().AutoDisabledModels) == 0 && !service.IsHealthyTestDue(channel.Id) {
 			continue
 		}
 		selected = append(selected, channel)
