@@ -212,6 +212,7 @@ export const channelFormSchema = z
     key: z.string(),
     openai_organization: z.string().optional(),
     models: z.string().min(1, ERROR_MESSAGES.REQUIRED_MODELS),
+    disabled_models: z.array(z.string()).optional(),
     group: z.array(z.string()).min(1, ERROR_MESSAGES.REQUIRED_GROUP),
     model_mapping: z
       .string()
@@ -438,6 +439,7 @@ export const CHANNEL_FORM_DEFAULT_VALUES: ChannelFormValues = {
   key: '',
   openai_organization: '',
   models: '',
+  disabled_models: [],
   group: ['default'],
   model_mapping: '',
   priority: 0,
@@ -564,6 +566,7 @@ export function transformChannelToFormDefaults(
   let upstreamModelUpdateCheckEnabled = false
   let upstreamModelUpdateAutoSyncEnabled = false
   let upstreamModelUpdateIgnoredModels = ''
+  let disabledModels: string[] = []
   let advancedCustom = ''
 
   if (channel.settings) {
@@ -593,6 +596,19 @@ export function transformChannelToFormDefaults(
       )
         ? parsed.upstream_model_update_ignored_models.join(',')
         : ''
+      const configuredDisabledModels = [
+        ...(Array.isArray(parsed.disabled_models) ? parsed.disabled_models : []),
+        ...(Array.isArray(parsed.auto_disabled_models)
+          ? parsed.auto_disabled_models
+          : []),
+      ]
+      disabledModels = [
+        ...new Set(
+          configuredDisabledModels
+            .map((model) => String(model || '').trim())
+            .filter((model) => model.length > 0)
+        ),
+      ]
       if (parsed.advanced_custom) {
         advancedCustom = stringifyAdvancedCustomConfig(parsed.advanced_custom)
       }
@@ -609,6 +625,7 @@ export function transformChannelToFormDefaults(
     key: '', // Never populate key from backend for security
     openai_organization: channel.openai_organization || '',
     models: channel.models || '',
+    disabled_models: disabledModels,
     group: parseGroups(channel.group || 'default'),
     model_mapping: channel.model_mapping || '',
     priority: channel.priority || 0,
@@ -809,6 +826,37 @@ function buildSettingsJSON(formData: ChannelFormValues): string {
 
   settingsObj.disable_task_polling_sleep =
     formData.disable_task_polling_sleep === true
+
+  const selectedDisabledModels = [
+    ...new Set(
+      (formData.disabled_models || [])
+        .map((model) => model.trim())
+        .filter(Boolean)
+    ),
+  ]
+  const existingAutoDisabledModels = Array.isArray(
+    settingsObj.auto_disabled_models
+  )
+    ? [
+        ...new Set(
+          (settingsObj.auto_disabled_models as unknown[])
+            .map((model) => String(model || '').trim())
+            .filter(Boolean)
+        ),
+      ]
+    : []
+  const autoDisabledSet = new Set(existingAutoDisabledModels)
+  settingsObj.disabled_models = selectedDisabledModels.filter(
+    (model) => !autoDisabledSet.has(model)
+  )
+  const retainedAutoDisabledModels = existingAutoDisabledModels.filter((model) =>
+    selectedDisabledModels.includes(model)
+  )
+  if (retainedAutoDisabledModels.length > 0) {
+    settingsObj.auto_disabled_models = retainedAutoDisabledModels
+  } else {
+    delete settingsObj.auto_disabled_models
+  }
 
   // Upstream model update settings (for model-fetchable channel types)
   if (MODEL_FETCHABLE_TYPES.has(formData.type)) {

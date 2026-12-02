@@ -126,6 +126,40 @@ func TestProcessChannelErrorMasksDisableReasonAndNotification(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, apiErr.StatusCode)
 }
 
+func TestDisableChannelOrModelDisablesOnlyFailedModel(t *testing.T) {
+	previousDB, previousType := model.DB, common.MainDatabaseType()
+	previousCache := common.MemoryCacheEnabled
+	t.Cleanup(func() {
+		model.DB = previousDB
+		common.SetMainDatabaseType(previousType)
+		common.MemoryCacheEnabled = previousCache
+	})
+	database, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := database.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
+	t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
+	require.NoError(t, database.AutoMigrate(&model.Channel{}, &model.Ability{}))
+	model.DB = database
+	common.SetMainDatabaseType(common.DatabaseTypeSQLite)
+	common.MemoryCacheEnabled = false
+
+	channel := &model.Channel{Name: "multi-model", Key: "fixture-key", Type: 1, Status: common.ChannelStatusEnabled, Group: "default", Models: "hy4-flash,deepseek-v4.1-flash"}
+	require.NoError(t, channel.Insert())
+	channelError := types.ChannelError{ChannelId: channel.Id, ChannelName: channel.Name, AutoBan: true}
+	DisableChannelOrModel(channelError, "deepseek-v4.1-flash", "frequency limit")
+
+	stored, err := model.GetChannelById(channel.Id, true)
+	require.NoError(t, err)
+	assert.Equal(t, common.ChannelStatusEnabled, stored.Status)
+	assert.Equal(t, []string{"deepseek-v4.1-flash"}, stored.GetOtherSettings().AutoDisabledModels)
+	DisableChannelOrModel(channelError, "hy4-flash", "frequency limit")
+	stored, err = model.GetChannelById(channel.Id, true)
+	require.NoError(t, err)
+	assert.Equal(t, common.ChannelStatusAutoDisabled, stored.Status, "the channel is disabled only after every served model is disabled")
+}
+
 // Only addresses the admin configured are masked: a channel on the base URL
 // new-api presets reaches a public official endpoint, and so do adaptors that
 // build official endpoints themselves.

@@ -10,6 +10,7 @@ import (
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 )
 
 func formatNotifyType(channelId int, status int) string {
@@ -45,6 +46,35 @@ func DisableChannel(channelError types.ChannelError, reason string) {
 			return i18n.Translate(lang, i18n.MsgChannelNotifyDisabledSubject, params), i18n.Translate(lang, i18n.MsgChannelNotifyDisabledContent, params)
 		})
 	}
+}
+
+// DisableChannelOrModel isolates a model-scoped upstream failure when the
+// channel serves other models. If the model cannot be isolated, or every model
+// is disabled, it falls back to the existing whole-channel disable behavior.
+func DisableChannelOrModel(channelError types.ChannelError, modelName string, reason string) {
+	if modelName != "" {
+		modelFound, changed, allDisabled, err := model.SetChannelModelAutoDisabled(channelError.ChannelId, modelName, true)
+		if err == nil && !modelFound {
+			if normalized := ratio_setting.RoutingMatchModelName(modelName); normalized != "" && normalized != modelName {
+				modelName = normalized
+				modelFound, changed, allDisabled, err = model.SetChannelModelAutoDisabled(channelError.ChannelId, modelName, true)
+			}
+		}
+		if err != nil {
+			common.SysLog(common.LogText("failed to disable model %q on channel #%d: %v", modelName, channelError.ChannelId, err))
+		} else if modelFound {
+			if changed {
+				model.InitChannelCache()
+				common.SysLog(common.LogText("channel %q (#%d) model %q failed, disabling only that model, reason: %s", channelError.ChannelName, channelError.ChannelId, modelName, common.LocalLogPreview(reason)))
+			}
+			if allDisabled {
+				DisableChannel(channelError, reason)
+			}
+			return
+		}
+		common.SysLog(common.LogText("channel %q (#%d) does not serve model %q directly, falling back to channel disable", channelError.ChannelName, channelError.ChannelId, modelName))
+	}
+	DisableChannel(channelError, reason)
 }
 
 func EnableChannel(channelId int, usingKey string, channelName string) {

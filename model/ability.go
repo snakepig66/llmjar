@@ -204,8 +204,20 @@ func filterAbilitiesByConstraints(abilities []Ability, modelName string, filters
 	}
 
 	filtered := make([]Ability, 0, len(abilities))
+	disabledModelsByChannel := make(map[int]map[string]bool, len(channelsByID))
 	for _, ability := range abilities {
 		channel := channelsByID[ability.ChannelId]
+		if channel == nil {
+			continue
+		}
+		disabledModels, ok := disabledModelsByChannel[ability.ChannelId]
+		if !ok {
+			disabledModels = channel.disabledModelSet()
+			disabledModelsByChannel[ability.ChannelId] = disabledModels
+		}
+		if disabledModels[ability.Model] {
+			continue
+		}
 		if ok, _ := ChannelSatisfiesFilters(channel, modelName, filters); ok {
 			filtered = append(filtered, ability)
 		}
@@ -238,7 +250,7 @@ func (channel *Channel) AddAbilities(tx *gorm.DB) error {
 				Group:     group,
 				Model:     model,
 				ChannelId: channel.Id,
-				Enabled:   channel.Status == common.ChannelStatusEnabled,
+				Enabled:   channel.Status == common.ChannelStatusEnabled && !channel.IsModelDisabled(model),
 				Priority:  channel.Priority,
 				Weight:    uint(channel.GetWeight()),
 				Tag:       channel.Tag,
@@ -310,7 +322,7 @@ func (channel *Channel) UpdateAbilities(tx *gorm.DB) error {
 				Group:     group,
 				Model:     model,
 				ChannelId: channel.Id,
-				Enabled:   channel.Status == common.ChannelStatusEnabled,
+				Enabled:   channel.Status == common.ChannelStatusEnabled && !channel.IsModelDisabled(model),
 				Priority:  channel.Priority,
 				Weight:    uint(channel.GetWeight()),
 				Tag:       channel.Tag,
@@ -340,7 +352,24 @@ func (channel *Channel) UpdateAbilities(tx *gorm.DB) error {
 }
 
 func UpdateAbilityStatus(channelId int, status bool) error {
-	return DB.Model(&Ability{}).Where("channel_id = ?", channelId).Select("enabled").Update("enabled", status).Error
+	var channel Channel
+	if err := DB.Select("id", "settings").Where("id = ?", channelId).First(&channel).Error; err != nil {
+		return err
+	}
+	disabledModels := channel.disabledModelSet()
+	var modelNames []string
+	if err := DB.Model(&Ability{}).Where("channel_id = ?", channelId).Distinct().Pluck("model", &modelNames).Error; err != nil {
+		return err
+	}
+	return DB.Transaction(func(tx *gorm.DB) error {
+		for _, modelName := range modelNames {
+			enabled := status && !disabledModels[modelName]
+			if err := tx.Model(&Ability{}).Where("channel_id = ? and model = ?", channelId, modelName).Update("enabled", enabled).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 func UpdateAbilityStatusByTag(tag string, status bool) error {

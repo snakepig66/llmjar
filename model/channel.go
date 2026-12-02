@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand"
+	"slices"
 	"strings"
 	"sync"
 
@@ -303,6 +304,34 @@ func (channel *Channel) GetModels() []string {
 		return []string{}
 	}
 	return strings.Split(strings.Trim(channel.Models, ","), ",")
+}
+
+func normalizeChannelModelNames(models []string) []string {
+	normalized := make([]string, 0, len(models))
+	for _, modelName := range models {
+		modelName = strings.TrimSpace(modelName)
+		if modelName == "" || slices.Contains(normalized, modelName) {
+			continue
+		}
+		normalized = append(normalized, modelName)
+	}
+	return normalized
+}
+
+func (channel *Channel) disabledModelSet() map[string]bool {
+	settings := channel.GetOtherSettings()
+	disabled := make(map[string]bool)
+	for _, modelName := range normalizeChannelModelNames(settings.DisabledModels) {
+		disabled[modelName] = true
+	}
+	for _, modelName := range normalizeChannelModelNames(settings.AutoDisabledModels) {
+		disabled[modelName] = true
+	}
+	return disabled
+}
+
+func (channel *Channel) IsModelDisabled(modelName string) bool {
+	return channel.disabledModelSet()[strings.TrimSpace(modelName)]
 }
 
 func (channel *Channel) GetGroups() []string {
@@ -738,6 +767,116 @@ func hasEnabledMultiKey(keys []string, statusList map[int]int) bool {
 		}
 	}
 	return false
+}
+
+// SetChannelModelDisabled updates the operator-controlled per-model routing
+// switch stored in the channel settings.
+func SetChannelModelDisabled(channelId int, modelName string, disabled bool) (bool, bool, bool, error) {
+	return setChannelModelDisabled(channelId, modelName, disabled, false)
+}
+
+// SetChannelModelAutoDisabled updates the automatic circuit-breaker model list.
+// Automatic and manual disables are tracked separately so health recovery does
+// not override an operator's manual disable.
+func SetChannelModelAutoDisabled(channelId int, modelName string, disabled bool) (bool, bool, bool, error) {
+	return setChannelModelDisabled(channelId, modelName, disabled, true)
+}
+
+// setChannelModelDisabled returns whether the model belongs to the channel,
+// whether the effective routing state changed, and whether every served model
+// is now disabled.
+func setChannelModelDisabled(channelId int, modelName string, disabled bool, automatic bool) (bool, bool, bool, error) {
+	modelName = strings.TrimSpace(modelName)
+	if channelId <= 0 || modelName == "" {
+		return false, false, false, errors.New("channel id and model name are required")
+	}
+
+	modelFound := false
+	changed := false
+	allDisabled := false
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		var channel Channel
+		if err := lockForUpdate(tx).Where("id = ?", channelId).First(&channel).Error; err != nil {
+			return err
+		}
+
+		servedModels := normalizeChannelModelNames(channel.GetModels())
+		modelFound = slices.Contains(servedModels, modelName)
+		if !modelFound {
+			return nil
+		}
+
+		settings := dto.ChannelOtherSettings{}
+		if channel.OtherSettings != "" {
+			if err := common.UnmarshalJsonStr(channel.OtherSettings, &settings); err != nil {
+				return fmt.Errorf("parse channel settings: %w", err)
+			}
+		}
+		manualDisabled := normalizeChannelModelNames(settings.DisabledModels)
+		autoDisabled := normalizeChannelModelNames(settings.AutoDisabledModels)
+		effectiveBefore := make(map[string]bool, len(manualDisabled)+len(autoDisabled))
+		for _, item := range manualDisabled {
+			effectiveBefore[item] = true
+		}
+		for _, item := range autoDisabled {
+			effectiveBefore[item] = true
+		}
+
+		target := manualDisabled
+		if automatic {
+			target = autoDisabled
+		}
+		alreadyInTarget := slices.Contains(target, modelName)
+		targetChanged := alreadyInTarget != disabled
+		if targetChanged {
+			if disabled {
+				target = append(target, modelName)
+			} else {
+				target = slices.DeleteFunc(target, func(item string) bool { return item == modelName })
+			}
+			target = normalizeChannelModelNames(target)
+			if automatic {
+				autoDisabled = target
+			} else {
+				manualDisabled = target
+			}
+		}
+
+		effectiveAfter := make(map[string]bool, len(manualDisabled)+len(autoDisabled))
+		for _, item := range manualDisabled {
+			effectiveAfter[item] = true
+		}
+		for _, item := range autoDisabled {
+			effectiveAfter[item] = true
+		}
+		changed = effectiveBefore[modelName] != effectiveAfter[modelName]
+		if targetChanged {
+			settings.DisabledModels = manualDisabled
+			settings.AutoDisabledModels = autoDisabled
+			settingsBytes, err := common.Marshal(settings)
+			if err != nil {
+				return fmt.Errorf("marshal channel settings: %w", err)
+			}
+			if err := tx.Model(&Channel{}).Where("id = ?", channelId).Update("settings", string(settingsBytes)).Error; err != nil {
+				return err
+			}
+		}
+		if changed {
+			if err := tx.Model(&Ability{}).Where("channel_id = ? and model = ?", channelId, modelName).Update("enabled", !effectiveAfter[modelName] && channel.Status == common.ChannelStatusEnabled).Error; err != nil {
+				return err
+			}
+		}
+
+		allDisabled = len(servedModels) > 0
+		for _, item := range servedModels {
+			if !effectiveAfter[item] {
+				allDisabled = false
+				break
+			}
+		}
+		return nil
+	})
+	return modelFound, changed, allDisabled, err
 }
 
 func UpdateChannelStatus(channelId int, usingKey string, status int, reason string) bool {

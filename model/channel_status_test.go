@@ -5,6 +5,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
@@ -99,4 +100,79 @@ func TestSaveStatusStateFromSingleKeySnapshotPreservesUnownedColumns(t *testing.
 	otherInfo := stored.GetOtherInfo()
 	assert.Equal(t, "manual operation", otherInfo["status_reason"])
 	assert.Equal(t, float64(1234), otherInfo["status_time"])
+}
+
+func TestSetChannelModelDisabledKeepsOtherModelsRoutable(t *testing.T) {
+	setupChannelStatusTest(t)
+
+	channel := Channel{
+		Name:   "model-scoped-disable",
+		Key:    "fixture-key",
+		Status: common.ChannelStatusEnabled,
+		Models: "alpha,beta",
+		Group:  "default",
+	}
+	require.NoError(t, DB.Create(&channel).Error)
+	for _, modelName := range []string{"alpha", "beta"} {
+		require.NoError(t, DB.Create(&Ability{Group: "default", Model: modelName, ChannelId: channel.Id, Enabled: true}).Error)
+	}
+
+	modelFound, changed, allDisabled, err := SetChannelModelDisabled(channel.Id, "beta", true)
+	require.NoError(t, err)
+	assert.True(t, modelFound)
+	assert.True(t, changed)
+	assert.False(t, allDisabled)
+
+	stored, err := GetChannelById(channel.Id, true)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"beta"}, stored.GetOtherSettings().DisabledModels)
+
+	var betaEnabled bool
+	require.NoError(t, DB.Model(&Ability{}).Where("channel_id = ? and model = ?", channel.Id, "beta").Select("enabled").Scan(&betaEnabled).Error)
+	assert.False(t, betaEnabled)
+	routable, err := GetChannel("default", "alpha", 0, nil)
+	require.NoError(t, err)
+	require.NotNil(t, routable)
+	blocked, err := GetChannel("default", "beta", 0, nil)
+	require.NoError(t, err)
+	assert.Nil(t, blocked)
+
+	modelFound, changed, allDisabled, err = SetChannelModelDisabled(channel.Id, "beta", false)
+	require.NoError(t, err)
+	assert.True(t, modelFound)
+	assert.True(t, changed)
+	assert.False(t, allDisabled)
+	stored, err = GetChannelById(channel.Id, true)
+	require.NoError(t, err)
+	assert.Empty(t, stored.GetOtherSettings().DisabledModels)
+}
+
+func TestDisabledChannelModelIsRemovedFromMemoryRouting(t *testing.T) {
+	setupChannelStatusTest(t)
+	common.MemoryCacheEnabled = true
+	t.Cleanup(func() {
+		common.MemoryCacheEnabled = false
+		InitChannelCache()
+	})
+
+	channel := Channel{
+		Name:   "memory-model-scoped-disable",
+		Key:    "fixture-key",
+		Status: common.ChannelStatusEnabled,
+		Models: "alpha,beta",
+		Group:  "default",
+	}
+	channel.SetOtherSettings(dto.ChannelOtherSettings{DisabledModels: []string{"beta"}})
+	require.NoError(t, DB.Create(&channel).Error)
+	for _, modelName := range []string{"alpha", "beta"} {
+		require.NoError(t, DB.Create(&Ability{Group: "default", Model: modelName, ChannelId: channel.Id, Enabled: true}).Error)
+	}
+	InitChannelCache()
+
+	routable, err := GetRandomSatisfiedChannel("default", "alpha", 0, nil)
+	require.NoError(t, err)
+	require.NotNil(t, routable)
+	blocked, err := GetRandomSatisfiedChannel("default", "beta", 0, nil)
+	require.NoError(t, err)
+	assert.Nil(t, blocked)
 }

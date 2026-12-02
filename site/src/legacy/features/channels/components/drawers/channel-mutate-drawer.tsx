@@ -1002,6 +1002,15 @@ export function ChannelMutateDrawer({
     t,
   ])
 
+  const currentModelOptions = useMemo(
+    () =>
+      currentModelsArray.map((model) => ({
+        value: model,
+        label: model,
+      })),
+    [currentModelsArray]
+  )
+
   const upstreamUpdateMeta = useMemo(() => {
     const settings = parseSettingsRecord(currentSettings)
     const detectedModels = Array.isArray(
@@ -3204,6 +3213,33 @@ export function ChannelMutateDrawer({
                       copyChipOnClick
                     />
                   </FormControl>
+                  <FormField
+                    control={form.control}
+                    name='disabled_models'
+                    render={({ field }) => (
+                      <FormItem className='border-border/60 bg-muted/20 rounded-md border px-3 py-2'>
+                        <div className='space-y-1'>
+                          <FormLabel>{t('Disabled models')}</FormLabel>
+                          <FormDescription>
+                            {t(
+                              'Disabled models stay in the channel but are removed from routing. Use this when one upstream model is limited or broken.'
+                            )}
+                          </FormDescription>
+                        </div>
+                        <FormControl>
+                          <MultiSelect
+                            options={currentModelOptions}
+                            selected={field.value ?? []}
+                            onChange={field.onChange}
+                            placeholder={t('Select models to disable')}
+                            maxVisibleChips={4}
+                            disabled={currentModelOptions.length === 0}
+                          />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
                   <div className='text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1 text-xs'>
                     <Route className='size-3.5 shrink-0' aria-hidden='true' />
                     {mappingCount > 0 && (

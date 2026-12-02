@@ -50,7 +50,7 @@ func isChannelEnabledForGroupModelDB(group string, modelName string, channelID i
 		Where(commonGroupCol+" = ? and model = ? and channel_id = ? and enabled = ?", group, modelName, channelID, true).
 		Count(&count).Error
 	if err == nil && count > 0 {
-		return true
+		return !isChannelModelDisabledDB(channelID, modelName)
 	}
 	normalized := ratio_setting.RoutingMatchModelName(modelName)
 	if normalized == "" || normalized == modelName {
@@ -60,7 +60,15 @@ func isChannelEnabledForGroupModelDB(group string, modelName string, channelID i
 	err = DB.Model(&Ability{}).
 		Where(commonGroupCol+" = ? and model = ? and channel_id = ? and enabled = ?", group, normalized, channelID, true).
 		Count(&count).Error
-	return err == nil && count > 0
+	return err == nil && count > 0 && !isChannelModelDisabledDB(channelID, normalized)
+}
+
+func isChannelModelDisabledDB(channelID int, modelName string) bool {
+	channel, err := GetChannelById(channelID, true)
+	if err != nil {
+		return true
+	}
+	return channel.IsModelDisabled(modelName)
 }
 
 func isChannelIDInList(list []int, channelID int) bool {

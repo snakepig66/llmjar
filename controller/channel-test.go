@@ -921,8 +921,16 @@ type channelTestSummary struct {
 func testChannelForHealthCheck(ctx context.Context, channel *model.Channel, testUserID int, allowDisable bool, disableThreshold int64) channelTestSummary {
 	summary := channelTestSummary{}
 	isChannelEnabled := channel.Status == common.ChannelStatusEnabled
+	testModel := ""
+	servedModels := channel.GetModels()
+	for _, disabledModel := range channel.GetOtherSettings().AutoDisabledModels {
+		if lo.Contains(servedModels, disabledModel) {
+			testModel = disabledModel
+			break
+		}
+	}
 	tik := time.Now()
-	result := testChannel(ctx, channel, testUserID, "", "", shouldUseStreamForAutomaticChannelTest(channel))
+	result := testChannel(ctx, channel, testUserID, testModel, "", shouldUseStreamForAutomaticChannelTest(channel))
 	milliseconds := time.Since(tik).Milliseconds()
 	if ctx.Err() != nil {
 		return summary
@@ -958,6 +966,16 @@ func testChannelForHealthCheck(ctx context.Context, channel *model.Channel, test
 	if allowDisable && isChannelEnabled && shouldBanChannel && channel.GetAutoBan() {
 		processChannelError(result.context, *types.NewChannelError(channel.Id, channel.Type, channel.Name, channel.ChannelInfo.IsMultiKey, common.GetContextKeyString(result.context, constant.ContextKeyChannelKey), channel.GetAutoBan()), newAPIError, nil)
 		summary.Disabled++
+	}
+
+	if result.localErr == nil && newAPIError == nil && testModel != "" {
+		modelFound, changed, _, err := model.SetChannelModelAutoDisabled(channel.Id, testModel, false)
+		if err != nil {
+			common.SysLog(common.LogText("failed to re-enable model %q on channel #%d: %v", testModel, channel.Id, err))
+		} else if modelFound && changed {
+			model.InitChannelCache()
+			common.SysLog(common.LogText("channel %q (#%d) model %q recovered, re-enabling it", channel.Name, channel.Id, testModel))
+		}
 	}
 
 	if result.localErr == nil && !isChannelEnabled && service.ShouldEnableChannel(newAPIError, channel.Status) {
