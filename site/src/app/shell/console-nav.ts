@@ -79,6 +79,7 @@ export function consoleGroups({
               { to: '/console/ops/review', label: '发布审核' },
               { to: '/console/ops/users', label: '用户与充值' },
               { to: '/console/ops/tools', label: '团体工具' },
+              { to: '/console/ops/gateway', label: '内置网关' },
               { to: '/console/ops/settings', label: '系统设置' },
             ],
           },

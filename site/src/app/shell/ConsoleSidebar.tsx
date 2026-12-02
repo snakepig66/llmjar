@@ -306,6 +306,17 @@ export function getConsoleNavIcon(to: string): ReactNode {
         </svg>
       )
 
+    case '/console/ops/gateway':
+      // 内置网关: hub with two outbound links
+      return (
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="3" y="3" width="5" height="5" rx="1.2" />
+          <rect x="12" y="12" width="5" height="5" rx="1.2" />
+          <path d="M8 5.5h4.5A2 2 0 0 1 14.5 7.5V12" />
+          <path d="M5.5 8v4.5A2 2 0 0 0 7.5 14.5H12" />
+        </svg>
+      )
+
     default:
       return null
   }

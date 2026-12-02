@@ -4,10 +4,11 @@
 
 - 生产地址：`https://llmjar.com`（`www.llmjar.com` 同样可用）
 - DNS：Cloudflare，DNS only 模式
+- SSH：维护者本机 SSH 配置中的生产别名是 `us1`；文档命令仍用 `<SERVER>` 占位
 - 系统：Ubuntu 22.04.5 LTS x86_64
 - 应用目录：`/opt/llmjar`
-- 源码目录：`/opt/llmjar/src`
 - 二进制：`/opt/llmjar/new-api-linux`
+- 源码目录：生产机当前没有 `/opt/llmjar/src`，也没有安装 Go；不要按旧流程在生产机编译
 - SQLite：`/opt/llmjar/one-api.db`
 - 环境文件：`/etc/llmjar.env`（含 `MP_KEY_SECRET`，权限 `600 root:root`）
 - systemd：`llmjar.service`，运行用户 `llmjar`
@@ -40,31 +41,39 @@ curl -s http://127.0.0.1:3000/api/status
 
 ## 更新代码
 
-本地构建前端后，把源码和 `site/dist` 一起上传：
+前端 `site/dist` 会在编译时嵌入 Go 二进制。当前生产机没有源码目录和 Go 工具链，因此正确流程是：**本地先构建前端，再交叉编译 Linux 二进制，上传后原子替换并重启服务**。
 
 ```bash
-cd site && bun run build
+cd site && bun run build && cd ..
 
-cd ..
-tar --exclude=.git --exclude=node_modules --exclude=logs --exclude='*.db' \
-  -czf /tmp/llmjar-src.tgz .
+# macOS / Linux；Windows PowerShell 需分别设置 GOOS、GOARCH、CGO_ENABLED
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 \
+  go build -o /tmp/new-api-linux .
 
 # 上传到生产服务器（使用部署密钥）
-scp /tmp/llmjar-src.tgz <SERVER>:/opt/llmjar/
+scp /tmp/new-api-linux <SERVER>:/opt/llmjar/new-api-linux.new
 
-# 在生产服务器上执行
+# 先核对远端 .new 文件 sha256 与本地构建产物一致，再替换
 ssh <SERVER> '
   set -e
-  cd /opt/llmjar/src
-  tar -xzf ../llmjar-src.tgz
-  CGO_ENABLED=0 GOPROXY=https://goproxy.cn,direct /usr/local/go/bin/go build -o /opt/llmjar/new-api-linux .
-  chown llmjar:llmjar /opt/llmjar/new-api-linux
+  cd /opt/llmjar
+  cp -p new-api-linux "new-api-linux.bak-$(date +%Y%m%d-%H%M%S)"
+  chown llmjar:llmjar new-api-linux.new
+  chmod 0755 new-api-linux.new
+  mv -fT new-api-linux.new new-api-linux
   systemctl restart llmjar
-  rm -f /opt/llmjar/llmjar-src.tgz
+  systemctl is-active llmjar
 '
 ```
 
-Go 版本为 1.26.10，安装在 `/usr/local/go`。
+部署后验证：
+
+```bash
+curl -s https://llmjar.com/api/marketplace/leaderboard/models?range=24h
+curl -s https://llmjar.com/leaderboard | sha256sum
+```
+
+第一个命令应返回 `success:true`；第二个命令的哈希应与本地 `site/dist/index.html` 的哈希一致。仅重启服务不会更新前端，因为前端文件已经嵌入二进制。
 
 ## 数据库备份
 
