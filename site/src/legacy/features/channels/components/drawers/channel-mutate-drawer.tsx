@@ -1002,15 +1002,6 @@ export function ChannelMutateDrawer({
     t,
   ])
 
-  const currentModelOptions = useMemo(
-    () =>
-      currentModelsArray.map((model) => ({
-        value: model,
-        label: model,
-      })),
-    [currentModelsArray]
-  )
-
   const upstreamUpdateMeta = useMemo(() => {
     const settings = parseSettingsRecord(currentSettings)
     const detectedModels = Array.isArray(
@@ -1337,6 +1328,11 @@ export function ChannelMutateDrawer({
   const handleModelsChange = useCallback(
     (selected: string[]) => {
       form.setValue('models', selected.join(','))
+      const disabledModels = form.getValues('disabled_models') ?? []
+      form.setValue(
+        'disabled_models',
+        disabledModels.filter((model) => selected.includes(model))
+      )
     },
     [form]
   )
@@ -3216,29 +3212,88 @@ export function ChannelMutateDrawer({
                   <FormField
                     control={form.control}
                     name='disabled_models'
-                    render={({ field }) => (
-                      <FormItem className='border-border/60 bg-muted/20 rounded-md border px-3 py-2'>
-                        <div className='space-y-1'>
-                          <FormLabel>{t('Disabled models')}</FormLabel>
-                          <FormDescription>
-                            {t(
-                              'Disabled models stay in the channel but are removed from routing. Use this when one upstream model is limited or broken.'
-                            )}
-                          </FormDescription>
-                        </div>
-                        <FormControl>
-                          <MultiSelect
-                            options={currentModelOptions}
-                            selected={field.value ?? []}
-                            onChange={field.onChange}
-                            placeholder={t('Select models to disable')}
-                            maxVisibleChips={4}
-                            disabled={currentModelOptions.length === 0}
-                          />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
+                    render={({ field }) => {
+                      const disabledModels = field.value ?? []
+                      return (
+                        <FormItem className='border-border/60 bg-muted/20 rounded-md border px-3 py-3'>
+                          <div className='flex items-start justify-between gap-3'>
+                            <div className='space-y-1'>
+                              <FormLabel>{t('Model routing switches')}</FormLabel>
+                              <FormDescription>
+                                {t(
+                                  'Turn off a model to keep it in the channel while removing it from routing.'
+                                )}
+                              </FormDescription>
+                            </div>
+                            <Badge
+                              variant={
+                                disabledModels.length > 0
+                                  ? 'destructive'
+                                  : 'secondary'
+                              }
+                            >
+                              {t('{{count}} disabled', {
+                                count: disabledModels.length,
+                              })}
+                            </Badge>
+                          </div>
+                          <FormControl>
+                            <div className='space-y-2'>
+                              {currentModelsArray.length === 0 ? (
+                                <div className='text-muted-foreground rounded-md border border-dashed px-3 py-2 text-sm'>
+                                  {t('No models to control yet')}
+                                </div>
+                              ) : (
+                                currentModelsArray.map((model) => {
+                                  const disabled = disabledModels.includes(model)
+                                  return (
+                                    <div
+                                      key={model}
+                                      className='bg-background flex items-center justify-between gap-3 rounded-md border px-3 py-2'
+                                    >
+                                      <div className='min-w-0'>
+                                        <div className='truncate text-sm font-medium'>
+                                          {model}
+                                        </div>
+                                        <div
+                                          className={
+                                            disabled
+                                              ? 'text-destructive text-xs'
+                                              : 'text-muted-foreground text-xs'
+                                          }
+                                        >
+                                          {disabled
+                                            ? t('Routing disabled')
+                                            : t('Routing enabled')}
+                                        </div>
+                                      </div>
+                                      <Switch
+                                        checked={!disabled}
+                                        onCheckedChange={(enabled) => {
+                                          const nextModels = enabled
+                                            ? disabledModels.filter(
+                                                (item) => item !== model
+                                              )
+                                            : [
+                                                ...new Set([
+                                                  ...disabledModels,
+                                                  model,
+                                                ]),
+                                              ]
+                                          field.onChange(nextModels)
+                                        }}
+                                        aria-label={t('Toggle model routing')}
+                                      />
+                                    </div>
+                                  )
+                                })
+                              )}
+                            </div>
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )
+                    }}
                   />
                   <div className='text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1 text-xs'>
                     <Route className='size-3.5 shrink-0' aria-hidden='true' />
