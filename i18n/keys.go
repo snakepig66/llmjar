@@ -105,6 +105,8 @@ const (
 	MsgChannelTestCompletedSubject  = "channel.test_completed_subject"
 	MsgChannelTestCompletedContent  = "channel.test_completed_content"
 	MsgChannelResponseTimeExceeded  = "channel.response_time_exceeded"
+	MsgChannelConsumeAlertSubject   = "channel.consume_alert_subject"
+	MsgChannelConsumeAlertContent   = "channel.consume_alert_content"
 
 	MsgChannelUpstreamUpdateNotifySubject   = "channel.upstream_update_notify_subject"
 	MsgChannelUpstreamUpdateSummary         = "channel.upstream_update_summary"
