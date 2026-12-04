@@ -70,6 +70,7 @@ export function consoleGroups({
             label: '运营',
             collapsible: true,
             items: [
+              { to: '/console/ops/live', label: '实时面板' },
               { to: '/console/ops/metrics', label: '运营看板' },
               { to: '/console/ops/logs', label: '调用记录' },
               { to: '/console/ops/payload-logs', label: '明文日志' },

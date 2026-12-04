@@ -58,6 +58,7 @@ import { Route as ConsoleListingsNewRouteImport } from './routes/console/listing
 import { Route as ConsoleOpsIndexRouteImport } from './routes/console/ops/index'
 import { Route as ConsoleOpsChannelsRouteImport } from './routes/console/ops/channels'
 import { Route as ConsoleOpsGatewayRouteImport } from './routes/console/ops/gateway'
+import { Route as ConsoleOpsLiveRouteImport } from './routes/console/ops/live'
 import { Route as ConsoleOpsLogsRouteImport } from './routes/console/ops/logs'
 import { Route as ConsoleOpsMetricsRouteImport } from './routes/console/ops/metrics'
 import { Route as ConsoleOpsModelsRouteImport } from './routes/console/ops/models'
@@ -326,6 +327,11 @@ const ConsoleOpsGatewayRoute = ConsoleOpsGatewayRouteImport.update({
   path: '/gateway',
   getParentRoute: () => ConsoleOpsRoute,
 } as any)
+const ConsoleOpsLiveRoute = ConsoleOpsLiveRouteImport.update({
+  id: '/live',
+  path: '/live',
+  getParentRoute: () => ConsoleOpsRoute,
+} as any)
 const ConsoleOpsLogsRoute = ConsoleOpsLogsRouteImport.update({
   id: '/logs',
   path: '/logs',
@@ -486,6 +492,7 @@ export interface FileRoutesByFullPath {
   '/console/listings/new': typeof ConsoleListingsNewRoute
   '/console/ops/channels': typeof ConsoleOpsChannelsRoute
   '/console/ops/gateway': typeof ConsoleOpsGatewayRoute
+  '/console/ops/live': typeof ConsoleOpsLiveRoute
   '/console/ops/logs': typeof ConsoleOpsLogsRoute
   '/console/ops/metrics': typeof ConsoleOpsMetricsRoute
   '/console/ops/models': typeof ConsoleOpsModelsRoute
@@ -554,6 +561,7 @@ export interface FileRoutesByTo {
   '/console/listings/new': typeof ConsoleListingsNewRoute
   '/console/ops/channels': typeof ConsoleOpsChannelsRoute
   '/console/ops/gateway': typeof ConsoleOpsGatewayRoute
+  '/console/ops/live': typeof ConsoleOpsLiveRoute
   '/console/ops/logs': typeof ConsoleOpsLogsRoute
   '/console/ops/metrics': typeof ConsoleOpsMetricsRoute
   '/console/ops/models': typeof ConsoleOpsModelsRoute
@@ -625,6 +633,7 @@ export interface FileRoutesById {
   '/console/listings/new': typeof ConsoleListingsNewRoute
   '/console/ops/channels': typeof ConsoleOpsChannelsRoute
   '/console/ops/gateway': typeof ConsoleOpsGatewayRoute
+  '/console/ops/live': typeof ConsoleOpsLiveRoute
   '/console/ops/logs': typeof ConsoleOpsLogsRoute
   '/console/ops/metrics': typeof ConsoleOpsMetricsRoute
   '/console/ops/models': typeof ConsoleOpsModelsRoute
@@ -700,6 +709,7 @@ export interface FileRouteTypes {
     | '/console/listings/new'
     | '/console/ops/channels'
     | '/console/ops/gateway'
+    | '/console/ops/live'
     | '/console/ops/logs'
     | '/console/ops/metrics'
     | '/console/ops/models'
@@ -768,6 +778,7 @@ export interface FileRouteTypes {
     | '/console/listings/new'
     | '/console/ops/channels'
     | '/console/ops/gateway'
+    | '/console/ops/live'
     | '/console/ops/logs'
     | '/console/ops/metrics'
     | '/console/ops/models'
@@ -838,6 +849,7 @@ export interface FileRouteTypes {
     | '/console/listings/new'
     | '/console/ops/channels'
     | '/console/ops/gateway'
+    | '/console/ops/live'
     | '/console/ops/logs'
     | '/console/ops/metrics'
     | '/console/ops/models'
@@ -1232,6 +1244,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ConsoleOpsGatewayRouteImport
       parentRoute: typeof ConsoleOpsRoute
     }
+    '/console/ops/live': {
+      id: '/console/ops/live'
+      path: '/live'
+      fullPath: '/console/ops/live'
+      preLoaderRoute: typeof ConsoleOpsLiveRouteImport
+      parentRoute: typeof ConsoleOpsRoute
+    }
     '/console/ops/logs': {
       id: '/console/ops/logs'
       path: '/logs'
@@ -1492,6 +1511,7 @@ const ConsoleOpsToolsRouteWithChildren = ConsoleOpsToolsRoute._addFileChildren(
 interface ConsoleOpsRouteChildren {
   ConsoleOpsChannelsRoute: typeof ConsoleOpsChannelsRoute
   ConsoleOpsGatewayRoute: typeof ConsoleOpsGatewayRoute
+  ConsoleOpsLiveRoute: typeof ConsoleOpsLiveRoute
   ConsoleOpsLogsRoute: typeof ConsoleOpsLogsRoute
   ConsoleOpsMetricsRoute: typeof ConsoleOpsMetricsRoute
   ConsoleOpsModelsRoute: typeof ConsoleOpsModelsRoute
@@ -1512,6 +1532,7 @@ interface ConsoleOpsRouteChildren {
 const ConsoleOpsRouteChildren: ConsoleOpsRouteChildren = {
   ConsoleOpsChannelsRoute: ConsoleOpsChannelsRoute,
   ConsoleOpsGatewayRoute: ConsoleOpsGatewayRoute,
+  ConsoleOpsLiveRoute: ConsoleOpsLiveRoute,
   ConsoleOpsLogsRoute: ConsoleOpsLogsRoute,
   ConsoleOpsMetricsRoute: ConsoleOpsMetricsRoute,
   ConsoleOpsModelsRoute: ConsoleOpsModelsRoute,
