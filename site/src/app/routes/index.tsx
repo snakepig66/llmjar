@@ -126,6 +126,8 @@ export function HomePage() {
             </div>
           </div>
 
+          <PublicLivePanel />
+
           {statItems.length > 0 ? (
             <div className="glass mx-auto mt-16 flex max-w-[760px] flex-wrap items-start justify-center gap-x-16 gap-y-10 rounded-lg px-8 py-7">
               {statItems.map((item) => (
@@ -177,8 +179,6 @@ export function HomePage() {
           </div>
         </div>
       </section>
-
-      <PublicLivePanel />
 
       <section className={SECTION}>
         <div className={CONTAINER}>
