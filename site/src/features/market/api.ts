@@ -160,6 +160,39 @@ export const publicStatsQuery = () =>
     staleTime: 60_000,
   })
 
+export interface PublicLivePoint {
+  minute: number
+  requests: number
+  tokens: number
+  abnormal: number
+}
+
+export interface PublicLiveIncident {
+  created_at: number
+  model: string
+  kind: 'client_no_output' | 'interrupted' | 'stream_error'
+  use_time_seconds: number
+}
+
+/** Anonymous relay-health snapshot for the public homepage. */
+export interface PublicLiveStats {
+  today_requests: number
+  today_tokens: number
+  /** 1000 = 100%; -1 means no requests yet. */
+  success_rate_milli: number
+  abnormal_requests: number
+  series: PublicLivePoint[]
+  incidents: PublicLiveIncident[]
+  generated_at: string
+}
+
+export const publicLiveStatsQuery = () =>
+  queryOptions({
+    queryKey: ['marketplace', 'stats', 'live'],
+    queryFn: () => api.get<PublicLiveStats>('/marketplace/stats/live'),
+    staleTime: 4_000,
+  })
+
 /**
  * Upstream token list, used only to resolve which Key to add a model to.
  * `GET /api/token/` answers in the upstream PageInfo envelope.

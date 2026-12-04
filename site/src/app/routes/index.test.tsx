@@ -40,11 +40,16 @@ function jsonResponse(body: unknown, status = 200): Response {
 
 let statsBody: unknown = { success: false, message: 'unavailable' }
 let statsStatus = 503
+let liveBody: unknown = { success: false, message: 'unavailable' }
+let liveStatus = 503
 
 const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
   const url = String(input)
   if (url.startsWith('/api/marketplace/stats/public')) {
     return jsonResponse(statsBody, statsStatus)
+  }
+  if (url.startsWith('/api/marketplace/stats/live')) {
+    return jsonResponse(liveBody, liveStatus)
   }
   if (url.startsWith('/api/marketplace/square/models/')) {
     const [item] = squareItems
@@ -68,6 +73,8 @@ beforeEach(() => {
   fetchMock.mockClear()
   statsBody = { success: false, message: 'unavailable' }
   statsStatus = 503
+  liveBody = { success: false, message: 'unavailable' }
+  liveStatus = 503
   vi.stubGlobal('fetch', fetchMock)
 })
 
@@ -145,6 +152,40 @@ describe('home page', () => {
     expect(await screen.findByText('在售模型')).toBeTruthy()
     expect(screen.queryByText('最高可省')).toBeNull()
     expect(screen.getByText('今日调用量')).toBeTruthy()
+  })
+
+
+  it('shows public realtime relay metrics and anonymized incidents', async () => {
+    const nowMinute = Math.floor(Date.now() / 60_000) * 60
+    liveBody = {
+      success: true,
+      data: {
+        today_requests: 1234,
+        today_tokens: 12_345_678,
+        success_rate_milli: 987,
+        abnormal_requests: 3,
+        series: [{ minute: nowMinute, requests: 12, tokens: 1000, abnormal: 1 }],
+        incidents: [
+          {
+            created_at: nowMinute,
+            model: 'deepseek-v4.1-flash-1017',
+            kind: 'stream_error',
+            use_time_seconds: 8,
+          },
+        ],
+        generated_at: new Date().toISOString(),
+      },
+    }
+    liveStatus = 200
+    renderHome()
+
+    expect(await screen.findByText('实时运转')).toBeTruthy()
+    expect(screen.getByText('今日 Tokens')).toBeTruthy()
+    expect(screen.getByText('今日请求')).toBeTruthy()
+    expect(screen.getByText('98.7%')).toBeTruthy()
+    expect(screen.getByText('异常播报')).toBeTruthy()
+    expect(screen.getByText('上游异常')).toBeTruthy()
+    expect(screen.queryByText('secret-user')).toBeNull()
   })
 
   it('renders the hero CTA and the copyable curl example', async () => {

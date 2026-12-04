@@ -145,6 +145,25 @@ export const copy = {
         models: '在售模型',
         callsToday: '今日调用量',
       },
+      live: {
+        title: '实时运转',
+        lead: '公开聚合数据，每 5 秒自动刷新；只统计已经完成并落库的请求。',
+        tokensToday: '今日 Tokens',
+        requestsToday: '今日请求',
+        successRate: '成功率',
+        abnormal: '异常 / 中断',
+        chartTitle: '近 60 分钟请求量',
+        incidentsTitle: '异常播报',
+        noIncidents: '当前没有异常播报',
+        updated: (time: string) => `更新于 ${time}`,
+        normal: '正常',
+        abnormalSeries: '异常',
+        kinds: {
+          client_no_output: '无输出断开',
+          interrupted: '提前断开',
+          stream_error: '上游异常',
+        },
+      },
       why: {
         title: '买得明白，用得踏实',
         items: [

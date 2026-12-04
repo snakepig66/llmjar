@@ -9,6 +9,7 @@ import { CopyButton } from '@/features/market/copy-button'
 import { formatCount } from '@/features/market/format'
 import { ModelTable } from '@/features/market/model-table'
 import { withLogoVersion } from '@/features/market/model-logo'
+import { PublicLivePanel } from '@/features/market/public-live'
 import { QueryError } from '@/features/market/query-error'
 import { currentBaseUrl } from '@/features/market/url'
 import { Empty, buttonClasses } from '@/ui'
@@ -176,6 +177,8 @@ export function HomePage() {
           </div>
         </div>
       </section>
+
+      <PublicLivePanel />
 
       <section className={SECTION}>
         <div className={CONTAINER}>

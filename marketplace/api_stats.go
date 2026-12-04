@@ -32,6 +32,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/model"
 )
 
 // RegisterStatsRoutes mounts the buyer usage-trend endpoint on g. g MUST
@@ -44,6 +45,7 @@ func RegisterStatsRoutes(g *gin.RouterGroup) {
 // g is the public /api group (no login required).
 func RegisterPublicStatsRoutes(g *gin.RouterGroup) {
 	g.GET("/stats/public", getPublicStats)
+	g.GET("/stats/live", getPublicLiveStats)
 }
 
 // usageDaysDefault / usageDaysMax bound the ?days= parameter of the trend
@@ -317,6 +319,229 @@ func computePublicStats(db *gorm.DB, now time.Time) (publicStats, error) {
 	}
 	stats.PlatformModels = platformModels
 	return stats, nil
+}
+
+// publicLivePoint is one minute of relay traffic for the anonymous homepage
+// chart. Minute is the Unix timestamp at the start of that minute.
+type publicLivePoint struct {
+	Minute   int64 `json:"minute"`
+	Requests int64 `json:"requests"`
+	Tokens   int64 `json:"tokens"`
+	Abnormal int64 `json:"abnormal"`
+}
+
+// publicLiveIncident is an anonymized abnormal-request notice. It deliberately
+// omits users, channels, request ids, IP addresses and upstream error text.
+type publicLiveIncident struct {
+	CreatedAt      int64  `json:"created_at"`
+	Model          string `json:"model"`
+	Kind           string `json:"kind"`
+	UseTimeSeconds int    `json:"use_time_seconds"`
+}
+
+type publicLiveStats struct {
+	TodayRequests    int64                `json:"today_requests"`
+	TodayTokens      int64                `json:"today_tokens"`
+	SuccessRateMilli int64                `json:"success_rate_milli"` // 1000 = 100%; -1 = no requests yet
+	AbnormalRequests int64                `json:"abnormal_requests"`
+	Series           []publicLivePoint    `json:"series"`
+	Incidents        []publicLiveIncident `json:"incidents"`
+	GeneratedAt      time.Time            `json:"generated_at"`
+}
+
+const (
+	publicLiveTTL           = 5 * time.Second
+	publicLiveSeriesMinutes = 60
+	publicLiveIncidentsMax  = 8
+)
+
+var publicLiveStatsCache struct {
+	mu    sync.Mutex
+	at    time.Time
+	value publicLiveStats
+	valid bool
+}
+
+func resetPublicLiveStatsCache() {
+	publicLiveStatsCache.mu.Lock()
+	publicLiveStatsCache.valid = false
+	publicLiveStatsCache.at = time.Time{}
+	publicLiveStatsCache.value = publicLiveStats{}
+	publicLiveStatsCache.mu.Unlock()
+}
+
+func cachedPublicLiveStats(db *gorm.DB, now time.Time) (publicLiveStats, error) {
+	publicLiveStatsCache.mu.Lock()
+	defer publicLiveStatsCache.mu.Unlock()
+	if publicLiveStatsCache.valid {
+		age := now.Sub(publicLiveStatsCache.at)
+		if age >= 0 && age < publicLiveTTL {
+			return publicLiveStatsCache.value, nil
+		}
+	}
+	stats, err := computePublicLiveStats(db, now)
+	if err != nil {
+		return publicLiveStats{}, err
+	}
+	publicLiveStatsCache.value = stats
+	publicLiveStatsCache.at = now
+	publicLiveStatsCache.valid = true
+	return stats, nil
+}
+
+// classifyPublicLiveLog returns the public incident kind for an abnormal log,
+// or an empty string for a normal completion. It mirrors the console's stream
+// classification but never exposes the raw upstream error text.
+func classifyPublicLiveLog(log *model.Log) string {
+	if log == nil || log.Other == "" {
+		return ""
+	}
+	var payload struct {
+		StreamStatus struct {
+			Status         string `json:"status"`
+			EndReason      string `json:"end_reason"`
+			ResponseStatus string `json:"response_status"`
+		} `json:"stream_status"`
+	}
+	if err := common.Unmarshal([]byte(log.Other), &payload); err != nil {
+		return ""
+	}
+	stream := payload.StreamStatus
+	if stream.EndReason == "client_gone" {
+		if log.CompletionTokens == 0 {
+			return "client_no_output"
+		}
+		return "interrupted"
+	}
+	if stream.Status == "error" ||
+		stream.ResponseStatus == "failed" ||
+		stream.ResponseStatus == "incomplete" ||
+		stream.EndReason == "eof" ||
+		stream.EndReason == "scanner_error" {
+		return "stream_error"
+	}
+	return ""
+}
+
+// computePublicLiveStats builds the anonymous relay-health snapshot. Rows are
+// aggregated in Go rather than SQL date/division functions so SQLite, MySQL
+// and PostgreSQL keep the same semantics.
+func computePublicLiveStats(logDB *gorm.DB, now time.Time) (publicLiveStats, error) {
+	loc, err := time.LoadLocation(shanghaiTZ)
+	if err != nil {
+		return publicLiveStats{}, err
+	}
+	lt := now.In(loc)
+	dayStart := time.Date(lt.Year(), lt.Month(), lt.Day(), 0, 0, 0, 0, loc)
+	dayEnd := dayStart.AddDate(0, 0, 1)
+	startUnix := dayStart.Unix()
+	endUnix := dayEnd.Unix()
+
+	stats := publicLiveStats{
+		SuccessRateMilli: -1,
+		Series:           make([]publicLivePoint, publicLiveSeriesMinutes),
+		Incidents:        []publicLiveIncident{},
+		GeneratedAt:      now,
+	}
+	windowStart := now.Truncate(time.Minute).Add(-time.Duration(publicLiveSeriesMinutes-1) * time.Minute)
+	seriesIndex := make(map[int64]int, publicLiveSeriesMinutes)
+	for i := range stats.Series {
+		minute := windowStart.Add(time.Duration(i) * time.Minute).Unix()
+		stats.Series[i].Minute = minute
+		seriesIndex[minute] = i
+	}
+
+	var rows []struct {
+		CreatedAt        int64 `gorm:"column:created_at"`
+		PromptTokens     int   `gorm:"column:prompt_tokens"`
+		CompletionTokens int   `gorm:"column:completion_tokens"`
+	}
+	if err := logDB.Model(&model.Log{}).
+		Select("created_at", "prompt_tokens", "completion_tokens").
+		Where("type = ? AND created_at >= ? AND created_at < ?", model.LogTypeConsume, startUnix, endUnix).
+		Find(&rows).Error; err != nil {
+		return publicLiveStats{}, err
+	}
+	for i := range rows {
+		row := &rows[i]
+		stats.TodayRequests++
+		tokens := int64(row.PromptTokens + row.CompletionTokens)
+		stats.TodayTokens += tokens
+		minute := time.Unix(row.CreatedAt, 0).Truncate(time.Minute).Unix()
+		if idx, ok := seriesIndex[minute]; ok {
+			stats.Series[idx].Requests++
+			stats.Series[idx].Tokens += tokens
+		}
+	}
+
+	// The relay writes compact JSON. Prefilter only rows carrying an abnormal
+	// marker, then parse those few rows exactly; normal rows never need their
+	// much larger `other` payload loaded into memory.
+	abnormalCondition := "other LIKE ? OR other LIKE ? OR other LIKE ? OR other LIKE ? OR other LIKE ? OR other LIKE ?"
+	abnormalArgs := []any{
+		`%"status":"error"%`,
+		`%"response_status":"failed"%`,
+		`%"response_status":"incomplete"%`,
+		`%"end_reason":"client_gone"%`,
+		`%"end_reason":"eof"%`,
+		`%"end_reason":"scanner_error"%`,
+	}
+	var candidates []model.Log
+	if err := logDB.Model(&model.Log{}).
+		Select("created_at", "model_name", "completion_tokens", "use_time", "other").
+		Where("type = ? AND created_at >= ? AND created_at < ?", model.LogTypeConsume, startUnix, endUnix).
+		Where(abnormalCondition, abnormalArgs...).
+		Order("created_at desc").
+		Find(&candidates).Error; err != nil {
+		return publicLiveStats{}, err
+	}
+	for i := range candidates {
+		candidate := &candidates[i]
+		kind := classifyPublicLiveLog(candidate)
+		if kind == "" {
+			continue
+		}
+		stats.AbnormalRequests++
+		minute := time.Unix(candidate.CreatedAt, 0).Truncate(time.Minute).Unix()
+		if idx, ok := seriesIndex[minute]; ok {
+			stats.Series[idx].Abnormal++
+		}
+		if len(stats.Incidents) < publicLiveIncidentsMax {
+			stats.Incidents = append(stats.Incidents, publicLiveIncident{
+				CreatedAt:      candidate.CreatedAt,
+				Model:          candidate.ModelName,
+				Kind:           kind,
+				UseTimeSeconds: candidate.UseTime,
+			})
+		}
+	}
+
+	if stats.TodayRequests > 0 {
+		successful := stats.TodayRequests - stats.AbnormalRequests
+		if successful < 0 {
+			successful = 0
+		}
+		stats.SuccessRateMilli = successful * 1000 / stats.TodayRequests
+	}
+	return stats, nil
+}
+
+// getPublicLiveStats serves GET /stats/live (no login). The payload is
+// aggregate-only plus anonymized incident categories, so it is safe for the
+// public homepage.
+func getPublicLiveStats(c *gin.Context) {
+	logDB := model.LOG_DB
+	if logDB == nil {
+		common.ApiErrorStatus(c, http.StatusInternalServerError, errors.New("log database is not initialized"))
+		return
+	}
+	stats, err := cachedPublicLiveStats(logDB, time.Now())
+	if err != nil {
+		common.SysError(common.LogText("marketplace public live stats: %s", err.Error()))
+		common.ApiErrorStatus(c, http.StatusInternalServerError, errors.New("failed to query public live stats"))
+		return
+	}
+	common.ApiSuccess(c, stats)
 }
 
 // getPublicStats serves GET /stats/public (no login).

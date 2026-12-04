@@ -32,14 +32,20 @@ func newStatsFixture(t *testing.T) *statsFixture {
 	db := newTestDB(t)
 	migrateAll(t, db)
 	require.NoError(t, db.AutoMigrate(&model.User{}))
+	require.NoError(t, db.AutoMigrate(&model.Log{}))
 
 	relayStateMu.Lock()
 	oldRelayDB := relayDB
 	relayDB = db
 	relayStateMu.Unlock()
+	oldLogDB := model.LOG_DB
+	model.LOG_DB = db
 	resetPublicStatsCache()
+	resetPublicLiveStatsCache()
 	t.Cleanup(func() {
 		resetPublicStatsCache()
+		resetPublicLiveStatsCache()
+		model.LOG_DB = oldLogDB
 		relayStateMu.Lock()
 		relayDB = oldRelayDB
 		relayStateMu.Unlock()
@@ -311,4 +317,77 @@ func TestPublicStats(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, now.Add(61*time.Second), v3.GeneratedAt, "TTL expiry recomputes")
 	assert.Equal(t, v1.TodayRequests+1, v3.TodayRequests)
+}
+
+func TestPublicLiveStats(t *testing.T) {
+	f := newStatsFixture(t)
+	now := time.Now().Truncate(time.Second)
+	loc := mustShanghai(t)
+	dayStart := time.Date(now.In(loc).Year(), now.In(loc).Month(), now.In(loc).Day(), 0, 0, 0, 0, loc)
+
+	seedLog := func(id int, createdAt time.Time, prompt, completion int, other string) {
+		t.Helper()
+		require.NoError(t, f.db.Create(&model.Log{
+			Type:             model.LogTypeConsume,
+			CreatedAt:        createdAt.Unix(),
+			Username:         "secret-user",
+			TokenName:        "secret-token",
+			ModelName:        "deepseek-v4.1-flash-1017",
+			PromptTokens:     prompt,
+			CompletionTokens: completion,
+			UseTime:          id,
+			ChannelId:        54,
+			Other:            other,
+		}).Error)
+	}
+
+	seedLog(1, now.Add(-3*time.Second), 100, 20, `{"stream_status":{"status":"ok","end_reason":"done"}}`)
+	seedLog(2, now.Add(-2*time.Second), 200, 0, `{"stream_status":{"status":"error","end_reason":"client_gone","end_error":"context canceled"}}`)
+	seedLog(3, now.Add(-time.Second), 300, 30, `{"stream_status":{"status":"error","end_reason":"client_gone","end_error":"context canceled"}}`)
+	seedLog(4, now, 400, 0, `{"stream_status":{"status":"error","end_reason":"eof","end_error":"unexpected EOF"}}`)
+	seedLog(5, dayStart.Add(-time.Hour), 900, 90, `{"stream_status":{"status":"error","end_reason":"eof"}}`)
+	require.NoError(t, f.db.Create(&model.Log{
+		Type:      model.LogTypeManage,
+		CreatedAt: now.Unix(),
+		Other:     `{"stream_status":{"status":"error","end_reason":"eof"}}`,
+	}).Error)
+
+	stats, err := computePublicLiveStats(f.db, now)
+	require.NoError(t, err)
+	assert.Equal(t, int64(4), stats.TodayRequests)
+	assert.Equal(t, int64(1050), stats.TodayTokens)
+	assert.Equal(t, int64(3), stats.AbnormalRequests)
+	assert.Equal(t, int64(250), stats.SuccessRateMilli)
+	require.Len(t, stats.Series, publicLiveSeriesMinutes)
+	currentMinute := now.Truncate(time.Minute).Unix()
+	var current *publicLivePoint
+	for i := range stats.Series {
+		if stats.Series[i].Minute == currentMinute {
+			current = &stats.Series[i]
+		}
+	}
+	require.NotNil(t, current)
+	assert.Equal(t, int64(4), current.Requests)
+	assert.Equal(t, int64(1050), current.Tokens)
+	assert.Equal(t, int64(3), current.Abnormal)
+	require.NotEmpty(t, stats.Incidents)
+	assert.Equal(t, "stream_error", stats.Incidents[0].Kind)
+	assert.Equal(t, "deepseek-v4.1-flash-1017", stats.Incidents[0].Model)
+
+	raw, err := common.Marshal(stats)
+	require.NoError(t, err)
+	body := string(raw)
+	for _, forbidden := range []string{"secret-user", "secret-token", "channel", "request_id", "end_error", "context canceled"} {
+		assert.NotContains(t, body, forbidden)
+	}
+
+	w := f.get(t, f.publicEngine, "/api/marketplace/stats/live", 0)
+	require.Equal(t, http.StatusOK, w.Code, "body: %s", w.Body.String())
+	data := apiData(t, decodeAPIBody(t, w))
+	assert.Equal(t, int64(4), apiNum(t, data, "today_requests"))
+	assert.Equal(t, int64(1050), apiNum(t, data, "today_tokens"))
+	assert.Equal(t, int64(250), apiNum(t, data, "success_rate_milli"))
+	assert.Len(t, data["series"], publicLiveSeriesMinutes)
+	assert.NotContains(t, w.Body.String(), "secret-user")
+	assert.NotContains(t, w.Body.String(), "secret-token")
 }
