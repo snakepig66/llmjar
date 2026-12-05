@@ -316,6 +316,13 @@ function rowById(id: number): HTMLElement {
   return screen.getByRole('checkbox', { name: names[id] }).closest('tr') as HTMLElement
 }
 
+/** Renders the default card view and waits for listings and health to resolve. */
+async function renderLoadedCards() {
+  renderPage()
+  await screen.findByText('主力渠道')
+  await screen.findByText('¥12.34')
+}
+
 async function showCards() {
   fireEvent.click(screen.getByRole('radio', { name: '卡片' }))
 }
@@ -582,17 +589,21 @@ describe('seller listings card view', () => {
     expect(screen.getByText(/失败原因/)).toBeTruthy()
   })
 
-  it('links each card to its detail page', async () => {
-    await renderLoadedTable()
-    await showCards()
+  it('keeps only the switch and the edit button on each card', async () => {
+    await renderLoadedCards()
+    // Cards are the default view, so no switch is needed here.
 
-    const links = screen.getAllByRole('link', { name: '查看详情' }) as HTMLAnchorElement[]
-    expect(links.map((link) => link.getAttribute('href'))).toEqual([
-      '/console/listings/1',
-      '/console/listings/2',
-      '/console/listings/3',
-      '/console/listings/4',
-      '/console/listings/5',
-    ])
+    for (const article of screen.getAllByRole('article')) {
+      expect(within(article).getAllByRole('switch')).toHaveLength(1)
+      expect(within(article).getAllByRole('button', { name: '编辑' })).toHaveLength(1)
+      expect(within(article).queryAllByRole('link')).toHaveLength(0)
+    }
+    // Everything else lives in the edit drawer.
+    expect(screen.queryByRole('button', { name: '改倍率' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '换 Key' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '重新检测' })).toBeNull()
+
+    fireEvent.click(screen.getAllByRole('button', { name: '编辑' })[0]!)
+    expect(await screen.findByText('edit-drawer-1')).toBeTruthy()
   })
 })

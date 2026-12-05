@@ -59,7 +59,6 @@ import { SellerOnboardingPanel } from '@/features/seller/SellerOnboardingPanel'
 import { MultiplierSlider } from '@/features/seller/MultiplierSlider'
 import {
   isSellerActive,
-  isListingKeyReplaceable,
   isListingPausable,
   isListingReverifiable,
   isListingSellerResumable,
@@ -653,89 +652,48 @@ export function SellerListingsPage() {
     { key: 'abnormal', label: page.chips.abnormal },
   ]
 
+  /**
+   * 卡片只放开关和编辑：开关管接单，其余（倍率、换 Key、重新检测、模型、
+   * 请求头）都在编辑抽屉里。
+   */
   function cardActions(listing: SellerListing) {
     const pausingThis = pause.isPending && pause.variables === listing.id
     const resumingThis = resume.isPending && resume.variables === listing.id
-    const verifyingThis = verify.isPending && verify.variables === listing.id
-    const verifying = listing.status === 'verifying'
+    const pausable = isListingPausable(listing.status)
+    const resumable = isListingSellerResumable(listing)
+    // Same rule as the table switch: a platform-held pause cannot be lifted here.
+    const canToggle = pausable || resumable
+
+    function toggle(next: boolean) {
+      if (next) resume.mutate(listing.id)
+      else pause.mutate(listing.id)
+    }
+
     return (
       <>
-        <div className="flex flex-wrap items-center gap-1.5">
-          {isListingPausable(listing.status) ? (
-            <Button
-              variant="secondary"
-              size="sm"
-              loading={pausingThis}
-              onClick={() => pause.mutate(listing.id)}
-            >
-              {page.actions.pause}
-            </Button>
-          ) : null}
-          {isListingSellerResumable(listing) ? (
-            <Button
-              variant="primary"
-              size="sm"
-              loading={resumingThis}
-              onClick={() => resume.mutate(listing.id)}
-            >
-              {page.actions.resume}
-            </Button>
-          ) : null}
-          {isListingReverifiable(listing) || verifying ? (
-            <Button
-              variant="secondary"
-              size="sm"
-              loading={verifyingThis}
-              disabled={verifying}
-              title={verifying ? page.actions.rechecking : page.recheckHint}
-              onClick={() => verify.mutate(listing.id)}
-            >
-              {verifyingThis ? page.actions.rechecking : page.actions.recheck}
-            </Button>
-          ) : null}
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={listing.status === 'banned'}
-            onClick={() => setMultiplierTarget(listing)}
-            className="hover:bg-bg-soft"
-          >
-            {page.actions.multiplier}
-          </Button>
-          {isListingKeyReplaceable(listing.status) ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setKeyTarget(listing)}
-              className="hover:bg-bg-soft"
-            >
-              {page.actions.replaceKey}
-            </Button>
-          ) : null}
-        </div>
-        <Link
-          to="/console/listings/$id"
-          params={{ id: String(listing.id) }}
-          className={buttonClasses(
-            'secondary',
-            'sm',
-            'ms-auto shrink-0 text-brand-ink hover:border-brand/40 hover:bg-brand-soft/60',
-          )}
+        <Switch
+          checked={pausable}
+          loading={pausingThis || resumingThis}
+          disabled={!canToggle}
+          title={
+            canToggle
+              ? undefined
+              : listing.status === 'paused'
+                ? pauseTitle(listing)
+                : page.switch.lockedHint
+          }
+          aria-label={`${page.switch.ariaLabel} ${channelName(listing)} #${listing.id}`}
+          onCheckedChange={toggle}
+        />
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={listing.status === 'banned'}
+          onClick={() => void navigate({ search: (prev) => ({ ...prev, edit: listing.id }) })}
+          className="ms-auto"
         >
-          {page.health.detailLink}
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 16 16"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.75"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            className="h-3.5 w-3.5"
-          >
-            <path d="M6 3.5 10.5 8 6 12.5" />
-          </svg>
-        </Link>
+          {page.actions.edit}
+        </Button>
       </>
     )
   }

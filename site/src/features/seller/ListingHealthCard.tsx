@@ -191,7 +191,7 @@ export function ListingHealthCard({ listing, health, actions }: ListingHealthCar
         </div>
       </header>
 
-      <div className="mt-4 flex-1 space-y-3">
+      <div className="mt-4 flex flex-1 flex-col gap-3">
         {listing.models.length > 0 ? (
           <div className="flex flex-wrap items-center gap-1.5">
             {listing.models.map((model) => (
@@ -255,7 +255,7 @@ export function ListingHealthCard({ listing, health, actions }: ListingHealthCar
         </div>
 
         {probeFailReason || isPaused ? (
-          <div className="space-y-1.5">
+          <div className="mt-auto space-y-1.5">
             {probeFailReason ? (
               <p className="rounded-md border border-rose-200/70 bg-rose-50/75 px-3 py-1.5 text-caption leading-5 text-danger">
                 {healthCopy.failReason}：{probeFailReasonLabel(probeFailReason)}
@@ -272,7 +272,7 @@ export function ListingHealthCard({ listing, health, actions }: ListingHealthCar
       </div>
 
       {actions ? (
-        <footer className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-line/60 pt-3">
+        <footer className="mt-4 flex flex-wrap items-center gap-2 border-t border-line/60 pt-3">
           {actions}
         </footer>
       ) : null}
