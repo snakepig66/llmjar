@@ -155,6 +155,7 @@ export const copy = {
         chartTitle: '近 60 分钟请求量',
         incidentsTitle: '异常播报',
         noIncidents: '当前没有异常播报',
+        moreIncidents: (count: number) => `展开其余 ${count} 条`,
         updated: (time: string) => `更新于 ${time}`,
         normal: '正常',
         abnormalSeries: '异常',

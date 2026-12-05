@@ -1,9 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { copy } from '@/copy'
 import { formatCount } from '@/features/market/format'
-import { publicLiveStatsQuery, type PublicLivePoint } from '@/features/market/api'
+import {
+  publicLiveStatsQuery,
+  type PublicLiveIncident,
+  type PublicLivePoint,
+} from '@/features/market/api'
 import { formatTime } from '@/lib/time'
 import { Stat, Tag } from '@/ui'
 
@@ -113,7 +117,7 @@ function LiveChart({ points }: { points: PublicLivePoint[] }) {
     }
   }, [liveCopy.abnormalSeries, liveCopy.normal, points])
 
-  return <div ref={container} className="h-[220px] w-full" role="img" aria-label={liveCopy.chartTitle} />
+  return <div ref={container} className="h-full min-h-[260px] w-full" role="img" aria-label={liveCopy.chartTitle} />
 }
 
 export function PublicLivePanel() {
@@ -167,42 +171,72 @@ export function PublicLivePanel() {
           </div>
 
           <div className="mt-7 grid gap-6 lg:grid-cols-[1.5fr_1fr]">
-            <div className="min-w-0">
+            <div className="flex min-w-0 flex-col">
               <h3 className="text-body font-semibold text-ink">{liveCopy.chartTitle}</h3>
-              <div className="mt-3">
+              <div className="mt-3 min-h-0 flex-1">
                 <LiveChart points={data.series} />
               </div>
             </div>
 
-            <div className="min-w-0">
+            <div className="flex min-w-0 flex-col">
               <h3 className="text-body font-semibold text-ink">{liveCopy.incidentsTitle}</h3>
               {data.incidents.length === 0 ? (
                 <div className="mt-3 rounded-md border border-emerald-200/70 bg-emerald-50 px-4 py-5 text-meta text-emerald-700">
                   {liveCopy.noIncidents}
                 </div>
               ) : (
-                <ul className="mt-3 space-y-2.5">
-                  {data.incidents.map((incident) => (
-                    <li key={`${incident.created_at}-${incident.model}-${incident.kind}`} className="rounded-md bg-white/75 px-3.5 py-3 ring-1 ring-inset ring-line">
-                      <div className="flex items-center justify-between gap-3">
-                        <Tag tone={incident.kind === 'stream_error' ? 'danger' : 'warning'} dot>
-                          {liveCopy.kinds[incident.kind]}
-                        </Tag>
-                        <time className="text-caption tabular-nums text-ink-3" dateTime={new Date(incident.created_at * 1000).toISOString()}>
-                          {formatTime(incident.created_at)}
-                        </time>
-                      </div>
-                      <div className="mt-2 truncate text-meta font-medium text-ink" title={incident.model}>
-                        {incident.model}
-                      </div>
-                    </li>
-                  ))}
-                </ul>
+                <IncidentList incidents={data.incidents} />
               )}
             </div>
           </div>
         </div>
       </div>
     </section>
+  )
+}
+
+const INCIDENTS_SHOWN = 4
+
+/**
+ * Abnormal-request notices as compact single rows. At most INCIDENTS_SHOWN are
+ * visible; the rest sit behind a "more" toggle so a run of similar notices
+ * cannot stretch the panel far below the chart.
+ */
+function IncidentList({ incidents }: { incidents: PublicLiveIncident[] }) {
+  const liveCopy = copy.pages.home.live
+  const [expanded, setExpanded] = useState(false)
+  const shown = expanded ? incidents : incidents.slice(0, INCIDENTS_SHOWN)
+  const hidden = incidents.length - INCIDENTS_SHOWN
+
+  return (
+    <>
+      <ul className="mt-3 shrink-0 space-y-1.5">
+        {shown.map((incident) => (
+          <li
+            key={`${incident.created_at}-${incident.model}-${incident.kind}`}
+            className="flex items-center gap-3 rounded-md bg-white/75 px-3 py-2 ring-1 ring-inset ring-line"
+          >
+            <Tag tone={incident.kind === 'stream_error' ? 'danger' : 'warning'} dot className="shrink-0">
+              {liveCopy.kinds[incident.kind]}
+            </Tag>
+            <span className="min-w-0 flex-1 truncate text-meta font-medium text-ink" title={incident.model}>
+              {incident.model}
+            </span>
+            <time className="shrink-0 text-caption tabular-nums text-ink-3" dateTime={new Date(incident.created_at * 1000).toISOString()}>
+              {formatTime(incident.created_at)}
+            </time>
+          </li>
+        ))}
+      </ul>
+      {!expanded && hidden > 0 ? (
+        <button
+          type="button"
+          onClick={() => setExpanded(true)}
+          className="mt-auto flex w-full items-center justify-center gap-1 rounded-md border border-dashed border-line-strong px-3 py-2 text-meta text-ink-3 transition-colors hover:border-brand/40 hover:bg-white/80 hover:text-ink"
+        >
+          {liveCopy.moreIncidents(hidden)}
+        </button>
+      ) : null}
+    </>
   )
 }
