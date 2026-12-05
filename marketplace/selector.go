@@ -757,7 +757,19 @@ type SelectInput struct {
 	// concurrency slots are full the selector falls through to the other
 	// candidates. 0 means no preference.
 	PreferredListingID int64
+	// Buyer routing preferences (§3.6), keyed by seller because that is how
+	// the buyer names them in the console.
+	BlockSellerIDs  []int64 // 拉黑: none of these sellers' listings may serve this key
+	PreferSellerIDs []int64 // 优选: these sellers rank first, all else equal
+	OnlySellerID    int64   // >0: only this seller; 0 = no restriction
+	// Strategy picks the ranking: cheapest = price only, stable = probe
+	// success rate and latency first, balanced = price then stability.
+	Strategy string
 }
+
+// ErrOnlySellerUnavailable reports that an only-seller key's seller has no
+// eligible listing and AllowFallback did not permit other sellers.
+var ErrOnlySellerUnavailable = errors.New("marketplace: the selected seller has no available listing")
 
 // loadVerifiedChannels returns the active channels that have a verified,
 // active sellable qualification for the model and can relay endpointKind. A
@@ -988,6 +1000,16 @@ func (s *Selector) selectWithProbe(db *gorm.DB, in SelectInput) (Listing, bool, 
 		if in.BuyerID > 0 && l.SellerID == in.BuyerID {
 			continue
 		}
+		// §3.6 buyer lists: a blocked seller never serves this key, and an
+		// only-seller key never leaves its seller. Checked before any
+		// side-effecting limit so an excluded listing consumes no slot, RPM
+		// budget or probe.
+		if slices.Contains(in.BlockSellerIDs, l.SellerID) {
+			continue
+		}
+		if in.OnlySellerID > 0 && l.SellerID != in.OnlySellerID {
+			continue
+		}
 		if !slices.Contains(l.Models, in.Model) {
 			continue
 		}
@@ -1113,6 +1135,23 @@ func (s *Selector) selectWithProbe(db *gorm.DB, in SelectInput) (Listing, bool, 
 	if err != nil {
 		return Listing{}, false, err
 	}
+	// Probe success rate is only read when the strategy ranks on it; the
+	// cheapest strategy keeps the single-query path.
+	var stability map[int64]int64
+	if in.Strategy != StrategyCheapest {
+		if stability, err = recentProbeSuccessRate(db, ids); err != nil {
+			return Listing{}, false, err
+		}
+	}
+	// balanced treats listings within one 10% price band as equally priced and
+	// lets stability pick between them, so a marginally cheaper but flaky
+	// listing does not beat a reliable one.
+	priceBand := func(effective int64) int64 {
+		if in.Strategy != StrategyBalanced {
+			return effective
+		}
+		return effective / 100
+	}
 	// Candidates that tie on effective price, raw multiplier and probe latency
 	// are drawn at random instead of always preferring the lowest id, so
 	// traffic spreads across equally good supply. The draw uses the injected
@@ -1136,6 +1175,50 @@ func (s *Selector) selectWithProbe(db *gorm.DB, in SelectInput) (Listing, bool, 
 			}
 			if b.ID == in.PreferredListingID {
 				return 1
+			}
+		}
+		// §3.6 优选名单: a preferred seller wins over a non-preferred one, but
+		// only after the hard filters above, so a preferred seller never
+		// bypasses the buyer's price cap or official-only switch.
+		if len(in.PreferSellerIDs) > 0 {
+			pa := slices.Contains(in.PreferSellerIDs, a.SellerID)
+			pb := slices.Contains(in.PreferSellerIDs, b.SellerID)
+			if pa != pb {
+				if pa {
+					return -1
+				}
+				return 1
+			}
+		}
+		// §3.6 strategies: stable ranks stability first; cheapest and balanced
+		// rank price first (balanced through the 10% band) and use stability to
+		// separate listings that price could not.
+		stabilityFirst := in.Strategy == StrategyStable
+		byPrice := func() int {
+			if ea, eb := priceBand(effectiveByID[a.ID]), priceBand(effectiveByID[b.ID]); ea != eb {
+				return cmp.Compare(ea, eb)
+			}
+			return 0
+		}
+		byStability := func() int {
+			if sa, sb := stability[a.ID], stability[b.ID]; sa != sb {
+				return cmp.Compare(sb, sa)
+			}
+			return 0
+		}
+		if stabilityFirst {
+			if c := byStability(); c != 0 {
+				return c
+			}
+			if c := byPrice(); c != 0 {
+				return c
+			}
+		} else {
+			if c := byPrice(); c != 0 {
+				return c
+			}
+			if c := byStability(); c != 0 {
+				return c
 			}
 		}
 		if ea, eb := effectiveByID[a.ID], effectiveByID[b.ID]; ea != eb {
@@ -1323,6 +1406,45 @@ func latestProbeLatencies(db *gorm.DB, listingIDs []int64) (map[int64]int64, err
 	}
 	for _, r := range rows {
 		out[r.ListingID] = r.LatencyMs
+	}
+	return out, nil
+}
+
+// stabilityWindow is how many recent verify/patrol probes decide a listing's
+// stability score for the "stable" buyer strategy.
+const stabilityWindow = 20
+
+// recentProbeSuccessRate returns, for each listing, the share of its last
+// stabilityWindow verify/patrol probes that succeeded, as a thousandth
+// (0..1000). A listing with no probe in the window is absent from the map and
+// ranks as least stable: the buyer asked for stability and nothing proves it.
+// The per-listing limit is applied in Go because LIMIT inside a grouped IN
+// query is not portable across SQLite/MySQL/PostgreSQL.
+func recentProbeSuccessRate(db *gorm.DB, listingIDs []int64) (map[int64]int64, error) {
+	out := make(map[int64]int64, len(listingIDs))
+	if len(listingIDs) == 0 {
+		return out, nil
+	}
+	var rows []Probe
+	if err := db.Select("id", "listing_id", "ok", "created_at").
+		Where("listing_id IN ? AND type IN ?", listingIDs, []string{ProbeTypeVerify, ProbeTypePatrol}).
+		Order("id DESC").
+		Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	seen := make(map[int64]int, len(listingIDs))
+	for i := range rows {
+		p := &rows[i]
+		if seen[p.ListingID] >= stabilityWindow {
+			continue
+		}
+		seen[p.ListingID]++
+		if p.OK {
+			out[p.ListingID]++
+		}
+	}
+	for id, ok := range out {
+		out[id] = ok * 1000 / int64(seen[id])
 	}
 	return out, nil
 }

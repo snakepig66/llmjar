@@ -100,7 +100,11 @@ type RelaySession struct {
 	requestID   string
 	buyerUserID int
 	tokenID     int
-	model       string
+	// routing holds the buyer key's seller preferences, read once when the
+	// session starts so the first selection and every retry apply the same
+	// block list / only-seller / prefer list / strategy.
+	routing KeyPref
+	model   string
 	// endpointKind is the buyer's protocol, fixed for the whole retry chain so
 	// a switch never lands on a channel that cannot speak it.
 	endpointKind relayconstant.EndpointKind
@@ -651,7 +655,7 @@ func BeginDistribute(c *gin.Context, modelName string) (channel *model.Channel, 
 			return nil, true, http.StatusServiceUnavailable, errPreviousResponseUnavailable
 		} else if found {
 			channel, qerr = resumeBoundListing(c, db, binding, endpointKind, modelName,
-				capMilli, officialOnly, hasThinkingSignature)
+				capMilli, officialOnly, hasThinkingSignature, tokenID)
 			if qerr != nil {
 				common.SysError(common.LogText("marketplace: bound response %s unavailable: %s", previousResponseID, qerr.Error()))
 				return nil, true, http.StatusServiceUnavailable, errPreviousResponseUnavailable
@@ -701,15 +705,26 @@ func BeginDistribute(c *gin.Context, modelName string) (channel *model.Channel, 
 			}
 		}
 	}
-	listing, tookProbe, qerr := DefaultSelector().SelectWithProbe(db, SelectInput{
+	selectInput := SelectInput{
 		Model:              modelName,
 		BuyerID:            buyerUserID,
 		MaxMultiplierMilli: capMilli,
 		OfficialOnly:       officialOnly,
 		EndpointKind:       endpointKind,
 		PreferredListingID: preferredListingID,
-	})
+	}
+	routing := keyRoutingPrefs(db, tokenID)
+	listing, tookProbe, qerr := DefaultSelector().SelectWithProbe(db, applyKeyRoutingPrefs(selectInput, routing))
+	if errors.Is(qerr, ErrNoListingAvailable) && routing.OnlySellerID > 0 && routing.AllowFallback {
+		// §3.6: the only-seller choice is unavailable and the buyer allowed
+		// falling back, so the whole market is tried once more.
+		routing.OnlySellerID = 0
+		listing, tookProbe, qerr = DefaultSelector().SelectWithProbe(db, applyKeyRoutingPrefs(selectInput, routing))
+	}
 	if errors.Is(qerr, ErrNoListingAvailable) {
+		if routing.OnlySellerID > 0 {
+			return nil, true, http.StatusServiceUnavailable, ErrOnlySellerUnavailable
+		}
 		return nil, true, http.StatusServiceUnavailable, noSupplierError(officialOnly)
 	}
 	if qerr != nil {
@@ -784,6 +799,7 @@ func startRelaySession(
 		requestID:            c.GetString(common.RequestIdKey),
 		buyerUserID:          common.GetContextKeyInt(c, constant.ContextKeyUserId),
 		tokenID:              common.GetContextKeyInt(c, constant.ContextKeyTokenId),
+		routing:              keyRoutingPrefs(db, common.GetContextKeyInt(c, constant.ContextKeyTokenId)),
 		model:                modelName,
 		endpointKind:         endpointKind,
 		backendType:          BackendTypeForEndpoint(endpointKind),
@@ -835,6 +851,7 @@ func resumeBoundListing(
 	capMilli int64,
 	officialOnly bool,
 	hasThinkingSignature bool,
+	tokenID int,
 ) (*model.Channel, error) {
 	listing, err := GetListing(db, binding.ListingID)
 	if err != nil {
@@ -863,6 +880,14 @@ func resumeBoundListing(
 		effective := effectiveMultiplierMilli(listingMultiplier(db, listing, modelName), coefficient)
 		if effective > capMilli {
 			return nil, fmt.Errorf("bound listing %d exceeds the key price cap", listing.ID)
+		}
+	}
+	// §3.6: a seller the buyer blocked after this response was created must not
+	// receive the follow-up either, even though the response id pins the
+	// listing. The buyer is told to start a new conversation instead.
+	if tokenID > 0 {
+		if routing := keyRoutingPrefs(db, tokenID); slices.Contains(routing.BlockSellerIDs, listing.SellerID) {
+			return nil, ErrSellerBlocked
 		}
 	}
 	if binding.Endpoint != "" && binding.Endpoint != string(endpointKind) {
@@ -1092,6 +1117,40 @@ func buyerRPMLimit(db *gorm.DB, tokenID int) int {
 	}
 	return pref.RPM
 }
+
+// keyRoutingPrefs loads the buyer key's seller routing preferences (§3.6:
+// 拉黑 / 只用某一家 / 优选 / 策略). A key without a preference row, or a
+// read error, routes with no seller restriction and the default ranking, so a
+// preferences table problem never blocks relay traffic.
+func keyRoutingPrefs(db *gorm.DB, tokenID int) KeyPref {
+	var pref KeyPref
+	if err := db.Select("strategy", "prefer_seller_ids", "block_seller_ids", "only_seller_id", "allow_fallback").
+		Where("token_id = ?", tokenID).Take(&pref).Error; err != nil {
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			common.SysError(common.LogText("marketplace: read key routing prefs: %s", err.Error()))
+		}
+		return KeyPref{}
+	}
+	return pref
+}
+
+// applyKeyRoutingPrefs copies the seller routing preferences onto a
+// SelectInput. Hard restrictions (block list, only-seller) and the ranking
+// inputs (prefer list, strategy) travel together so the first selection and
+// every retry of one request obey the same preferences.
+func applyKeyRoutingPrefs(in SelectInput, pref KeyPref) SelectInput {
+	in.BlockSellerIDs = pref.BlockSellerIDs
+	in.PreferSellerIDs = pref.PreferSellerIDs
+	in.OnlySellerID = pref.OnlySellerID
+	if pref.Strategy == StrategyCheapest || pref.Strategy == StrategyStable {
+		in.Strategy = pref.Strategy
+	}
+	return in
+}
+
+// ErrSellerBlocked reports that the listing a request would resume on belongs
+// to a seller the buyer key has blocked.
+var ErrSellerBlocked = errors.New("marketplace: this key has blocked the seller of the listing")
 
 // noSupplierError keeps the 503 contract but tells the buyer when the empty
 // supplier set is a consequence of the key's official-only routing.
@@ -1715,6 +1774,7 @@ func ReselectChannel(c *gin.Context, info *relaycommon.RelayInfo, setupFn func(*
 	previousResponseID := s.previousResponseID
 	hasThinkingSignature := s.hasThinkingSignature
 	backendType := s.backendType
+	routing := s.routing
 	s.mu.Unlock()
 
 	selector := DefaultSelector()
@@ -1724,14 +1784,14 @@ func ReselectChannel(c *gin.Context, info *relaycommon.RelayInfo, setupFn func(*
 	// A response-bound request may be retried in place, but never re-routed:
 	// the new supplier would not recognize previous_response_id (§3.7).
 	if previousResponseID == "" && hopCount < maxListingHops {
-		listing, probe, err := selector.SelectWithProbe(db, SelectInput{
+		listing, probe, err := selector.SelectWithProbe(db, applyKeyRoutingPrefs(SelectInput{
 			Model:              modelName,
 			BuyerID:            int64(s.buyerUserID),
 			ExcludeListingIDs:  excluded,
 			MaxMultiplierMilli: multiplierMilli,
 			OfficialOnly:       s.officialOnly,
 			EndpointKind:       endpointKind,
-		})
+		}, routing))
 		switch {
 		case err == nil:
 			next = listing
