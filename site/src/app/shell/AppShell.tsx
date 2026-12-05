@@ -1,12 +1,16 @@
+import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
 import { useEffect, useState, type ReactNode } from 'react'
 
 import { copy } from '@/copy'
-import { NotificationBell } from '@/features/notifications/NotificationBell'
+import { publicLiveStatsQuery } from '@/features/market/api'
 import { AnnouncementBanner } from '@/features/notifications/AnnouncementBanner'
+import { NotificationBell } from '@/features/notifications/NotificationBell'
 import { logout, useAuth } from '@/lib/auth'
 import { cn } from '@/lib/cn'
 import { Button, Logo, buttonClasses } from '@/ui'
+
+import { CommandPalette, useCommandPaletteShortcut } from './CommandPalette'
 
 type NavTo = '/' | '/plaza' | '/models' | '/docs' | '/leaderboard' | '/share' | '/console'
 
@@ -23,36 +27,19 @@ function useIsActive(to: NavTo, exact = false): boolean {
   return exact ? pathname === to : pathname === to || pathname.startsWith(`${to}/`)
 }
 
-/** Desktop nav item: 14px, bottom-aligned 2px blue rule when active. */
+/** Desktop nav item inside the floating capsule: elevated white pill when active. */
 function NavItem({ to, label, exact = false }: { to: NavTo; label: string; exact?: boolean }) {
   const active = useIsActive(to, exact)
 
   return (
     <Link
       to={to}
+      aria-current={active ? 'page' : undefined}
       className={cn(
-        'relative inline-flex h-16 items-center px-3 text-body font-medium transition-colors',
-        active ? 'text-brand-ink' : 'text-ink-2 hover:text-ink',
-      )}
-    >
-      {label}
-      {active ? (
-        <span className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-brand" aria-hidden="true" />
-      ) : null}
-    </Link>
-  )
-}
-
-/** Right-hand utility link (console/admin when signed in). */
-function UtilityLink({ to, label, exact = false }: { to: NavTo; label: string; exact?: boolean }) {
-  const active = useIsActive(to, exact)
-
-  return (
-    <Link
-      to={to}
-      className={cn(
-        'hidden h-9 items-center rounded-[10px] px-3 text-body transition-colors md:inline-flex',
-        active ? 'bg-brand-soft/70 text-brand-ink' : 'text-ink-2 hover:text-ink',
+        'inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-full px-3.5 text-meta font-medium transition-[color,background-color,box-shadow]',
+        active
+          ? 'bg-white text-ink shadow-[0_1px_3px_rgba(15,23,42,0.08)] ring-1 ring-line/90'
+          : 'text-ink-2 hover:text-ink',
       )}
     >
       {label}
@@ -77,10 +64,11 @@ function MobileNavItem({
   return (
     <Link
       to={to}
+      aria-current={active ? 'page' : undefined}
       onClick={onNavigate}
       className={cn(
         'flex h-11 items-center rounded-full px-4 text-body font-medium transition-colors',
-        active ? 'bg-brand-soft/70 text-brand-ink' : 'text-ink-2 hover:bg-white/80 hover:text-ink',
+        active ? 'bg-brand-soft text-brand-ink' : 'text-ink-2 hover:bg-bg-soft hover:text-ink',
       )}
     >
       {label}
@@ -99,17 +87,57 @@ function realFooterValue(value: string | undefined): value is string {
   return trimmed.length > 0 && !/待定|待填/.test(trimmed)
 }
 
+function SearchTrigger({
+  onClick,
+  compact = false,
+}: {
+  onClick: () => void
+  compact?: boolean
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label="打开全局搜索 (⌘K)"
+      className={cn(
+        'inline-flex items-center gap-2 rounded-full border border-line bg-bg-soft/80 text-meta text-ink-3 transition-colors hover:border-line-strong hover:bg-white hover:text-ink',
+        compact ? 'h-9 px-3' : 'h-8 px-3',
+      )}
+    >
+      <svg width="14" height="14" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+        <circle cx="9" cy="9" r="6" stroke="currentColor" strokeWidth="1.6" />
+        <path d="m13.5 13.5 3.5 3.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+      </svg>
+      <span className="hidden xl:inline whitespace-nowrap">快速搜索</span>
+      <kbd className="rounded bg-white px-1.5 py-0.5 font-sans text-[11px] font-medium leading-none text-ink-3 ring-1 ring-line">
+        ⌘K
+      </kbd>
+    </button>
+  )
+}
+
 export function AppShell({ children }: { children: ReactNode }) {
   const { user, isLoggedIn } = useAuth()
   const navigate = useNavigate()
   const pathname = useRouterState({ select: (state) => state.location.pathname })
   const [signingOut, setSigningOut] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
+  const palette = useCommandPaletteShortcut()
 
-  // The console is a viewport-height app shell with its own internal
-  // scrolling; the marketing footer would sit below the fold and push the
-  // shell around, so app routes drop it. Its links live on the public pages.
+  // The console is a full-height floating inset workspace with its own
+  // recessed navigation rail and stage header; dropping the public topbar
+  // prevents double-chrome headers on desktop and mobile.
   const isAppArea = pathname === '/console' || pathname.startsWith('/console/')
+
+  const liveStats = useQuery({
+    ...publicLiveStatsQuery(),
+    enabled: !isAppArea,
+    staleTime: 30_000,
+  })
+  const slaPercent =
+    liveStats.data && liveStats.data.success_rate_milli >= 0
+      ? `${(liveStats.data.success_rate_milli / 10).toFixed(2).replace(/\.00$/, '')}% SLA`
+      : null
 
   useEffect(() => {
     setMenuOpen(false)
@@ -128,63 +156,103 @@ export function AppShell({ children }: { children: ReactNode }) {
   const company = realFooterValue(copy.footer.company)
   const icp = realFooterValue(copy.footer.icp)
 
+  if (isAppArea) {
+    return (
+      <div className="min-h-dvh bg-bg-subtle">
+        <CommandPalette open={palette.open} onOpenChange={palette.setOpen} />
+        <AnnouncementBanner />
+        {children}
+      </div>
+    )
+  }
+
   return (
     <div className="flex min-h-dvh flex-col">
-      <header className="glass-bar sticky top-0 z-30 border-b border-line supports-[backdrop-filter]:bg-white/80">
-        <div className="mx-auto flex h-16 max-w-[1200px] items-center gap-6 px-5 sm:px-6">
-          <Link to="/" aria-label={copy.brand.name} className="shrink-0">
+      <CommandPalette open={palette.open} onOpenChange={palette.setOpen} />
+
+      <header className="sticky top-0 z-30 pt-3 sm:pt-4">
+        <div className="mx-auto flex max-w-[1240px] items-center justify-between gap-4 px-4 sm:px-6">
+          <Link
+            to="/"
+            aria-label={copy.brand.name}
+            className="shrink-0 rounded-full px-1 py-1 transition-opacity hover:opacity-90"
+          >
             <Logo />
           </Link>
 
-          <nav className="hidden h-16 items-stretch gap-1 md:flex" aria-label={copy.nav.ariaMain}>
-            {navItems.map((item) => (
-              <NavItem key={item.to} {...item} />
-            ))}
-          </nav>
+          {/* Desktop unified floating frosted capsule */}
+          <div className="pill-nav-shell hidden items-center gap-1.5 rounded-full p-1.5 lg:flex">
+            <nav className="flex items-center gap-0.5" aria-label={copy.nav.ariaMain}>
+              {navItems.map((item) => (
+                <NavItem key={item.to} {...item} />
+              ))}
+            </nav>
 
-          {/* TODO: ⌘K search pill goes here once the command palette ships (§3). */}
+            <span className="mx-1 h-4 w-px bg-line" aria-hidden="true" />
 
-          <div className="ml-auto flex items-center gap-2 sm:gap-3">
+            {slaPercent ? (
+              <span
+                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-bg-soft px-2.5 text-caption font-medium tabular-nums text-ink-2 ring-1 ring-line/70"
+                title="平台实时请求可用率"
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-[var(--color-ok)]" aria-hidden="true" />
+                {slaPercent}
+              </span>
+            ) : null}
+
+            <SearchTrigger onClick={() => palette.setOpen(true)} />
+
             {isLoggedIn ? (
-              <>
+              <div className="flex items-center gap-1 pl-0.5">
                 <NotificationBell />
-                <UtilityLink to="/console" label={copy.nav.console} />
-                <span className="hidden max-w-[120px] truncate text-meta text-ink-3 lg:inline">
-                  {user?.display_name || user?.username}
-                </span>
+                <Link
+                  to="/console"
+                  className={buttonClasses('primary', 'sm', 'rounded-full px-4')}
+                >
+                  进入{copy.nav.console} →
+                </Link>
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="hidden md:inline-flex"
+                  className="rounded-full px-2.5 text-ink-3"
                   loading={signingOut}
                   onClick={() => void handleLogout()}
+                  title={user?.display_name || user?.username}
                 >
                   {copy.nav.logout}
                 </Button>
-              </>
+              </div>
             ) : (
-              <div className="hidden items-center gap-1 md:flex">
+              <div className="flex items-center gap-1 pl-0.5">
                 <Link
                   to="/login"
-                  className="inline-flex h-9 items-center rounded-[10px] px-3 text-body text-ink-2 transition-colors hover:text-ink"
+                  className="inline-flex h-8 items-center rounded-full px-3 text-meta font-medium text-ink-2 transition-colors hover:bg-bg-soft hover:text-ink"
                 >
                   {copy.nav.login}
                 </Link>
-                <Link to="/register" className={buttonClasses('primary', 'sm')}>
-                  {copy.nav.register}
+                <Link
+                  to="/register"
+                  className={buttonClasses('primary', 'sm', 'rounded-full px-4')}
+                >
+                  {copy.nav.register} →
                 </Link>
               </div>
             )}
+          </div>
 
+          {/* Mobile / Tablet compact bar */}
+          <div className="pill-nav-shell flex items-center gap-1.5 rounded-full p-1 lg:hidden">
+            <SearchTrigger compact onClick={() => palette.setOpen(true)} />
+            {isLoggedIn ? <NotificationBell /> : null}
             <button
               type="button"
               aria-label={copy.nav.ariaMobile}
               aria-expanded={menuOpen}
               aria-controls="mobile-nav"
               onClick={() => setMenuOpen((open) => !open)}
-              className="grid h-10 w-10 place-items-center rounded-full text-ink-2 transition-colors hover:bg-white/80 hover:text-ink md:hidden"
+              className="grid h-9 w-9 place-items-center rounded-full text-ink-2 transition-colors hover:bg-bg-soft hover:text-ink"
             >
-              <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true">
                 {menuOpen ? (
                   <path d="M4 4l12 12M16 4L4 16" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
                 ) : (
@@ -196,16 +264,23 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
 
         {menuOpen ? (
-          <div id="mobile-nav" className="glass-bar border-t border-line md:hidden">
-            <nav className="mx-auto flex max-w-[1200px] flex-col gap-1 px-4 py-3" aria-label={copy.nav.ariaMobile}>
+          <div id="mobile-nav" className="mx-auto mt-2 max-w-[1240px] px-4 sm:px-6 lg:hidden">
+            <nav
+              className="glass-strong flex flex-col gap-1 rounded-2xl p-3"
+              aria-label={copy.nav.ariaMobile}
+            >
               {navItems.map((item) => (
                 <MobileNavItem key={item.to} {...item} onNavigate={() => setMenuOpen(false)} />
               ))}
               {isLoggedIn ? (
-                <MobileNavItem to="/console" label={copy.nav.console} onNavigate={() => setMenuOpen(false)} />
+                <MobileNavItem
+                  to="/console"
+                  label={copy.nav.console}
+                  onNavigate={() => setMenuOpen(false)}
+                />
               ) : null}
 
-              <div className="mt-2 flex items-center gap-2 border-t border-line px-1 pt-3">
+              <div className="mt-2 flex items-center gap-2 border-t border-line px-2 pt-3">
                 {isLoggedIn ? (
                   <>
                     <span className="min-w-0 flex-1 truncate text-meta text-ink-3">
@@ -225,14 +300,14 @@ export function AppShell({ children }: { children: ReactNode }) {
                     <Link
                       to="/login"
                       onClick={() => setMenuOpen(false)}
-                      className="inline-flex h-9 flex-1 items-center justify-center rounded-[10px] px-3 text-body text-ink-2 transition-colors hover:bg-white/80 hover:text-ink"
+                      className="inline-flex h-9 flex-1 items-center justify-center rounded-full border border-line bg-white px-3 text-body font-medium text-ink-2 transition-colors hover:text-ink"
                     >
                       {copy.nav.login}
                     </Link>
                     <Link
                       to="/register"
                       onClick={() => setMenuOpen(false)}
-                      className={buttonClasses('primary', 'sm', 'flex-1')}
+                      className={buttonClasses('primary', 'sm', 'flex-1 rounded-full')}
                     >
                       {copy.nav.register}
                     </Link>
@@ -248,25 +323,23 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       <main className="flex-1 overflow-x-clip">{children}</main>
 
-      {isAppArea ? null : (
-        <footer className="border-t border-line">
-          <div className="mx-auto flex max-w-[1200px] flex-col gap-3 px-5 py-8 text-meta text-ink-3 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-              <span>{copy.footer.copyright}</span>
-              {company ? <span>{copy.footer.company}</span> : null}
-              {icp ? <span>{copy.footer.icp}</span> : null}
-            </div>
-            <div className="flex items-center gap-5">
-              <Link to="/agreement" className="text-ink-2 transition-colors hover:text-ink">
-                {copy.footer.terms}
-              </Link>
-              <Link to="/privacy" className="text-ink-2 transition-colors hover:text-ink">
-                {copy.footer.privacy}
-              </Link>
-            </div>
+      <footer className="border-t border-line bg-white/70">
+        <div className="mx-auto flex max-w-[1240px] flex-col gap-3 px-5 py-8 text-meta text-ink-3 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <span>{copy.footer.copyright}</span>
+            {company ? <span>{copy.footer.company}</span> : null}
+            {icp ? <span>{copy.footer.icp}</span> : null}
           </div>
-        </footer>
-      )}
+          <div className="flex items-center gap-5">
+            <Link to="/agreement" className="text-ink-2 transition-colors hover:text-ink">
+              {copy.footer.terms}
+            </Link>
+            <Link to="/privacy" className="text-ink-2 transition-colors hover:text-ink">
+              {copy.footer.privacy}
+            </Link>
+          </div>
+        </div>
+      </footer>
     </div>
   )
 }

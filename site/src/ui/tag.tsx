@@ -10,11 +10,11 @@ import { cn } from '@/lib/cn'
 export type TagTone = 'neutral' | 'brand' | 'success' | 'warning' | 'danger'
 
 const tones: Record<TagTone, string> = {
-  neutral: 'bg-white/80 text-ink-2 ring-1 ring-inset ring-line',
-  brand: 'bg-brand-soft text-brand-ink',
-  success: 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200/60',
-  warning: 'bg-amber-50 text-amber-700 ring-1 ring-inset ring-amber-200/60',
-  danger: 'bg-rose-50 text-rose-700 ring-1 ring-inset ring-rose-200/60',
+  neutral: 'bg-bg-soft text-ink-2 ring-1 ring-inset ring-line',
+  brand: 'bg-brand-soft text-brand-ink ring-1 ring-inset ring-brand/15',
+  success: 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200/70',
+  warning: 'bg-amber-50 text-amber-700 ring-1 ring-inset ring-amber-200/70',
+  danger: 'bg-rose-50 text-rose-700 ring-1 ring-inset ring-rose-200/70',
 }
 
 export interface TagProps {

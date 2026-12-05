@@ -8,7 +8,7 @@ export interface LogoMarkProps {
   mono?: boolean
 }
 
-/** Brand mark: the jar outline on the brand-blue rounded square. */
+/** Brand mark: jewel-cobalt rounded square with glossy top highlight and jar silhouette. */
 export function LogoMark({ size = 24, className, mono = false }: LogoMarkProps) {
   if (mono) {
     return (
@@ -40,10 +40,18 @@ export function LogoMark({ size = 24, className, mono = false }: LogoMarkProps) 
       width={size}
       height={size}
       viewBox="0 0 32 32"
-      className={cn('shrink-0', className)}
+      className={cn('shrink-0 drop-shadow-[0_4px_10px_rgba(59,91,255,0.28)]', className)}
       aria-hidden="true"
     >
-      <rect width="32" height="32" rx="8" fill="#4D6BFE" />
+      <defs>
+        <linearGradient id="llmjar-mark-bg" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#5B7BFF" />
+          <stop offset="55%" stopColor="#3B5BFF" />
+          <stop offset="100%" stopColor="#2642DF" />
+        </linearGradient>
+      </defs>
+      <rect width="32" height="32" rx="9" fill="url(#llmjar-mark-bg)" />
+      <rect x="0.75" y="0.75" width="30.5" height="30.5" rx="8.25" fill="none" stroke="#fff" strokeOpacity="0.28" />
       <rect x="11.5" y="6.5" width="9" height="3" rx="1.5" fill="#fff" />
       <rect
         x="8.75"
@@ -69,17 +77,17 @@ export interface LogoProps {
   mono?: boolean
 }
 
-/** Full wordmark: the jar mark plus "LLMJar" (Jar in the brand colour). */
-export function Logo({ className, markSize = 24, subtitle, mono = false }: LogoProps) {
+/** Full wordmark: the jar mark plus "LLMJar". */
+export function Logo({ className, markSize = 26, subtitle, mono = false }: LogoProps) {
   return (
-    <span className={cn('inline-flex items-center gap-2', className)}>
+    <span className={cn('inline-flex items-center gap-2.5', className)}>
       <LogoMark size={markSize} mono={mono} />
       <span
         className={cn(
-          'font-semibold tracking-[-0.02em]',
+          'font-semibold tracking-[-0.03em]',
           mono ? 'text-current' : 'text-ink',
         )}
-        style={{ fontSize: `${markSize}px`, lineHeight: 1 }}
+        style={{ fontSize: `${Math.max(18, Math.round(markSize * 0.85))}px`, lineHeight: 1 }}
       >
         LLM<span className={mono ? 'text-current/80' : 'text-brand'}>Jar</span>
       </span>

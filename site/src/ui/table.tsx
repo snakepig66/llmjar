@@ -31,7 +31,7 @@ export function Table({ children, className, minWidth = 720, size = 'default' }:
       {/* `relative` anchors absolutely positioned descendants (the sr-only
           labels inside cells); without it they escape the scroll container and
           inflate the document's scrollWidth on 390px screens. */}
-      <div className="glass-inset relative w-full overflow-x-auto p-1">
+      <div className="relative w-full overflow-x-auto rounded-lg border border-line bg-white">
         <table
           className={cn('w-full border-collapse text-body', className)}
           style={{ minWidth }}
@@ -46,7 +46,7 @@ export function Table({ children, className, minWidth = 720, size = 'default' }:
 export function TableHead({ children, className }: { children: ReactNode; className?: string }) {
   /* Header cells carry their own soft band; the row must not add a hairline. */
   return (
-    <thead className={cn('[&_tr]:border-0 [&_tr:hover]:bg-transparent', className)}>
+    <thead className={cn('[&_tr]:border-b [&_tr]:border-line [&_tr:hover]:bg-transparent', className)}>
       {children}
     </thead>
   )
@@ -68,7 +68,7 @@ export function TableRow({
   return (
     <tr
       className={cn(
-        'border-b border-line transition-colors last:border-b-0 hover:bg-brand/[0.05]',
+        'border-b border-line transition-colors last:border-b-0 hover:bg-bg-soft/80',
         interactive && 'cursor-pointer',
         className,
       )}
@@ -90,7 +90,7 @@ export function TableHeaderCell({ numeric = false, className, children, ...props
     <th
       scope="col"
       className={cn(
-        'whitespace-nowrap bg-brand-soft/60 px-4 text-left text-caption font-medium text-ink-3 first:rounded-l-md last:rounded-r-md',
+        'whitespace-nowrap bg-bg-soft px-4 text-left text-caption font-medium text-ink-3',
         size === 'compact' ? 'py-2.5' : 'py-3.5',
         numeric && 'text-right',
         className,

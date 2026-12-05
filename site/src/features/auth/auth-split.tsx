@@ -30,7 +30,7 @@ export function AuthSplit({ headline, body, points, children, contentAs = 'div' 
   const ContentTag = contentAs
   return (
     <div className="min-h-dvh lg:grid lg:grid-cols-[45%_55%]">
-      <div className="relative overflow-hidden bg-[linear-gradient(160deg,#1c2b8f_0%,#4d6bfe_100%)] px-6 py-8 text-white sm:px-10 lg:flex lg:flex-col lg:justify-between lg:px-16 lg:py-16">
+      <div className="relative overflow-hidden bg-[linear-gradient(150deg,#0b0f19_0%,#172554_48%,#3b5bff_100%)] px-6 py-8 text-white sm:px-10 lg:flex lg:flex-col lg:justify-between lg:px-16 lg:py-16">
         <div>
           <Logo markSize={20} mono className="text-white" />
           <h1 className="mt-3 max-w-[460px] text-h2 font-semibold leading-[1.2] tracking-[-0.02em] sm:text-h1 lg:mt-10 lg:text-h1">

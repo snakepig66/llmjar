@@ -6,8 +6,9 @@
 @import '@fontsource-variable/jetbrains-mono';
 
 /*
- * DeepSeek-inspired visual language, per docs/marketplace/VISUAL-SPEC.md §1.
- * One accent only (brand blue). The old green palette is retired.
+ * Flagship Platinum Pearl visual system:
+ * Crisp pearl canvas + 1px architectural hairline grid + luminous cobalt accent
+ * (#3B5BFF) + sculptural obsidian primary CTAs (#0B0F19).
  */
 @theme {
   --font-sans:
@@ -17,36 +18,28 @@
   --font-mono:
     'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace;
 
-  /*
-   * Blue-white glass: surface tokens are translucent so every `bg-bg` /
-   * `bg-bg-soft` / `border-line` surface lets the page gradient through.
-   * `--color-surface` is the opaque fallback for engines without
-   * backdrop-filter (see the @supports block at the bottom).
-   */
-  --color-bg: rgb(255 255 255 / 0.8);
-  --color-bg-soft: rgb(232 239 255 / 0.72);
-  --color-bg-subtle: rgb(238 243 255 / 0.78);
-  --color-surface: rgb(255 255 255 / 0.88);
-  --color-ink: #0f1115;
-  --color-ink-2: #454c5c;
-  /* ~6:1 on white so tertiary text and placeholders stay legible on glass. */
-  --color-ink-3: #5a6274;
-  --color-line: rgb(96 118 190 / 0.34);
-  --color-line-strong: rgb(96 118 190 / 0.5);
-  --color-brand: #4d6bfe;
-  --color-brand-hover: #3b58f0;
-  --color-brand-soft: #eef1ff;
-  --color-brand-ink: #2f4bd8;
-  --color-cta: #4d6bfe;
-  --color-cta-hover: #3b58f0;
-  --color-brand-2: #6a8bff;
+  --color-bg: #ffffff;
+  --color-bg-soft: #f4f7fb;
+  --color-bg-subtle: #eef2f8;
+  --color-surface: #ffffff;
+  --color-ink: #0b0f19;
+  --color-ink-2: #475569;
+  --color-ink-3: #64748b;
+  --color-line: #e2e8f0;
+  --color-line-strong: #cbd5e1;
+  --color-brand: #3b5bff;
+  --color-brand-hover: #2b48eb;
+  --color-brand-soft: #eef2ff;
+  --color-brand-ink: #2641d4;
+  --color-cta: #0b0f19;
+  --color-cta-hover: #1e293b;
+  --color-brand-2: #637dff;
   --color-danger: #e5484d;
   --color-warn: #f59e0b;
-  /* Status-only green: appears in health dots, never as a surface or accent. */
+  /* Status-only green: appears in health dots and live SLA pills. */
   --color-ok: #16a34a;
 
-  /* One ladder: controls sit at md, cards at lg, dialogs at xl. Sizes grow
-     monotonically so rounded-* never looks rounder on the smaller element. */
+  /* Continuous scale: controls sit at md, cards at lg, dialogs at xl. */
   --radius-sm: 8px;
   --radius-md: 10px;
   --radius-lg: 16px;
@@ -68,8 +61,8 @@
   --text-h2--line-height: 30px;
   --text-h1: 28px;
   --text-h1--line-height: 36px;
-  --text-display: 44px;
-  --text-display--line-height: 52px;
+  --text-display: 48px;
+  --text-display--line-height: 56px;
 }
 
 @layer base {
@@ -78,10 +71,11 @@
     -webkit-text-size-adjust: 100%;
     min-height: 100%;
     scrollbar-gutter: stable;
-    background-color: #f5f8ff;
+    background-color: #fafbfd;
     background-image:
-      radial-gradient(60rem 40rem at 50% -10%, rgb(255 255 255 / 0.9), transparent 70%),
-      linear-gradient(180deg, #eaf1ff 0%, #f5f8ff 45%, #ffffff 100%);
+      radial-gradient(64rem 34rem at 50% -8%, rgb(59 91 255 / 0.1), transparent 65%),
+      radial-gradient(46rem 24rem at 76% 0%, rgb(56 189 248 / 0.08), transparent 62%),
+      linear-gradient(180deg, #f3f7ff 0%, #fafbfd 38%, #ffffff 100%);
     background-attachment: fixed;
   }
 
@@ -94,56 +88,33 @@
   }
 
   /*
-   * Fixed, blurred light blobs behind everything. z-index -1 keeps them
-   * under all content in the root stacking context; pointer-events none so
-   * they never eat clicks.
+   * Subtle 1px architectural micro-grid at the top of the viewport, masked to
+   * fade softly so long reading/data views remain calm and crisp.
    */
-  body::before,
-  body::after {
-    content: '';
-    position: fixed;
-    z-index: -1;
-    pointer-events: none;
-    border-radius: 9999px;
-    filter: blur(60px);
-  }
-
   body::before {
-    top: -12vh;
-    left: -10vw;
-    width: 52vw;
-    height: 52vw;
-    max-width: 720px;
-    max-height: 720px;
-    background: radial-gradient(circle, rgb(77 107 254 / 0.22) 0%, rgb(77 107 254 / 0) 70%);
-  }
-
-  body::after {
-    right: -12vw;
-    bottom: -14vh;
-    width: 56vw;
-    height: 56vw;
-    max-width: 780px;
-    max-height: 780px;
-    background:
-      radial-gradient(circle at 35% 35%, rgb(56 189 248 / 0.2) 0%, rgb(56 189 248 / 0) 60%),
-      radial-gradient(circle at 70% 70%, rgb(106 139 255 / 0.16) 0%, rgb(106 139 255 / 0) 65%);
-  }
-
-  #root::before {
     content: '';
     position: fixed;
+    inset-block-start: 0;
+    inset-inline: 0;
+    height: 76vh;
     z-index: -1;
     pointer-events: none;
-    top: 38vh;
-    right: 18vw;
-    width: 30vw;
-    height: 30vw;
-    max-width: 420px;
-    max-height: 420px;
-    border-radius: 9999px;
-    filter: blur(70px);
-    background: radial-gradient(circle, rgb(125 211 252 / 0.16) 0%, rgb(125 211 252 / 0) 70%);
+    background-image:
+      linear-gradient(to right, rgb(203 213 225 / 0.34) 1px, transparent 1px),
+      linear-gradient(to bottom, rgb(203 213 225 / 0.34) 1px, transparent 1px);
+    background-size: 64px 64px;
+    mask-image: radial-gradient(ellipse 88% 78% at 50% 10%, #000 35%, transparent 100%);
+    -webkit-mask-image: radial-gradient(ellipse 88% 78% at 50% 10%, #000 35%, transparent 100%);
+  }
+
+  /* Prevent page behind native modal dialogs from scrolling via touch/wheel chaining. */
+  dialog:modal {
+    overscroll-behavior: contain;
+  }
+
+  dialog::backdrop {
+    overflow: hidden;
+    overscroll-behavior: contain;
   }
 
   ::selection {
@@ -200,103 +171,167 @@
   .glass,
   .glass-strong,
   .glass-bar,
-  .glass-inset {
+  .glass-inset,
+  .pill-nav-shell {
     -webkit-backdrop-filter: blur(18px) saturate(160%);
     backdrop-filter: blur(18px) saturate(160%);
   }
 
-  .glass {
-    border-radius: var(--radius-md);
-    border: 1px solid var(--color-line);
-    background-color: rgb(255 255 255 / 0.8);
+  .pill-nav-shell {
+    border: 1px solid rgb(226 232 240 / 0.92);
+    background-color: rgb(255 255 255 / 0.88);
     box-shadow:
-      0 8px 32px rgb(77 107 254 / 0.1),
-      inset 0 1px 0 rgb(255 255 255 / 0.7);
+      0 10px 30px -10px rgb(15 23 42 / 0.1),
+      0 2px 6px -1px rgb(15 23 42 / 0.05),
+      inset 0 1px 0 rgb(255 255 255 / 0.95);
+  }
+
+  .stage-card {
+    border-radius: var(--radius-2xl);
+    border: 1px solid var(--color-line);
+    background-color: #ffffff;
+    box-shadow:
+      0 1px 2px rgb(15 23 42 / 0.04),
+      0 18px 44px -18px rgb(15 23 42 / 0.1),
+      inset 0 1px 0 rgb(255 255 255 / 0.9);
+  }
+
+  .console-stage {
+    border: 1px solid #dfe6f0;
+    background-color: #ffffff;
+    box-shadow:
+      0 1px 3px rgb(15 23 42 / 0.04),
+      0 16px 40px -16px rgb(15 23 42 / 0.08);
+  }
+
+  .balance-card-metallic {
+    position: relative;
+    overflow: hidden;
+    color: #ffffff;
+    background-image: linear-gradient(135deg, #0b0f19 0%, #172554 54%, #2f4df5 100%);
+    box-shadow:
+      0 16px 36px -12px rgb(23 37 84 / 0.45),
+      inset 0 1px 0 rgb(255 255 255 / 0.2);
+  }
+
+  .balance-card-metallic::after {
+    content: '';
+    position: absolute;
+    inset-block-start: -45%;
+    inset-inline-end: -20%;
+    width: 65%;
+    height: 150%;
+    pointer-events: none;
+    background: radial-gradient(circle, rgb(99 125 255 / 0.34) 0%, transparent 68%);
+  }
+
+  .glass {
+    border-radius: var(--radius-lg);
+    border: 1px solid var(--color-line);
+    background-color: rgb(255 255 255 / 0.94);
+    box-shadow:
+      0 1px 2px rgb(15 23 42 / 0.04),
+      0 12px 32px -14px rgb(15 23 42 / 0.08),
+      inset 0 1px 0 rgb(255 255 255 / 0.85);
   }
 
   .glass-strong {
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-lg);
     border: 1px solid var(--color-line);
-    background-color: rgb(255 255 255 / 0.9);
-    -webkit-backdrop-filter: blur(20px) saturate(180%);
-    backdrop-filter: blur(20px) saturate(180%);
+    background-color: rgb(255 255 255 / 0.97);
+    -webkit-backdrop-filter: blur(22px) saturate(180%);
+    backdrop-filter: blur(22px) saturate(180%);
     box-shadow:
-      0 16px 48px rgb(77 107 254 / 0.16),
-      0 2px 8px rgb(15 17 21 / 0.04),
-      inset 0 1px 0 rgb(255 255 255 / 0.8);
+      0 24px 60px -12px rgb(15 23 42 / 0.18),
+      0 4px 12px -2px rgb(15 23 42 / 0.06),
+      inset 0 1px 0 rgb(255 255 255 / 0.9);
   }
 
   /* Edge-to-edge bars (top bar, sidebar, save bar): no radius, no ring. */
   .glass-bar {
-    background-color: rgb(255 255 255 / 0.78);
-    box-shadow: 0 1px 24px rgb(77 107 254 / 0.06);
+    background-color: rgb(255 255 255 / 0.88);
+    box-shadow: 0 1px 20px rgb(15 23 42 / 0.04);
   }
 
-  /* Quiet nested glass, e.g. a table well inside a card. */
+  /* Quiet nested well, e.g. a table well or info inset inside a card. */
   .glass-inset {
     border-radius: var(--radius-md);
-    border: 1px solid var(--color-line);
-    background-color: rgb(255 255 255 / 0.6);
-    -webkit-backdrop-filter: blur(12px) saturate(140%);
-    backdrop-filter: blur(12px) saturate(140%);
+    border: 1px solid #e6ebf3;
+    background-color: #f6f8fc;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 
-  /*
-   * Solid card for dense data areas (console tables, stats, forms). The
-   * glowing page background shows through glass and hurts readability on
-   * long data pages, so these stay opaque with one hairline.
-   */
+  /* Crisp opaque card for dense console data areas, stats, and forms. */
   .card {
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-lg);
     border: 1px solid var(--color-line);
     background-color: #ffffff;
-    box-shadow: 0 1px 2px rgb(15 17 21 / 0.04);
+    box-shadow:
+      0 1px 2px rgb(15 23 42 / 0.03),
+      0 6px 18px -8px rgb(15 23 42 / 0.06);
   }
 
-  /* Primary action: brand gradient. The glow sits below the button only, so
-     it reads as lift rather than a second edge around the button. */
+  /* Sculptural obsidian primary CTA with delicate inner specular rim. */
   .btn-primary {
     color: #fff;
-    background-image: linear-gradient(135deg, var(--color-brand) 0%, var(--color-brand-2) 100%);
+    background-image: linear-gradient(180deg, #1b2436 0%, #0b0f19 100%);
     box-shadow:
-      0 1px 2px rgb(77 107 254 / 0.18),
-      0 6px 16px -4px rgb(77 107 254 / 0.38),
-      inset 0 1px 0 rgb(255 255 255 / 0.25);
+      0 1px 2px rgb(15 23 42 / 0.2),
+      0 8px 18px -6px rgb(15 23 42 / 0.36),
+      inset 0 1px 0 rgb(255 255 255 / 0.16);
   }
 
   .btn-primary:hover {
-    filter: brightness(1.05);
+    background-image: linear-gradient(180deg, #253047 0%, #111827 100%);
     box-shadow:
-      0 2px 4px rgb(77 107 254 / 0.2),
-      0 10px 22px -6px rgb(77 107 254 / 0.48),
-      inset 0 1px 0 rgb(255 255 255 / 0.3);
+      0 2px 4px rgb(15 23 42 / 0.22),
+      0 12px 24px -8px rgb(15 23 42 / 0.44),
+      inset 0 1px 0 rgb(255 255 255 / 0.22);
     transform: translateY(-1px);
   }
 
   .btn-primary:active {
-    filter: brightness(0.96);
     transform: translateY(0);
-    box-shadow: 0 2px 8px rgb(77 107 254 / 0.3);
+    box-shadow: 0 2px 8px rgb(15 23 42 / 0.28);
+  }
+
+  /* Luminous cobalt brand button for highlight actions. */
+  .btn-brand {
+    color: #fff;
+    background-image: linear-gradient(135deg, var(--color-brand) 0%, var(--color-brand-2) 100%);
+    box-shadow:
+      0 1px 2px rgb(59 91 255 / 0.2),
+      0 8px 20px -6px rgb(59 91 255 / 0.42),
+      inset 0 1px 0 rgb(255 255 255 / 0.26);
+  }
+
+  .btn-brand:hover {
+    filter: brightness(1.04);
+    transform: translateY(-1px);
+  }
+
+  .btn-brand:active {
+    transform: translateY(0);
   }
 
   .btn-glass {
-    border: 1px solid rgb(255 255 255 / 0.75);
-    background-color: rgb(255 255 255 / 0.6);
-    -webkit-backdrop-filter: blur(12px) saturate(150%);
-    backdrop-filter: blur(12px) saturate(150%);
+    border: 1px solid #dbe2ee;
+    background-color: #ffffff;
     box-shadow:
-      0 2px 10px rgb(77 107 254 / 0.08),
-      inset 0 1px 0 rgb(255 255 255 / 0.7);
+      0 1px 2px rgb(15 23 42 / 0.04),
+      0 4px 12px -4px rgb(15 23 42 / 0.06);
   }
 
   .btn-glass:hover {
-    background-color: rgb(255 255 255 / 0.82);
+    border-color: var(--color-line-strong);
+    background-color: #f8fafd;
     box-shadow:
-      0 4px 16px rgb(77 107 254 / 0.14),
-      inset 0 1px 0 rgb(255 255 255 / 0.8);
+      0 2px 6px rgb(15 23 42 / 0.06),
+      0 8px 18px -6px rgb(15 23 42 / 0.08);
   }
 
-  /* Cards that respond to the pointer: a small lift and a deeper shadow. */
+  /* Cards that respond to the pointer: a subtle lift and refined border. */
   .glass-lift {
     transition:
       transform 220ms ease,
@@ -305,12 +340,11 @@
   }
 
   .glass-lift:hover {
-    transform: translateY(-3px);
-    border-color: rgb(255 255 255 / 0.9);
+    transform: translateY(-2px);
+    border-color: rgb(59 91 255 / 0.28);
     box-shadow:
-      0 18px 44px rgb(77 107 254 / 0.18),
-      0 2px 8px rgb(15 17 21 / 0.05),
-      inset 0 1px 0 rgb(255 255 255 / 0.85);
+      0 2px 6px rgb(15 23 42 / 0.04),
+      0 18px 38px -14px rgb(59 91 255 / 0.16);
   }
 
   /* Seller listing cards: keep a roomy ~420px+ track on multi-card grids, and
@@ -337,7 +371,7 @@
 
   .listing-card-probe {
     grid-column: 1 / -1;
-    border-top: 1px solid rgb(96 118 190 / 0.18);
+    border-top: 1px solid var(--color-line);
     padding-top: 0.625rem;
   }
 
@@ -355,7 +389,7 @@
     .listing-card-probe {
       grid-column: auto;
       border-top: 0;
-      border-inline-start: 1px solid rgb(96 118 190 / 0.18);
+      border-inline-start: 1px solid var(--color-line);
       padding-top: 0;
       padding-inline-start: 1rem;
     }
@@ -443,33 +477,30 @@
  */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   :root {
-    --color-bg: rgb(255 255 255 / 0.96);
-    --color-bg-soft: #f1f5ff;
-    --color-bg-subtle: #f3f6ff;
+    --color-bg: #ffffff;
+    --color-bg-soft: #f4f7fb;
+    --color-bg-subtle: #eef2f8;
     --color-surface: #ffffff;
   }
 
   .glass,
   .glass-strong,
   .glass-bar,
+  .pill-nav-shell,
   .btn-glass {
-    background-color: rgb(255 255 255 / 0.96);
+    background-color: #ffffff;
   }
 
   .glass-inset {
-    background-color: rgb(255 255 255 / 0.9);
-  }
-
-  body::before,
-  body::after,
-  #root::before {
-    filter: none;
+    background-color: #f6f8fc;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .btn-primary:hover,
   .btn-primary:active,
+  .btn-brand:hover,
+  .btn-brand:active,
   .glass-lift:hover {
     transform: none;
   }
@@ -553,59 +584,61 @@
   --dialog-viewport-center: calc((100dvh + var(--dialog-inset-top) - var(--dialog-inset-bottom)) / 2);
   --app-header-height: 3rem;
   --background: #ffffff;
-  --foreground: #0f1115;
+  --foreground: #0b0f19;
   --card: #ffffff;
-  --card-foreground: #0f1115;
+  --card-foreground: #0b0f19;
   --popover: #ffffff;
-  --popover-foreground: #0f1115;
-  --primary: #4d6bfe;
+  --popover-foreground: #0b0f19;
+  --primary: #3b5bff;
   --primary-foreground: #ffffff;
-  --secondary: #f1f4fa;
-  --secondary-foreground: #2f4bd8;
-  --muted: #edf1fa;
-  --muted-foreground: #5a6274;
-  --accent: #eef1ff;
-  --accent-foreground: #0f1115;
+  --secondary: #f4f7fb;
+  --secondary-foreground: #2641d4;
+  --muted: #eef2f8;
+  --muted-foreground: #64748b;
+  --accent: #eef2ff;
+  --accent-foreground: #0b0f19;
   --destructive: #e5484d;
   --destructive-foreground: #ffffff;
   --success: #16a34a;
   --success-foreground: #ffffff;
   --warning: #f59e0b;
-  --warning-foreground: #0f1115;
-  --info: #4d6bfe;
+  --warning-foreground: #0b0f19;
+  --info: #3b5bff;
   --info-foreground: #ffffff;
-  --neutral: #5a6274;
+  --neutral: #64748b;
   --neutral-foreground: #ffffff;
-  --border: rgba(96, 118, 190, 0.34);
-  --input: rgba(96, 118, 190, 0.5);
-  --ring: #4d6bfe;
-  --chart-1: #4d6bfe;
-  --chart-2: #6a8bff;
-  --chart-3: #2f4bd8;
+  --border: #e2e8f0;
+  --input: #cbd5e1;
+  --ring: #3b5bff;
+  --chart-1: #3b5bff;
+  --chart-2: #637dff;
+  --chart-3: #2641d4;
   --chart-4: #16a34a;
   --chart-5: #f59e0b;
-  --sidebar: #f7f9ff;
-  --sidebar-foreground: #0f1115;
-  --sidebar-primary: #4d6bfe;
+  --sidebar: #eef2f8;
+  --sidebar-foreground: #0b0f19;
+  --sidebar-primary: #3b5bff;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #eef1ff;
-  --sidebar-accent-foreground: #2f4bd8;
-  --sidebar-border: rgba(96, 118, 190, 0.34);
-  --sidebar-ring: #4d6bfe;
+  --sidebar-accent: #eef2ff;
+  --sidebar-accent-foreground: #2641d4;
+  --sidebar-border: #e2e8f0;
+  --sidebar-ring: #3b5bff;
 }
 
 /*
  * Apple-style continuous corners. `corner-shape: superellipse()` turns a
  * border-radius arc into a squircle, so a card's corner flows out of its
- * straight edges instead of meeting them as a plain quarter-circle. It only
- * takes effect on elements that already have a corner radius, and browsers
- * without support render the ordinary arc.
+ * straight edges instead of meeting them as a plain quarter-circle. Keep true
+ * circular/capsule `.rounded-full` elements untouched.
  */
 @supports (corner-shape: superellipse(1)) {
   .glass,
   .glass-strong,
   .glass-inset,
-  [class*='rounded-'] {
+  .stage-card,
+  .console-stage,
+  .card,
+  [class*='rounded-']:not(.rounded-full) {
     corner-shape: superellipse(1.6);
   }
 }

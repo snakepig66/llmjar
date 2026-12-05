@@ -55,7 +55,7 @@ export function Drawer({
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       {trigger ? <DialogPrimitive.Trigger asChild>{trigger}</DialogPrimitive.Trigger> : null}
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="dialog-overlay fixed inset-0 z-40 bg-[rgba(30,45,110,0.28)] backdrop-blur-[3px]" />
+        <DialogPrimitive.Overlay className="dialog-overlay fixed inset-0 z-40 bg-ink/30 backdrop-blur-[3px]" />
         <DialogPrimitive.Content
           className={cn(
             'glass-strong fixed inset-y-0 right-0 z-50 flex w-full flex-col rounded-none border-y-0 border-r-0 outline-none',

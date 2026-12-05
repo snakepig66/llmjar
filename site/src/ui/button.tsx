@@ -2,18 +2,20 @@ import { forwardRef, type ButtonHTMLAttributes } from 'react'
 
 import { cn } from '@/lib/cn'
 
-export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'link'
+export type ButtonVariant = 'primary' | 'brand' | 'secondary' | 'ghost' | 'danger' | 'link'
 export type ButtonSize = 'sm' | 'md' | 'lg'
 
 const variants: Record<ButtonVariant, string> = {
-  /* Brand-blue gradient pill with a soft glow: the single loud action on a page. */
+  /* Sculptural obsidian primary CTA with inner highlight, per flagship Pearl spec. */
   primary: 'btn-primary',
-  /* Frosted glass pill. */
+  /* Luminous cobalt brand action for special highlight moments. */
+  brand: 'btn-brand',
+  /* Crisp alabaster secondary button with 1px hairline border. */
   secondary: 'btn-glass text-ink',
-  ghost: 'text-ink-2 hover:bg-white/80 hover:text-ink',
-  /* Destructive only: red type on glass, never a red block. */
+  ghost: 'text-ink-2 hover:bg-bg-soft hover:text-ink',
+  /* Destructive only: crisp red type and tint on white, never a loud block. */
   danger:
-    'border border-danger/30 bg-white/80 text-danger backdrop-blur-md hover:bg-danger/5 active:bg-danger/10',
+    'border border-danger/25 bg-white text-danger hover:border-danger/45 hover:bg-danger/5 active:bg-danger/10',
   link: 'h-auto px-0 text-brand underline-offset-4 hover:text-brand-hover hover:underline',
 }
 

@@ -94,7 +94,7 @@ export const Segmented = forwardRef<HTMLDivElement, SegmentedProps>(function Seg
       aria-disabled={disabled || undefined}
       onKeyDown={handleKeyDown}
       className={cn(
-        'inline-flex items-center gap-0.5 rounded-[10px] border border-line bg-white/75 p-0.5 shadow-[inset_0_1px_2px_rgba(77,107,254,0.08)] backdrop-blur-md',
+        'inline-flex items-center gap-0.5 rounded-[10px] border border-line bg-bg-subtle/90 p-0.5',
         disabled && 'opacity-50',
         className,
       )}
@@ -119,10 +119,10 @@ export const Segmented = forwardRef<HTMLDivElement, SegmentedProps>(function Seg
               onChange(option.value)
             }}
             className={cn(
-              'rounded-md border font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand',
+              'rounded-[8px] border font-medium transition-[color,background-color,border-color,box-shadow] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand',
               size === 'sm' ? 'h-7 px-2.5 text-caption' : 'h-8 px-3 text-meta',
               selected
-                ? 'border-white/80 bg-white/90 text-brand-ink shadow-[0_2px_8px_rgba(77,107,254,0.14)]'
+                ? 'border-line/70 bg-white text-ink shadow-[0_1px_3px_rgba(15,23,42,0.08)]'
                 : 'border-transparent text-ink-3 hover:text-ink',
               locked && 'cursor-not-allowed',
             )}

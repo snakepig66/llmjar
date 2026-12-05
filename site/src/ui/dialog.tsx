@@ -34,11 +34,11 @@ export function Dialog({
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       {trigger ? <DialogPrimitive.Trigger asChild>{trigger}</DialogPrimitive.Trigger> : null}
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="dialog-overlay fixed inset-0 z-40 bg-[rgba(30,45,110,0.28)] backdrop-blur-[3px]" />
+        <DialogPrimitive.Overlay className="dialog-overlay fixed inset-0 z-40 bg-ink/30 backdrop-blur-[3px]" />
         <DialogPrimitive.Content
           className={cn(
             'dialog-content fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col',
-            'glass-strong rounded-lg p-6',
+            'glass-strong rounded-xl p-6',
             className,
           )}
         >

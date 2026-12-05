@@ -155,7 +155,7 @@ export function PlazaModelCard({ item }: { item: PlazaModel }) {
   const discount = discountPercent(item)
 
   return (
-    <div className="group relative flex flex-col justify-between rounded-2xl border border-line bg-surface p-5 transition-all hover:border-brand/40 hover:shadow-md hover:-translate-y-0.5">
+    <div className="group relative flex flex-col justify-between rounded-2xl border border-line bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-[transform,box-shadow,border-color] duration-200 hover:-translate-y-0.5 hover:border-brand/35 hover:shadow-[0_14px_34px_-14px_rgba(59,91,255,0.18)]">
       <div>
         {/* Header: Logo, Model Name, Copy Icon, Capabilities */}
         <div className="flex items-start justify-between gap-2">
@@ -184,7 +184,7 @@ export function PlazaModelCard({ item }: { item: PlazaModel }) {
               <PriceRows prices={item.prices} basePrices={discount ? item.base_prices : undefined} />
               {discount ? (
                 <div className="mt-2">
-                  <span className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                  <span className="inline-flex items-center rounded-full bg-brand-soft px-2 py-0.5 text-caption font-medium text-brand-ink">
                     省 {discount}%
                   </span>
                 </div>

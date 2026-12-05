@@ -3,23 +3,25 @@ import { Link, createFileRoute } from '@tanstack/react-router'
 import { useId, useMemo, useState } from 'react'
 
 import { copy } from '@/copy'
-import { publicStatsQuery, squareModelsQuery, useSquareModelDetails } from '@/features/market/api'
+import { publicStatsQuery, squareModelsQuery } from '@/features/market/api'
 import { CodeBlock } from '@/features/market/code-block'
 import { CopyButton } from '@/features/market/copy-button'
 import { formatCount } from '@/features/market/format'
-import { ModelTable } from '@/features/market/model-table'
-import { withLogoVersion } from '@/features/market/model-logo'
+import { originVendorOf } from '@/features/market/model-table'
+import { modelLogo, withLogoVersion } from '@/features/market/model-logo'
 import { PublicLivePanel } from '@/features/market/public-live'
 import { QueryError } from '@/features/market/query-error'
 import { currentBaseUrl } from '@/features/market/url'
-import { Empty, buttonClasses } from '@/ui'
+import { vendorLabel, vendorLogo } from '@/features/market/vendors'
+import { formatYuan } from '@/lib/money'
+import { Empty, StatusDot, buttonClasses } from '@/ui'
 
 export const Route = createFileRoute('/')({
   component: HomePage,
 })
 
-const CONTAINER = 'mx-auto w-full max-w-[1200px] px-5 sm:px-6'
-const SECTION = 'py-16 sm:py-20 lg:py-[120px]'
+const CONTAINER = 'mx-auto w-full max-w-[1240px] px-5 sm:px-6'
+const SECTION = 'py-16 sm:py-20 lg:py-[104px]'
 
 /**
  * Shipped vendor marks. The logo wall only renders vendors that actually
@@ -33,6 +35,98 @@ const LOGO_VENDORS: { key: string; label: string; logo: string; match: RegExp }[
   { key: 'minimax', label: 'MiniMax', logo: '/vendors/minimax.svg', match: /minimax/i },
   { key: 'doubao', label: '豆包', logo: '/vendors/doubao.svg', match: /doubao|volc|bytedance/i },
 ]
+
+const ROUTING_NODES = [
+  { label: 'DeepSeek', logo: '/vendors/deepseek.svg' },
+  { label: 'Claude', logo: '/vendors/claude.svg' },
+  { label: 'OpenAI', logo: '/vendors/openai.svg' },
+  { label: 'Gemini', logo: '/vendors/gemini.svg' },
+]
+
+function RoutingTopologyDiagram() {
+  return (
+    <div className="relative overflow-hidden rounded-2xl border border-line bg-[#fafcff] p-4 sm:p-5">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_right,rgb(226_232_240/0.55)_1px,transparent_1px),linear-gradient(to_bottom,rgb(226_232_240/0.55)_1px,transparent_1px)] bg-[size:28px_28px] opacity-65"
+      />
+      <div className="relative flex flex-col items-center justify-between gap-3 sm:flex-row sm:gap-0">
+        <div className="shrink-0 rounded-xl border border-line bg-white px-3.5 py-2 text-meta font-medium text-ink shadow-[0_2px_8px_rgba(15,23,42,0.05)]">
+          您的应用 Key
+        </div>
+
+        <svg
+          width="44"
+          height="16"
+          viewBox="0 0 44 16"
+          fill="none"
+          aria-hidden="true"
+          className="hidden shrink-0 sm:block"
+        >
+          <path d="M0 8H40" stroke="#94a3b8" strokeOpacity="0.6" strokeWidth="1.5" />
+          <path d="M36 4L41 8L36 12" stroke="#3b5bff" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+
+        <div className="shrink-0 rounded-xl bg-[linear-gradient(135deg,#4e6eff_0%,#3b5bff_55%,#2641d4_100%)] px-4 py-2 text-meta font-semibold text-white shadow-[0_10px_24px_-6px_rgba(59,91,255,0.55)] ring-1 ring-white/25">
+          LLMJar 智能路由
+        </div>
+
+        <svg
+          width="52"
+          height="132"
+          viewBox="0 0 52 132"
+          fill="none"
+          aria-hidden="true"
+          className="hidden shrink-0 sm:block"
+        >
+          <path d="M0 66 C22 66, 22 15, 52 15" stroke="#3b5bff" strokeOpacity="0.45" strokeWidth="1.5" />
+          <path d="M0 66 C24 66, 24 49, 52 49" stroke="#3b5bff" strokeOpacity="0.45" strokeWidth="1.5" />
+          <path d="M0 66 C24 66, 24 83, 52 83" stroke="#3b5bff" strokeOpacity="0.45" strokeWidth="1.5" />
+          <path d="M0 66 C22 66, 22 117, 52 117" stroke="#3b5bff" strokeOpacity="0.45" strokeWidth="1.5" />
+        </svg>
+
+        <div className="grid w-full grid-cols-2 gap-2 sm:w-[116px] sm:grid-cols-1">
+          {ROUTING_NODES.map((node) => (
+            <div
+              key={node.label}
+              className="flex items-center gap-2 rounded-xl border border-line bg-white px-3 py-1.5 text-caption font-medium text-ink shadow-[0_1px_3px_rgba(15,23,42,0.04)]"
+            >
+              <img
+                src={withLogoVersion(node.logo)}
+                alt=""
+                aria-hidden="true"
+                width={16}
+                height={16}
+                className="h-4 w-4 shrink-0 object-contain"
+              />
+              <span>{node.label}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function MiniPulse({ index }: { index: number }) {
+  const paths = [
+    'M2 14 C7 14, 9 5, 14 7 C19 9, 22 14, 28 10 C34 6, 37 3, 43 7 C49 11, 53 4, 62 2',
+    'M2 12 C8 8, 12 15, 18 12 C24 9, 28 4, 34 8 C40 12, 46 6, 52 3 C56 2, 59 5, 62 3',
+    'M2 15 C8 11, 13 13, 19 8 C25 3, 30 11, 36 7 C42 3, 48 9, 54 5 C58 3, 60 4, 62 2',
+    'M2 13 C9 15, 13 6, 20 8 C27 10, 31 14, 38 7 C45 2, 50 8, 56 4 C59 2, 61 3, 62 2',
+  ]
+  return (
+    <svg width="64" height="18" viewBox="0 0 64 18" fill="none" aria-hidden="true" className="hidden shrink-0 sm:block">
+      <path
+        d={paths[index % paths.length]}
+        stroke="#16a34a"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}
 
 function FaqItem({ question, answer }: { question: string; answer: string }) {
   const [open, setOpen] = useState(false)
@@ -77,8 +171,6 @@ export function HomePage() {
       .slice(0, 6)
   }, [models.data])
 
-  const { details, loading: detailsLoading } = useSquareModelDetails(top)
-
   const sampleModel = top[0]?.model ?? 'deepseek-flash'
   const baseUrl = currentBaseUrl()
 
@@ -93,9 +185,6 @@ export function HomePage() {
   }, [models.data])
 
   // §0：没有可调用模型时整条数据条隐藏，不出「0 / —」这种占位观感的数字。
-  // callable_models also counts the models the platform serves itself; it is
-  // absent against an older backend, which is why models_on_sale remains the
-  // fallback.
   const callableModels = stats.data
     ? (stats.data.callable_models ?? stats.data.models_on_sale)
     : 0
@@ -107,47 +196,205 @@ export function HomePage() {
         ]
       : []
 
+  const headlineSplit = home.headline.split('全网大模型')
+
   return (
     <div>
       <section className="relative overflow-hidden">
-        {/* Decorative wash only: it must not affect flow or hit-testing. */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 h-[640px] bg-[radial-gradient(70%_60%_at_50%_0%,rgb(77_107_254/0.12)_0%,rgb(255_255_255/0)_70%)]"
-        />
+        <div className="relative mx-auto w-full max-w-[1240px] px-5 pb-14 pt-12 sm:px-6 sm:pb-16 sm:pt-16 lg:pt-20">
+          <div className="mx-auto max-w-[840px] text-center">
+            <div className="inline-flex items-center gap-2 rounded-full border border-line bg-white/90 px-3.5 py-1 text-caption font-medium text-ink-2 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+              <span className="text-brand" aria-hidden="true">✦</span>
+              <span>{home.kicker} · 失败不计费</span>
+            </div>
 
-        <div className="relative mx-auto w-full max-w-[1200px] px-5 pb-16 pt-16 sm:px-6 sm:pb-20 sm:pt-24 lg:pt-28">
-          <div className="mx-auto max-w-[820px] text-center">
-            <h1 className="text-display font-semibold leading-[1.15] tracking-[-0.02em] text-ink sm:text-display">
-              {home.headline}
+            <h1 className="mt-5 text-[34px] font-semibold leading-[1.16] tracking-[-0.03em] text-ink sm:text-display">
+              {headlineSplit.length === 2 ? (
+                <>
+                  <span>{headlineSplit[0]}</span>
+                  <span className="inline-block whitespace-nowrap bg-[linear-gradient(135deg,#0b0f19_0%,#3b5bff_65%,#2563eb_100%)] bg-clip-text text-transparent">
+                    全网大模型
+                  </span>
+                  {headlineSplit[1]}
+                </>
+              ) : (
+                home.headline
+              )}
             </h1>
-            {/* Wide enough for the lead to sit on one line on desktop; the
-                old 620px left a two-character orphan on the second line. */}
-            <p className="mx-auto mt-5 max-w-[760px] text-balance text-title leading-7 text-ink-2">{home.lead}</p>
-            <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-              <Link to="/register" className={buttonClasses('primary', 'lg')}>
+
+            <p className="mx-auto mt-4 max-w-[760px] text-balance text-title leading-7 text-ink-2">
+              {home.lead}
+            </p>
+
+            <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
+              <Link to="/register" className={buttonClasses('primary', 'lg', 'rounded-full px-7')}>
                 {home.ctaStart}
               </Link>
-              <Link to="/models" className={buttonClasses('secondary', 'lg')}>
+              <Link to="/models" className={buttonClasses('secondary', 'lg', 'rounded-full px-7')}>
                 {copy.actions.browseModels}
               </Link>
+            </div>
+
+            {statItems.length > 0 ? (
+              <div className="mx-auto mt-8 inline-flex flex-wrap items-center justify-center gap-x-8 gap-y-3 rounded-full border border-line bg-white/90 px-6 py-2.5 shadow-[0_2px_10px_rgba(15,23,42,0.04)]">
+                {statItems.map((item) => (
+                  <div key={item.label} className="flex items-baseline gap-2">
+                    <div className="text-title font-semibold tracking-tight tabular-nums text-brand-ink">
+                      {item.value}
+                    </div>
+                    <div className="text-meta text-ink-3">{item.label}</div>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+          </div>
+
+          {/* Signature 2-Column Flagship Bento Stage */}
+          <div className="stage-card mx-auto mt-10 max-w-[1160px] p-4 sm:mt-12 sm:p-6">
+            <div className="grid gap-6 lg:grid-cols-[1.08fr_1fr]">
+              {/* Left: Smart Routing Topology + Code Terminal */}
+              <div className="flex min-w-0 flex-col gap-4">
+                <RoutingTopologyDiagram />
+
+                <div className="flex min-w-0 flex-1 flex-col rounded-2xl border border-line bg-[#f8fafd] p-2.5">
+                  <div className="flex items-center justify-between gap-3 px-2 py-1">
+                    <span className="shrink-0 text-caption font-medium text-ink-3">
+                      {home.baseUrlLabel}
+                    </span>
+                    <div className="flex min-w-0 items-center gap-1">
+                      <code className="truncate font-mono text-caption tabular-nums text-ink">
+                        {baseUrl}/v1
+                      </code>
+                      <CopyButton text={`${baseUrl}/v1`} />
+                    </div>
+                  </div>
+                  <CodeBlock
+                    tabs={[
+                      { key: 'curl', label: home.examples.labels.curl, code: home.firstCurl(baseUrl, sampleModel) },
+                      { key: 'python', label: home.examples.labels.python, code: home.examples.python(baseUrl, sampleModel) },
+                      { key: 'node', label: home.examples.labels.node, code: home.examples.node(baseUrl, sampleModel) },
+                    ]}
+                    className="mt-1.5 flex-1 rounded-xl"
+                  />
+                </div>
+              </div>
+
+              {/* Right: Live Model Ticker Panel */}
+              <div className="flex min-w-0 flex-col justify-between rounded-2xl border border-line bg-[#fafcff] p-4 sm:p-5">
+                <div>
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <h2 className="text-title font-semibold tracking-tight text-ink">
+                        {home.topTitle}
+                      </h2>
+                      <p className="mt-0.5 text-caption text-ink-3">{home.topLead}</p>
+                    </div>
+                    <Link
+                      to="/models"
+                      className="shrink-0 text-meta font-medium text-brand hover:text-brand-hover hover:underline"
+                    >
+                      {home.viewAll} →
+                    </Link>
+                  </div>
+
+                  <div className="mt-4 space-y-2.5">
+                    {models.isError ? (
+                      <QueryError
+                        title={home.topErrorTitle}
+                        reason={home.topErrorReason}
+                        onRetry={() => void models.refetch()}
+                        retrying={models.isFetching}
+                      />
+                    ) : models.isPending ? (
+                      Array.from({ length: 4 }, (_, index) => (
+                        <div
+                          key={index}
+                          className="h-14 animate-pulse rounded-xl border border-line bg-white"
+                          aria-hidden="true"
+                        />
+                      ))
+                    ) : top.length === 0 ? (
+                      <Empty
+                        title={home.topEmptyTitle}
+                        reason={home.topEmptyReason}
+                        next={home.topEmptyNext}
+                        action={
+                          <Link to="/share" className={buttonClasses('secondary', 'sm')}>
+                            {copy.actions.becomeSeller}
+                          </Link>
+                        }
+                      />
+                    ) : (
+                      top.map((model, index) => {
+                        const origin = originVendorOf(model)
+                        const logo = modelLogo(model.model) || vendorLogo(origin)
+                        const flat = model.prices.flat
+                        const officialOnly =
+                          model.buyer_price_source === 'official' || model.listing_count === 0
+                        return (
+                          <Link
+                            key={model.model}
+                            to="/models/$id"
+                            params={{ id: model.model }}
+                            className="group flex items-center justify-between gap-3 rounded-xl border border-line bg-white px-3.5 py-2.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-[border-color,box-shadow,transform] hover:-translate-y-0.5 hover:border-brand/35 hover:shadow-[0_10px_24px_-12px_rgba(59,91,255,0.22)]"
+                          >
+                            <div className="flex min-w-0 items-center gap-2.5">
+                              {logo ? (
+                                <img
+                                  src={withLogoVersion(logo)}
+                                  alt=""
+                                  aria-hidden="true"
+                                  width={24}
+                                  height={24}
+                                  className="h-6 w-6 shrink-0 object-contain"
+                                />
+                              ) : (
+                                <span
+                                  aria-hidden="true"
+                                  className="grid h-6 w-6 shrink-0 place-items-center rounded-md bg-brand-soft text-caption font-semibold text-brand-ink"
+                                >
+                                  {model.model.slice(0, 1).toUpperCase()}
+                                </span>
+                              )}
+                              <div className="min-w-0">
+                                <div className="truncate text-body font-medium text-ink transition-colors group-hover:text-brand-ink">
+                                  {model.model}
+                                </div>
+                                <div className="truncate text-caption text-ink-3">
+                                  {vendorLabel(origin)}
+                                </div>
+                              </div>
+                            </div>
+
+                            <MiniPulse index={index} />
+
+                            <div className="flex shrink-0 items-center gap-2.5">
+                              {officialOnly || !flat ? (
+                                <span className="text-caption text-ink-3">暂未开售</span>
+                              ) : (
+                                <span className="text-meta font-semibold tabular-nums text-ink">
+                                  {formatYuan(flat.input_micro_per_mtok)}
+                                  <span className="font-normal text-ink-3"> / M</span>
+                                </span>
+                              )}
+                              <StatusDot level={model.metrics?.status ?? 'unknown'} />
+                            </div>
+                          </Link>
+                        )
+                      })
+                    )}
+                  </div>
+                </div>
+
+                <div className="mt-4 space-y-1 border-t border-line pt-3">
+                  <p className="text-caption text-ink-3">{copy.pages.models.priceNote}</p>
+                  <p className="text-caption text-ink-3">{home.stepsCurlNote}</p>
+                </div>
+              </div>
             </div>
           </div>
 
           <PublicLivePanel />
-
-          {statItems.length > 0 ? (
-            <div className="glass mx-auto mt-16 flex max-w-[760px] flex-wrap items-start justify-center gap-x-16 gap-y-10 rounded-lg px-8 py-7">
-              {statItems.map((item) => (
-                <div key={item.label} className="min-w-[120px] text-center">
-                  <div className="text-h1 font-semibold leading-tight tracking-tight tabular-nums text-brand-ink">
-                    {item.value}
-                  </div>
-                  <div className="mt-1 text-meta text-ink-3">{item.label}</div>
-                </div>
-              ))}
-            </div>
-          ) : null}
 
           {logoVendors.length > 0 ? (
             <div data-testid="vendor-logo-wall" className="mx-auto mt-14 max-w-[880px] text-center">
@@ -173,72 +420,6 @@ export function HomePage() {
               </ul>
             </div>
           ) : null}
-
-          <div className="mx-auto mt-14 max-w-[860px] glass rounded-lg p-3 sm:p-4">
-            <div className="flex items-center justify-between gap-3 rounded-sm px-2 py-1.5">
-              <span className="shrink-0 text-meta text-ink-3">{home.baseUrlLabel}</span>
-              <div className="flex min-w-0 items-center gap-1">
-                <code className="truncate text-meta tabular-nums text-ink">{baseUrl}/v1</code>
-                <CopyButton text={`${baseUrl}/v1`} />
-              </div>
-            </div>
-            <CodeBlock code={home.firstCurl(baseUrl, sampleModel)} label="curl" className="mt-2" />
-            <p className="mt-3 px-2 text-meta leading-6 text-ink-3">{home.stepsCurlNote}</p>
-          </div>
-        </div>
-      </section>
-
-      <section className={SECTION}>
-        <div className={CONTAINER}>
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-            <div>
-              <h2 className="text-h2 font-semibold leading-snug tracking-tight text-ink">
-                {home.topTitle}
-              </h2>
-              <p className="mt-2 text-body leading-6 text-ink-2">{home.topLead}</p>
-            </div>
-            <Link
-              to="/models"
-              className="shrink-0 text-body text-brand transition-colors hover:text-brand-hover hover:underline"
-            >
-              {home.viewAll} →
-            </Link>
-          </div>
-
-          <div className="mt-8">
-            {models.isError ? (
-              <QueryError
-                title={home.topErrorTitle}
-                reason={home.topErrorReason}
-                onRetry={() => void models.refetch()}
-                retrying={models.isFetching}
-              />
-            ) : models.isPending ? (
-              <ModelTable models={[]} loading skeletonRows={6} />
-            ) : top.length === 0 ? (
-              <Empty
-                title={home.topEmptyTitle}
-                reason={home.topEmptyReason}
-                next={home.topEmptyNext}
-                action={
-                  <Link to="/share" className={buttonClasses('secondary', 'md')}>
-                    {copy.actions.becomeSeller}
-                  </Link>
-                }
-              />
-            ) : (
-              <>
-                <ModelTable models={top} details={details} detailsLoading={detailsLoading} />
-                <div className="mt-8 flex justify-center">
-                  <Link to="/models" className={buttonClasses('secondary', 'lg')}>
-                    {copy.actions.browseModels}（按厂商与价格筛选全量在售模型）→
-                  </Link>
-                </div>
-              </>
-            )}
-          </div>
-
-          <p className="mt-4 text-meta text-ink-3">{copy.pages.models.priceNote}</p>
         </div>
       </section>
 
@@ -291,9 +472,9 @@ export function HomePage() {
             ].map(({ card, href, primary }) => (
               <div
                 key={card.label}
-                className="glass glass-lift flex flex-col rounded-lg p-6 sm:p-8"
+                className="card glass-lift flex flex-col rounded-2xl p-6 sm:p-8"
               >
-                <span className="w-fit rounded-full bg-white/80 px-3 py-1 text-caption font-medium text-ink-2">
+                <span className="w-fit rounded-full bg-bg-soft px-3 py-1 text-caption font-medium text-ink-2 ring-1 ring-line">
                   {card.label}
                 </span>
                 <h3 className="mt-4 text-h3 font-semibold tracking-tight text-ink">
@@ -418,12 +599,12 @@ export function HomePage() {
 
       <section className="pb-16 sm:pb-20 lg:pb-[120px]">
         <div className={CONTAINER}>
-          <div className="glass flex flex-col gap-6 rounded-lg px-6 py-8 sm:flex-row sm:items-center sm:justify-between sm:px-10 sm:py-10">
+          <div className="stage-card flex flex-col gap-6 rounded-2xl px-6 py-8 sm:flex-row sm:items-center sm:justify-between sm:px-10 sm:py-10">
             <div className="min-w-0">
               <h2 className="text-h3 font-semibold tracking-tight text-ink">{home.seller.title}</h2>
               <p className="mt-2 max-w-[560px] text-body leading-6 text-ink-2">{home.seller.body}</p>
             </div>
-            <Link to="/share" className={buttonClasses('primary', 'md', 'shrink-0')}>
+            <Link to="/share" className={buttonClasses('primary', 'md', 'shrink-0 rounded-full')}>
               {home.ctaShare}
             </Link>
           </div>

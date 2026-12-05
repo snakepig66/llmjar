@@ -49,8 +49,8 @@ export function ModelCard({
   return (
     <div
       className={cn(
-        'group relative flex flex-col justify-between rounded-2xl border border-line bg-surface p-5 transition-all',
-        'hover:border-brand/40 hover:shadow-md hover:-translate-y-0.5',
+        'group relative flex flex-col justify-between rounded-2xl border border-line bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-[transform,box-shadow,border-color] duration-200',
+        'hover:-translate-y-0.5 hover:border-brand/35 hover:shadow-[0_14px_34px_-14px_rgba(59,91,255,0.18)]',
         className,
       )}
     >

@@ -3,7 +3,6 @@ import { Link, createFileRoute } from '@tanstack/react-router'
 import { Suspense, lazy, type ReactNode } from 'react'
 
 import { copy } from '@/copy'
-import { cn } from '@/lib/cn'
 import { formatYuan } from '@/lib/money'
 import { formatDateTime } from '@/lib/time'
 import {
@@ -101,50 +100,69 @@ function ConsoleOverviewPage() {
           onRetry={() => void wallet.refetch()}
         />
       ) : (
-        <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div className="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-12">
           {wallet.isPending ? (
             <>
-              <StatCard>
-                <StatSkeleton />
-              </StatCard>
-              <StatCard>
-                <StatSkeleton />
-              </StatCard>
+              <div className="lg:col-span-5">
+                <StatCard>
+                  <StatSkeleton />
+                </StatCard>
+              </div>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:col-span-7">
+                <StatCard>
+                  <StatSkeleton />
+                </StatCard>
+                <StatCard>
+                  <StatSkeleton />
+                </StatCard>
+              </div>
             </>
           ) : (
             <>
-              <StatCard>
-                <div className="flex items-start justify-between gap-3">
-                  <Stat
-                    label={page.stats.balance}
-                    value={formatYuan(wallet.data.balance_micro, 2)}
-                    hint={page.stats.balanceHint}
-                    tone="brand"
-                  />
+              <div className="balance-card-metallic flex flex-col justify-between rounded-2xl p-6 lg:col-span-5">
+                <div className="relative z-10 flex items-start justify-between gap-3">
+                  <div>
+                    <div className="text-meta font-medium text-white/75">{page.stats.balance}</div>
+                    <div className="mt-2 text-[34px] font-semibold leading-tight tracking-tight tabular-nums text-white">
+                      {formatYuan(wallet.data.balance_micro, 2)}
+                    </div>
+                  </div>
                   <Link
                     to="/console/wallet"
-                    className={cn(buttonClasses('secondary', 'sm'), 'shrink-0')}
+                    className="inline-flex h-8 shrink-0 items-center rounded-full border border-white/25 bg-white/15 px-3.5 text-meta font-medium text-white backdrop-blur-sm transition-colors hover:bg-white/25"
                   >
                     {copy.pages.consoleWallet.recharge.title}
                   </Link>
                 </div>
-              </StatCard>
-              <StatCard>
-                <Stat
-                  label={page.stats.spendThisMonth}
-                  value={formatYuan(wallet.data.month_spend_micro, 2)}
-                  hint={page.stats.spendHint}
-                />
-              </StatCard>
+                <div className="relative z-10 mt-6 flex items-center justify-between gap-3 border-t border-white/15 pt-3.5 text-caption text-white/70">
+                  <span className="truncate">{page.stats.balanceHint}</span>
+                  <Link
+                    to="/console/keys"
+                    className="shrink-0 font-medium text-white hover:underline"
+                  >
+                    {copy.pages.console.nav.keys} →
+                  </Link>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:col-span-7">
+                <StatCard>
+                  <Stat
+                    label={page.stats.spendThisMonth}
+                    value={formatYuan(wallet.data.month_spend_micro, 2)}
+                    hint={page.stats.spendHint}
+                  />
+                </StatCard>
+                <StatCard>
+                  <Stat
+                    label={page.stats.requests7d}
+                    value={stats.data ? formatCount(requestsTotal) : copy.common.none}
+                    hint={page.stats.requests7dHint}
+                  />
+                </StatCard>
+              </div>
             </>
           )}
-          <StatCard>
-            <Stat
-              label={page.stats.requests7d}
-              value={stats.data ? formatCount(requestsTotal) : copy.common.none}
-              hint={page.stats.requests7dHint}
-            />
-          </StatCard>
         </div>
       )}
 

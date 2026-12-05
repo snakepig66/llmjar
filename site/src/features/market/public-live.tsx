@@ -146,8 +146,8 @@ export function PublicLivePanel() {
 
   return (
     <section className="py-10 sm:py-12">
-      <div className="mx-auto w-full max-w-[1200px] px-5 sm:px-6">
-        <div className="glass rounded-lg p-5 sm:p-7">
+      <div className="mx-auto w-full max-w-[1240px] px-5 sm:px-6">
+        <div className="card rounded-2xl p-5 sm:p-7">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
             <div>
               <div className="flex items-center gap-2">

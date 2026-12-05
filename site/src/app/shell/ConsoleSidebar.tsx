@@ -339,10 +339,10 @@ function SidebarNavLink({
   onNavigate?: () => void
 }) {
   const className = cn(
-    'group flex h-9 items-center gap-2.5 rounded-[10px] px-3 text-body transition-[color,background-color]',
+    'group flex h-9 items-center gap-2.5 rounded-[10px] px-3 text-body transition-[color,background-color,box-shadow]',
     active
-      ? 'bg-brand/10 font-medium text-brand-ink'
-      : 'text-ink-2 hover:bg-white/80 hover:text-ink',
+      ? 'bg-white font-medium text-brand-ink shadow-[0_1px_3px_rgba(15,23,42,0.07)] ring-1 ring-line/90'
+      : 'text-ink-2 hover:bg-white/75 hover:text-ink',
   )
 
   const content = (
