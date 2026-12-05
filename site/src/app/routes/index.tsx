@@ -121,7 +121,9 @@ export function HomePage() {
             <h1 className="text-display font-semibold leading-[1.15] tracking-[-0.02em] text-ink sm:text-display">
               {home.headline}
             </h1>
-            <p className="mx-auto mt-5 max-w-[620px] text-title leading-7 text-ink-2">{home.lead}</p>
+            {/* Wide enough for the lead to sit on one line on desktop; the
+                old 620px left a two-character orphan on the second line. */}
+            <p className="mx-auto mt-5 max-w-[760px] text-balance text-title leading-7 text-ink-2">{home.lead}</p>
             <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
               <Link to="/register" className={buttonClasses('primary', 'lg')}>
                 {home.ctaStart}

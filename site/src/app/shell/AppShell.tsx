@@ -51,7 +51,7 @@ function UtilityLink({ to, label, exact = false }: { to: NavTo; label: string; e
     <Link
       to={to}
       className={cn(
-        'hidden h-9 items-center rounded-full px-3 text-body transition-colors md:inline-flex',
+        'hidden h-9 items-center rounded-[10px] px-3 text-body transition-colors md:inline-flex',
         active ? 'bg-brand-soft/70 text-brand-ink' : 'text-ink-2 hover:text-ink',
       )}
     >
@@ -166,7 +166,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               <div className="hidden items-center gap-1 md:flex">
                 <Link
                   to="/login"
-                  className="inline-flex h-9 items-center rounded-full px-3 text-body text-ink-2 transition-colors hover:text-ink"
+                  className="inline-flex h-9 items-center rounded-[10px] px-3 text-body text-ink-2 transition-colors hover:text-ink"
                 >
                   {copy.nav.login}
                 </Link>
@@ -225,7 +225,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     <Link
                       to="/login"
                       onClick={() => setMenuOpen(false)}
-                      className="inline-flex h-9 flex-1 items-center justify-center rounded-full px-3 text-body text-ink-2 transition-colors hover:bg-white/80 hover:text-ink"
+                      className="inline-flex h-9 flex-1 items-center justify-center rounded-[10px] px-3 text-body text-ink-2 transition-colors hover:bg-white/80 hover:text-ink"
                     >
                       {copy.nav.login}
                     </Link>

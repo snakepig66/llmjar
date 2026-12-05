@@ -6,6 +6,7 @@ import { useForm, type UseFormRegister } from 'react-hook-form'
 import { z } from 'zod'
 
 import { copy } from '@/copy'
+import { SellerOnly } from '@/features/seller/SellerOnly'
 import { cn } from '@/lib/cn'
 import {
   Button,
@@ -67,7 +68,13 @@ import {
 } from '@/features/seller/wizard'
 
 export const Route = createFileRoute('/console/listings/new')({
-  component: NewListingPage,
+  // The list page is open to buyers so they can sign up; creating a channel
+  // still needs an active seller.
+  component: () => (
+    <SellerOnly>
+      <NewListingPage />
+    </SellerOnly>
+  ),
 })
 
 const page = copy.pages.sellerListingNew

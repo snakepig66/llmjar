@@ -75,7 +75,7 @@ function BaseUrl({
         type="button"
         onClick={() => void handleCopy()}
         className={cn(
-          'ml-auto shrink-0 rounded-full border border-line bg-white/70 px-3 py-1 text-meta transition-colors',
+          'ml-auto shrink-0 rounded-lg border border-line bg-white/70 px-3 py-1 text-meta transition-colors',
           state === 'failed'
             ? 'text-danger'
             : 'text-ink-2 hover:border-brand/40 hover:text-brand-ink',
@@ -377,7 +377,7 @@ export function DocsPage() {
             onChange={(event) => setSearch(event.target.value)}
             placeholder={docs.searchPlaceholder}
             aria-label={docs.searchAria}
-            className="h-10 rounded-full pl-10 pr-14 text-body"
+            className="h-10 rounded-[10px] pl-10 pr-14 text-body"
           />
           <kbd className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 glass-inset rounded-sm px-1.5 py-0.5 text-caption text-ink-3">
             ⌘K
@@ -403,7 +403,7 @@ export function DocsPage() {
                       }}
                       aria-current={active === id ? 'location' : undefined}
                       className={cn(
-                        'block rounded-full px-3 py-1.5 text-body transition-colors',
+                        'block rounded-lg px-3 py-1.5 text-body transition-colors',
                         active === id
                           ? 'bg-brand-soft font-medium text-brand-ink'
                           : 'text-ink-2 hover:bg-brand/[0.06] hover:text-ink',
@@ -429,7 +429,7 @@ export function DocsPage() {
                   scrollTo(id)
                 }}
                 className={cn(
-                  'rounded-full px-3 py-1.5 text-body transition-colors',
+                  'rounded-lg px-3 py-1.5 text-body transition-colors',
                   active === id
                     ? 'bg-brand-soft font-medium text-brand-ink'
                     : 'bg-white/80 text-ink-2 hover:bg-white/80 hover:text-ink',

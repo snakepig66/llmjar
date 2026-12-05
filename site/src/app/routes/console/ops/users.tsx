@@ -666,7 +666,7 @@ export function UsersPage() {
                 aria-pressed={active}
                 onClick={() => setTab(item.value)}
                 className={cn(
-                  'inline-flex h-9 items-center rounded-full px-3.5 text-body font-medium transition-colors',
+                  'inline-flex h-9 items-center rounded-[10px] px-3.5 text-body font-medium transition-colors',
                   active
                     ? 'bg-brand-soft text-brand-ink'
                     : 'text-ink-2 hover:bg-brand/[0.06] hover:text-ink',

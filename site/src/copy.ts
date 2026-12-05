@@ -1150,7 +1150,7 @@ console.log(response.choices[0].message.content)
         },
         emptyTitle: '近 30 天没有渠道收入',
         emptyReason: '还没有渠道产生成交，所以没有排行数据。',
-        emptyNext: '渠道完成成交后会按收入出现在这里，去「我的渠道」可以管理它们。',
+        emptyNext: '渠道完成成交后会按收入出现在这里，去「分享渠道」可以管理它们。',
       },
     },
 
@@ -1885,10 +1885,9 @@ console.log(response.choices[0].message.content)
     sellerCommon: {
       nav: {
         overview: '概览',
-        listings: '我的渠道',
+        listings: '分享渠道',
         records: '我卖出的',
         payouts: '收益与提现',
-        onboarding: '开通分享',
         onboardingBadge: '待完善',
       },
       status: {
@@ -2124,8 +2123,10 @@ console.log(response.choices[0].message.content)
     },
 
     sellerListings: {
-      title: '我的渠道',
+      title: '分享渠道',
       lead: '每个渠道对应一个上游 Key；暂停、改倍率和换 Key 都在这里。',
+      payoutReminder: '还没有绑定收款账户，收益暂时无法提现。',
+      payoutReminderAction: '去绑定',
       stageHints: {
         draft: '等待验证，可点「重新验证」',
         verifying: '正在真实调用验证，通常几秒完成',

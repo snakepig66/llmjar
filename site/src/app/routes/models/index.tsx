@@ -100,8 +100,8 @@ function FilterPill({
       onClick={onClick}
       className={
         active
-          ? 'shrink-0 whitespace-nowrap rounded-full bg-brand-soft px-3 py-1.5 text-meta font-medium text-brand-ink'
-          : 'shrink-0 whitespace-nowrap rounded-full border border-line px-3 py-1.5 text-meta text-ink-2 transition-colors hover:border-line-strong hover:text-ink'
+          ? 'shrink-0 whitespace-nowrap rounded-lg bg-brand-soft px-3 py-1.5 text-meta font-medium text-brand-ink'
+          : 'shrink-0 whitespace-nowrap rounded-lg border border-line px-3 py-1.5 text-meta text-ink-2 transition-colors hover:border-line-strong hover:text-ink'
       }
     >
       {children}
@@ -285,12 +285,12 @@ export function ModelsPage() {
             The view toggle is hidden because cards are the only usable layout
             at this width. */}
         <div className="order-first flex w-full flex-col gap-3 shrink-0 sm:flex-row sm:items-center lg:order-none lg:w-auto">
-          <div className="hidden items-center rounded-full border border-line bg-surface p-1 sm:flex">
+          <div className="hidden items-center rounded-[10px] border border-line bg-surface p-1 sm:flex">
             <button
               type="button"
               onClick={() => patchSearch({ view: undefined })}
               className={cn(
-                'flex items-center gap-1.5 rounded-full px-3 py-1 text-meta font-medium transition-colors',
+                'flex items-center gap-1.5 rounded-md px-3 py-1 text-meta font-medium transition-colors',
                 view === 'cards'
                   ? 'bg-brand-soft text-brand-ink'
                   : 'text-ink-3 hover:text-ink',
@@ -311,7 +311,7 @@ export function ModelsPage() {
               type="button"
               onClick={() => patchSearch({ view: 'table' })}
               className={cn(
-                'flex items-center gap-1.5 rounded-full px-3 py-1 text-meta font-medium transition-colors',
+                'flex items-center gap-1.5 rounded-md px-3 py-1 text-meta font-medium transition-colors',
                 view === 'table'
                   ? 'bg-brand-soft text-brand-ink'
                   : 'text-ink-3 hover:text-ink',

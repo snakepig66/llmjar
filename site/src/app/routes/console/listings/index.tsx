@@ -30,6 +30,7 @@ import {
 
 import {
   deleteListing,
+  meQuery,
   pauseListing,
   replaceListingKey,
   resumeListing,
@@ -54,8 +55,10 @@ import { sellerErrorMessage } from '@/features/seller/errors'
 import { ListingBatchBar } from '@/features/seller/ListingBatchBar'
 import { ListingEditDrawer } from '@/features/seller/ListingEditDrawer'
 import { ListingHealthCard } from '@/features/seller/ListingHealthCard'
+import { SellerOnboardingPanel } from '@/features/seller/SellerOnboardingPanel'
 import { MultiplierSlider } from '@/features/seller/MultiplierSlider'
 import {
+  isSellerActive,
   isListingKeyReplaceable,
   isListingPausable,
   isListingReverifiable,
@@ -357,8 +360,8 @@ function FilterChip({
       onClick={onClick}
       className={
         active
-          ? 'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-brand-soft px-3.5 text-meta font-medium text-brand-ink'
-          : 'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-meta text-ink-2 transition-colors hover:bg-brand/[0.06] hover:text-ink'
+          ? 'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md bg-brand-soft px-3.5 text-meta font-medium text-brand-ink'
+          : 'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-3.5 text-meta text-ink-2 transition-colors hover:bg-brand/[0.06] hover:text-ink'
       }
     >
       <span>{label}</span>
@@ -467,9 +470,13 @@ export function SellerListingsPage() {
   const queryClient = useQueryClient()
   const navigate = Route.useNavigate()
   const { edit } = Route.useSearch()
-  const listings = useQuery(sellerListingsQuery())
-  const health = useQuery(sellerListingsHealthQuery())
-  const vendors = useQuery(vendorsQuery())
+  // Everyone lands here from 分享; only an active seller has channels to list.
+  const me = useQuery(meQuery())
+  const sellerActive = me.data ? isSellerActive(me.data.seller) : false
+  const payoutBound = me.data?.seller.progress.payout_account_bound ?? false
+  const listings = useQuery({ ...sellerListingsQuery(), enabled: sellerActive })
+  const health = useQuery({ ...sellerListingsHealthQuery(), enabled: sellerActive })
+  const vendors = useQuery({ ...vendorsQuery(), enabled: sellerActive })
   const [view, setView] = useState<ListingView>('table')
   const [filter, setFilter] = useState<ListingFilter>('all')
   const [pageNumber, setPageNumber] = useState(1)
@@ -557,6 +564,28 @@ export function SellerListingsPage() {
     } catch {
       notify(toast, { title: page.copyConfig.failed, tone: 'error' })
     }
+  }
+
+  if (me.isPending) return <PageSkeleton />
+
+  if (me.isError || !me.data) {
+    return (
+      <AsyncError
+        title={common.loadError}
+        reason={sellerErrorMessage(me.error)}
+        onRetry={() => void me.refetch()}
+        retryLabel={copy.actions.retry}
+      />
+    )
+  }
+
+  if (!sellerActive) {
+    return (
+      <>
+        <PageHeader title={common.nav.listings} lead={copy.pages.sellerOnboarding.lead} />
+        <SellerOnboardingPanel />
+      </>
+    )
   }
 
   if (listings.isPending) return <PageSkeleton />
@@ -714,6 +743,18 @@ export function SellerListingsPage() {
           </>
         }
       />
+
+      {!payoutBound ? (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-white/70 px-4 py-3">
+          <p className="text-meta text-ink-2">{page.payoutReminder}</p>
+          <Link
+            to="/console/earnings/payouts"
+            className="shrink-0 text-meta font-medium text-brand-ink underline-offset-4 hover:underline"
+          >
+            {page.payoutReminderAction}
+          </Link>
+        </div>
+      ) : null}
 
       {rows.length === 0 ? (
         <Empty

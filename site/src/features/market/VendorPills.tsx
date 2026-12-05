@@ -40,7 +40,7 @@ export function VendorPill({ label, logoUrl, count, active, onClick }: VendorPil
       aria-label={`${label} ${copy.pages.models.vendorCount(count)}`}
       onClick={onClick}
       className={cn(
-        'inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full border px-2.5 py-1.5 text-meta transition-colors',
+        'inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-meta transition-colors',
         active
           ? 'border-brand bg-brand-soft text-brand-ink'
           : 'border-line bg-white/80 text-ink-2 hover:border-line-strong hover:text-ink',

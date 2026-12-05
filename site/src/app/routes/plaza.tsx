@@ -78,7 +78,7 @@ export function PlazaPage() {
             type="button"
             onClick={() => setSelectedVendor('all')}
             className={cn(
-              'rounded-full px-3 py-1 text-meta font-medium transition-colors cursor-pointer',
+              'rounded-lg px-3 py-1 text-meta font-medium transition-colors cursor-pointer',
               selectedVendor === 'all'
                 ? 'bg-brand text-white'
                 : 'bg-surface text-ink-2 hover:bg-surface-hover hover:text-ink border border-line',

@@ -610,8 +610,8 @@ function RechargePanel() {
                       onClick={() => setAmount(String(option))}
                       className={
                         active
-                          ? 'rounded-full border border-brand bg-brand-soft px-3.5 py-1.5 text-meta font-medium text-brand-ink'
-                          : 'rounded-full border border-line bg-white/70 px-3.5 py-1.5 text-meta text-ink-2 transition-colors hover:border-line-strong hover:text-ink'
+                          ? 'rounded-lg border border-brand bg-brand-soft px-3.5 py-1.5 text-meta font-medium text-brand-ink'
+                          : 'rounded-lg border border-line bg-white/70 px-3.5 py-1.5 text-meta text-ink-2 transition-colors hover:border-line-strong hover:text-ink'
                       }
                     >
                       {option} 元
@@ -671,7 +671,7 @@ function RechargePanel() {
                     className={
                       method === item.type
                         ? 'rounded-full border border-brand bg-brand-soft px-3.5 py-1.5 text-meta font-medium text-brand-ink'
-                        : 'rounded-full border border-line bg-white/70 px-3.5 py-1.5 text-meta text-ink-2 transition-colors hover:border-line-strong hover:text-ink'
+                        : 'rounded-lg border border-line bg-white/70 px-3.5 py-1.5 text-meta text-ink-2 transition-colors hover:border-line-strong hover:text-ink'
                     }
                   >
                     {item.name}

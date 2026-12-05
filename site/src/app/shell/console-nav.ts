@@ -6,8 +6,8 @@ import type { ConsoleNavGroup } from './ConsoleSidebar'
  * One grouped navigation for every console role, grouped by what the entry
  * does rather than by buyer/seller identity:
  * 0. 概览置顶，不带分组标题
- * 1. 接入与用量: 密钥与调用记录
- * 2. 渠道: 分享额度侧（被调用记录仅开通后出现）
+ * 1. 使用: 密钥与调用记录
+ * 2. 分享: 未开通时是开通页，开通后是渠道列表，同一个入口
  * 3. 资金: 钱包与收益放在同一处，不再按身份切开
  * 4. 账号设置置底，同样不带分组标题
  * 管理员额外看到运营组。
@@ -30,31 +30,21 @@ export function consoleGroups({
       items: [{ to: '/console', label: nav.overview, exact: true }],
     },
     {
-      label: '接入与用量',
+      label: '使用',
       items: [
         { to: '/console/keys', label: nav.keys },
         { to: '/console/records', label: nav.records },
       ],
     },
     {
-      label: '渠道',
+      label: '分享',
       items: [
         {
-          to: '/console/onboarding',
-          label: sellerNav.onboarding,
-          ...(onboardingPending ? { badge: sellerNav.onboardingBadge } : {}),
+          to: '/console/listings',
+          label: sellerNav.listings,
+          iconKey: '/console/share',
+          ...(onboardingPending && sellerActive ? { badge: sellerNav.onboardingBadge } : {}),
         },
-        { to: '/console/listings', label: sellerNav.listings },
-        ...(sellerActive
-          ? [
-              {
-                to: '/console/records',
-                search: { view: 'sales' },
-                iconKey: '/console/records#sales',
-                label: '被调用记录',
-              },
-            ]
-          : []),
       ],
     },
     {

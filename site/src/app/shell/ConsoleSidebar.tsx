@@ -104,8 +104,9 @@ export function getConsoleNavIcon(to: string): ReactNode {
         </svg>
       )
 
+    case '/console/share':
     case '/console/listings':
-      // 共享模型: Layers / Stack
+      // 分享: Layers / Stack
       return (
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
           <polygon points="10 2.5 17 6.5 10 10.5 3 6.5 10 2.5" />
@@ -338,7 +339,7 @@ function SidebarNavLink({
   onNavigate?: () => void
 }) {
   const className = cn(
-    'group flex h-9 items-center gap-2.5 rounded-full px-3 text-body transition-[color,background-color]',
+    'group flex h-9 items-center gap-2.5 rounded-[10px] px-3 text-body transition-[color,background-color]',
     active
       ? 'bg-brand/10 font-medium text-brand-ink'
       : 'text-ink-2 hover:bg-white/80 hover:text-ink',

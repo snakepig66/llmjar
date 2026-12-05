@@ -11,8 +11,8 @@ describe('console navigation', () => {
     const groups = consoleGroups({ sellerActive: false, isAdmin: false })
     expect(groups.map((group) => group.label)).toEqual([
       undefined,
-      '接入与用量',
-      '渠道',
+      '使用',
+      '分享',
       '资金',
       undefined,
     ])
@@ -21,7 +21,7 @@ describe('console navigation', () => {
     expect(labels(groups)).toContain('API 密钥')
     expect(labels(groups)).toContain('使用记录')
     expect(labels(groups)).toContain('钱包')
-    expect(labels(groups)).toContain('我的渠道')
+    expect(labels(groups)).toContain('分享渠道')
     expect(labels(groups)).toContain('收益与提现')
     expect(labels(groups)).toContain('账号设置')
     expect(labels(groups)).not.toContain('模型知识库')
@@ -36,22 +36,21 @@ describe('console navigation', () => {
     expect(funds?.items.map((item) => item.label)).toEqual(['钱包', '收益与提现'])
   })
 
-  it('shows onboarding and 被调用记录 next to 我的渠道 for active sellers', () => {
-    const groups = consoleGroups({ sellerActive: true, isAdmin: false })
-    const channels = groups.find((group) => group.label === '渠道')
-    const records = channels?.items.find((item) => item.label === '被调用记录')
-    expect(channels?.items.map((item) => item.label)).toEqual([
-      '开通分享',
-      '我的渠道',
-      '被调用记录',
-    ])
-    expect(records?.search).toEqual({ view: 'sales' })
-    expect(records?.iconKey).toBe('/console/records#sales')
+  it('keeps one 分享 entry regardless of seller state', () => {
+    const buyer = consoleGroups({ sellerActive: false, isAdmin: false })
+    const seller = consoleGroups({ sellerActive: true, isAdmin: false })
+    const shareOf = (groups: ReturnType<typeof consoleGroups>) =>
+      groups.find((group) => group.label === '分享')?.items
+
+    expect(shareOf(buyer)?.map((item) => item.label)).toEqual(['分享渠道'])
+    expect(shareOf(seller)?.map((item) => item.label)).toEqual(['分享渠道'])
+    expect(shareOf(buyer)?.[0].to).toBe('/console/listings')
+    expect(labels(buyer)).not.toContain('被调用记录')
   })
 
-  it('marks the onboarding entry until agreement and payout account are done', () => {
+  it('marks the 分享 entry while onboarding is unfinished', () => {
     const pending = consoleGroups({
-      sellerActive: false,
+      sellerActive: true,
       isAdmin: false,
       onboardingPending: true,
     })
@@ -62,24 +61,19 @@ describe('console navigation', () => {
     })
     const itemOf = (groups: ReturnType<typeof consoleGroups>) =>
       groups
-        .find((group) => group.label === '渠道')
-        ?.items.find((item) => item.label === '开通分享')
+        .find((group) => group.label === '分享')
+        ?.items.find((item) => item.label === '分享渠道')
 
     expect(itemOf(pending)?.badge).toBe('待完善')
     expect(itemOf(ready)?.badge).toBeUndefined()
-  })
-
-  it('hides 被调用记录 for users who have not opened a channel', () => {
-    const groups = consoleGroups({ sellerActive: false, isAdmin: false })
-    expect(labels(groups)).not.toContain('被调用记录')
   })
 
   it('gives admins a collapsible 运营 group and hides buyer-facing help links', () => {
     const groups = consoleGroups({ sellerActive: false, isAdmin: true })
     expect(groups.map((group) => group.label)).toEqual([
       undefined,
-      '接入与用量',
-      '渠道',
+      '使用',
+      '分享',
       '资金',
       '运营',
       undefined,

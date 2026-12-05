@@ -207,6 +207,25 @@ const fetchMock = vi.fn(
   async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
   const url = String(input)
   const method = init?.method ?? 'GET'
+  if (url === '/api/marketplace/me') {
+    return jsonResponse({
+      success: true,
+      data: {
+        user_id: 1,
+        seller: {
+          exists: true,
+          status: 'active',
+          progress: {
+            agreement_signed: true,
+            real_name_verified: false,
+            payout_account_bound: true,
+            next_step: 'done',
+            agreement_version: 'v1',
+          },
+        },
+      },
+    })
+  }
   if (url === '/api/marketplace/seller/listings/health') {
     return jsonResponse({ success: true, data: health })
   }

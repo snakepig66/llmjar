@@ -45,9 +45,13 @@
   /* Status-only green: appears in health dots, never as a surface or accent. */
   --color-ok: #16a34a;
 
+  /* One ladder: controls sit at md, cards at lg, dialogs at xl. Sizes grow
+     monotonically so rounded-* never looks rounder on the smaller element. */
   --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 20px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --radius-2xl: 24px;
   --radius-pill: 999px;
 
   --text-caption: 12px;
@@ -249,19 +253,22 @@
     box-shadow: 0 1px 2px rgb(15 17 21 / 0.04);
   }
 
-  /* Primary action: brand gradient with a soft glow. */
+  /* Primary action: brand gradient. The glow sits below the button only, so
+     it reads as lift rather than a second edge around the button. */
   .btn-primary {
     color: #fff;
     background-image: linear-gradient(135deg, var(--color-brand) 0%, var(--color-brand-2) 100%);
     box-shadow:
-      0 4px 14px rgb(77 107 254 / 0.32),
+      0 1px 2px rgb(77 107 254 / 0.18),
+      0 6px 16px -4px rgb(77 107 254 / 0.38),
       inset 0 1px 0 rgb(255 255 255 / 0.25);
   }
 
   .btn-primary:hover {
     filter: brightness(1.05);
     box-shadow:
-      0 8px 22px rgb(77 107 254 / 0.42),
+      0 2px 4px rgb(77 107 254 / 0.2),
+      0 10px 22px -6px rgb(77 107 254 / 0.48),
       inset 0 1px 0 rgb(255 255 255 / 0.3);
     transform: translateY(-1px);
   }
@@ -537,4 +544,20 @@
   --sidebar-accent-foreground: #2f4bd8;
   --sidebar-border: rgba(96, 118, 190, 0.34);
   --sidebar-ring: #4d6bfe;
+}
+
+/*
+ * Apple-style continuous corners. `corner-shape: superellipse()` turns a
+ * border-radius arc into a squircle, so a card's corner flows out of its
+ * straight edges instead of meeting them as a plain quarter-circle. It only
+ * takes effect on elements that already have a corner radius, and browsers
+ * without support render the ordinary arc.
+ */
+@supports (corner-shape: superellipse(1)) {
+  .glass,
+  .glass-strong,
+  .glass-inset,
+  [class*='rounded-'] {
+    corner-shape: superellipse(1.6);
+  }
 }

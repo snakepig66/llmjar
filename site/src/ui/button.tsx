@@ -18,9 +18,11 @@ const variants: Record<ButtonVariant, string> = {
 }
 
 const sizes: Record<ButtonSize, string> = {
-  sm: 'h-8 gap-1 px-3 text-meta',
-  md: 'h-10 gap-1.5 px-5 text-body',
-  lg: 'h-12 gap-2 px-6 text-body',
+  // Radius is roughly a quarter of the height, the proportion Apple's buttons
+  // use: clearly rounded, but the ends stay corners rather than half-circles.
+  sm: 'h-8 gap-1 rounded-md px-3 text-meta',
+  md: 'h-10 gap-1.5 rounded-md px-5 text-body',
+  lg: 'h-12 gap-2 rounded-lg px-6 text-body',
 }
 
 /** Classes for links that must look like buttons (TanStack Link, anchors). */
@@ -30,7 +32,7 @@ export function buttonClasses(
   className?: string,
 ): string {
   return cn(
-    'inline-flex select-none items-center justify-center whitespace-nowrap rounded-full font-medium transition-[color,background-color,border-color,box-shadow,filter,transform] duration-200',
+    'inline-flex select-none items-center justify-center whitespace-nowrap font-medium transition-[color,background-color,border-color,box-shadow,filter,transform] duration-200',
     variant !== 'link' &&
       'disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50',
     variants[variant],

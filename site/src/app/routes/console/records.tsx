@@ -352,7 +352,7 @@ function RecordsPage() {
           to="/console/records"
           search={{ view: 'usage', preset: '7d', page: 1, page_size: 20 }}
           className={cn(
-            'inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-full px-4 text-body font-medium transition-colors',
+            'inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-[10px] px-4 text-body font-medium transition-colors',
             !isSeller
               ? 'bg-brand text-white shadow-xs'
               : 'text-ink-2 hover:bg-white/80 hover:text-ink',
@@ -364,7 +364,7 @@ function RecordsPage() {
           to="/console/records"
           search={{ view: 'sales', preset: '7d', page: 1, page_size: 20 }}
           className={cn(
-            'inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-full px-4 text-body font-medium transition-colors',
+            'inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-[10px] px-4 text-body font-medium transition-colors',
             isSeller
               ? 'bg-brand text-white shadow-xs'
               : 'text-ink-2 hover:bg-white/80 hover:text-ink',
