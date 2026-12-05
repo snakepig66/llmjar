@@ -56,6 +56,26 @@
 
 ---
 
+## llmjar 在线服务
+
+这个仓库同时承载 [llmjar.com](https://llmjar.com/) 线上服务。llmjar 是一个 OpenAI 兼容的多模型 API 中转站：一个 Key 调用多家模型，按 tokens 明码计费，失败调用不收费。
+
+- 官网与实时运行状态：[https://llmjar.com/](https://llmjar.com/)
+- API base_url：`https://llmjar.com/v1`
+- 当前模型价格：[模型广场](https://llmjar.com/plaza)
+- 支持 OpenAI SDK、常见 OpenAI 兼容客户端和 SSE 流式输出
+
+最小请求示例：
+
+```bash
+curl "https://llmjar.com/v1/chat/completions" \
+  -H "Authorization: Bearer <你的Key>" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"deepseek-v4.1-flash-1017","messages":[{"role":"user","content":"你好"}]}'
+```
+
+---
+
 ## 📝 项目说明
 
 New API 是面向应用、Agent 和团队的自托管 AI 网关。将不同厂商的模型服务接入统一入口，在同一套控制台中管理渠道、访问权限、用量与成本。

@@ -56,6 +56,26 @@
 
 ---
 
+## Hosted llmjar service
+
+This repository also powers the hosted service at [llmjar.com](https://llmjar.com/), an OpenAI-compatible multi-model API relay with public pricing, per-token billing, and no charge for failed calls.
+
+- Website and live status: [https://llmjar.com/](https://llmjar.com/)
+- API base URL: `https://llmjar.com/v1`
+- Current model pricing: [model plaza](https://llmjar.com/plaza)
+- Supports OpenAI SDKs, common OpenAI-compatible clients, and SSE streaming
+
+Minimal request:
+
+```bash
+curl "https://llmjar.com/v1/chat/completions" \
+  -H "Authorization: Bearer <your-key>" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"deepseek-v4.1-flash-1017","messages":[{"role":"user","content":"你好"}]}'
+```
+
+---
+
 ## 📝 Project Description
 
 New API is a self-hosted AI gateway for applications, agents, and teams. Connect upstream model services, expose a consistent API to your clients, and manage routing, access, usage, and costs in one place.
