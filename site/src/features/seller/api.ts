@@ -13,6 +13,7 @@ import { queryOptions } from '@tanstack/react-query'
 import { api, ApiError } from '@/lib/api'
 import { queryClient } from '@/lib/query-client'
 
+import { vendorLogo } from '@/features/market/vendors'
 import type { SquareModelDetail } from '@/features/market/api'
 import type { RecordFilterParams, SummaryFilterParams } from '@/features/records/filters'
 import { buildRecordQuery } from '@/features/records/filters'
@@ -751,6 +752,13 @@ export function vendorName(id: string, vendors?: readonly SellerVendor[]): strin
   const list =
     vendors ?? queryClient.getQueryData<SellerVendor[]>(vendorsQuery().queryKey)
   return list?.find((vendor) => vendor.id === id)?.display_name ?? id
+}
+
+export function vendorLogoUrl(id: string, vendors?: readonly SellerVendor[]): string {
+  const list =
+    vendors ?? queryClient.getQueryData<SellerVendor[]>(vendorsQuery().queryKey)
+  const catalogueUrl = list?.find((vendor) => vendor.id === id)?.logo_url?.trim()
+  return catalogueUrl || vendorLogo(id)
 }
 
 // ---------------------------------------------------------------------------

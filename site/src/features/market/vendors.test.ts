@@ -73,6 +73,7 @@ describe('vendor labels', () => {
     // Fallback when lookup is omitted
     expect(vendorLogo('deepseek')).toBe('/vendors/deepseek.svg')
     expect(vendorLogo('tencent')).toBe('/vendors/hunyuan.svg')
+    expect(vendorLogo('workbuddy')).toBe('/vendors/workbuddy.svg')
     expect(vendorLogo('unknown-brand')).toBe('')
   })
 

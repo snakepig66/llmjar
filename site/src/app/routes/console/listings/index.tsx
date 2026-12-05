@@ -660,65 +660,81 @@ export function SellerListingsPage() {
     const verifying = listing.status === 'verifying'
     return (
       <>
-        {isListingPausable(listing.status) ? (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {isListingPausable(listing.status) ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              loading={pausingThis}
+              onClick={() => pause.mutate(listing.id)}
+            >
+              {page.actions.pause}
+            </Button>
+          ) : null}
+          {isListingSellerResumable(listing) ? (
+            <Button
+              variant="primary"
+              size="sm"
+              loading={resumingThis}
+              onClick={() => resume.mutate(listing.id)}
+            >
+              {page.actions.resume}
+            </Button>
+          ) : null}
+          {isListingReverifiable(listing) || verifying ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              loading={verifyingThis}
+              disabled={verifying}
+              title={verifying ? page.actions.rechecking : page.recheckHint}
+              onClick={() => verify.mutate(listing.id)}
+            >
+              {verifyingThis ? page.actions.rechecking : page.actions.recheck}
+            </Button>
+          ) : null}
           <Button
-            variant="secondary"
+            variant="ghost"
             size="sm"
-            loading={pausingThis}
-            onClick={() => pause.mutate(listing.id)}
+            disabled={listing.status === 'banned'}
+            onClick={() => setMultiplierTarget(listing)}
+            className="hover:bg-bg-soft"
           >
-            {page.actions.pause}
+            {page.actions.multiplier}
           </Button>
-        ) : null}
-        {isListingSellerResumable(listing) ? (
-          <Button
-            variant="primary"
-            size="sm"
-            loading={resumingThis}
-            onClick={() => resume.mutate(listing.id)}
-          >
-            {page.actions.resume}
-          </Button>
-        ) : null}
-        {isListingReverifiable(listing) || verifying ? (
-          <Button
-            variant="secondary"
-            size="sm"
-            loading={verifyingThis}
-            disabled={verifying}
-            title={verifying ? page.actions.rechecking : page.recheckHint}
-            onClick={() => verify.mutate(listing.id)}
-          >
-            {verifyingThis ? page.actions.rechecking : page.actions.recheck}
-          </Button>
-        ) : null}
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={listing.status === 'banned'}
-          onClick={() => setMultiplierTarget(listing)}
-        >
-          {page.actions.multiplier}
-        </Button>
-        {isListingKeyReplaceable(listing.status) ? (
-          <Button variant="ghost" size="sm" onClick={() => setKeyTarget(listing)}>
-            {page.actions.replaceKey}
-          </Button>
-        ) : null}
-        <Button
-          variant="secondary"
-          size="sm"
-          disabled={listing.status === 'banned'}
-          onClick={() => void navigate({ search: (prev) => ({ ...prev, edit: listing.id }) })}
-        >
-          {page.actions.edit}
-        </Button>
+          {isListingKeyReplaceable(listing.status) ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setKeyTarget(listing)}
+              className="hover:bg-bg-soft"
+            >
+              {page.actions.replaceKey}
+            </Button>
+          ) : null}
+        </div>
         <Link
           to="/console/listings/$id"
           params={{ id: String(listing.id) }}
-          className="inline-flex h-8 items-center rounded-md px-3 text-meta font-medium text-brand-ink transition-colors hover:bg-brand-soft"
+          className={buttonClasses(
+            'secondary',
+            'sm',
+            'ms-auto shrink-0 text-brand-ink hover:border-brand/40 hover:bg-brand-soft/60',
+          )}
         >
           {page.health.detailLink}
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.75"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="h-3.5 w-3.5"
+          >
+            <path d="M6 3.5 10.5 8 6 12.5" />
+          </svg>
         </Link>
       </>
     )
@@ -800,7 +816,7 @@ export function SellerListingsPage() {
             />
           </div>
 
-          <p className="mt-4 text-meta text-ink-3">{page.health.successRateHint}</p>
+          <p className="mt-3 text-meta text-ink-3">{page.health.successRateHint}</p>
           {health.isError ? (
             <p className="mt-2 text-meta text-ink-3">{sellerErrorMessage(health.error)}</p>
           ) : null}
@@ -984,7 +1000,7 @@ export function SellerListingsPage() {
               ) : null}
             </div>
           ) : (
-            <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+            <div className="listing-card-grid mt-4">
               {filtered.map((listing) => (
                 <ListingHealthCard
                   key={listing.id}

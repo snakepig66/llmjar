@@ -95,6 +95,7 @@ const VENDOR_LOGOS: { match: RegExp; file: string }[] = [
   { match: /nvidia/i, file: 'nvidia.svg' },
   { match: /longcat/i, file: 'longcat.svg' },
   { match: /muse/i, file: 'muse.svg' },
+  { match: /workbuddy/i, file: 'workbuddy.svg' },
 ]
 
 /** Logo path from the catalogue, falling back to shipped SVGs for known vendors. */

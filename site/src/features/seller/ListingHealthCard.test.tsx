@@ -63,4 +63,25 @@ describe('listing health card', () => {
     expect(screen.getByText('¥0.000794')).toBeTruthy()
     expect(screen.getByText('成功率')).toBeTruthy()
   })
+
+  it('shows labeled limits, multiplier band, custom label and vendor logo', () => {
+    const customListing: SellerListing = {
+      ...listing,
+      id: 15,
+      vendor: 'workbuddy',
+      label: '主力订阅',
+      multiplier_min_milli: 480,
+      multiplier_max_milli: 650,
+    }
+    const { container } = render(<ListingHealthCard listing={customListing} health={health} />)
+
+    expect(screen.getByRole('heading', { name: '主力订阅' })).toBeTruthy()
+    expect(screen.getByText('workbuddy')).toBeTruthy()
+    expect(screen.getByText('0.48x')).toBeTruthy()
+    expect(screen.getByText('0.65x')).toBeTruthy()
+    expect(screen.getByText(/并发/)).toBeTruthy()
+    expect(screen.getByText(/RPM/)).toBeTruthy()
+    expect(screen.getByText(/日限额/)).toBeTruthy()
+    expect(container.querySelector('img[src*="/vendors/workbuddy.svg"]')).toBeTruthy()
+  })
 })

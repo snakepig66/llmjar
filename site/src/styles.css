@@ -313,6 +313,54 @@
       inset 0 1px 0 rgb(255 255 255 / 0.85);
   }
 
+  /* Seller listing cards: keep a roomy ~420px+ track on multi-card grids, and
+     stretch a lone card across the row so it aligns with the toolbar above. */
+  .listing-card-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr));
+    gap: 1rem;
+  }
+
+  .listing-card-grid:has(> :only-child) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .listing-card {
+    container: listing-card / inline-size;
+  }
+
+  .listing-card-metrics {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem 1rem;
+  }
+
+  .listing-card-probe {
+    grid-column: 1 / -1;
+    border-top: 1px solid rgb(96 118 190 / 0.18);
+    padding-top: 0.625rem;
+  }
+
+  @container listing-card (inline-size >= 380px) {
+    .listing-card-metrics {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+
+  @container listing-card (inline-size >= 640px) {
+    .listing-card-metrics {
+      grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(220px, 1.4fr);
+    }
+
+    .listing-card-probe {
+      grid-column: auto;
+      border-top: 0;
+      border-inline-start: 1px solid rgb(96 118 190 / 0.18);
+      padding-top: 0;
+      padding-inline-start: 1rem;
+    }
+  }
+
   .prose-doc {
     @apply text-body leading-7 text-ink;
   }
