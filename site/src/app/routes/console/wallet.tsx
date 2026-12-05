@@ -695,6 +695,24 @@ function RechargePanel() {
           >
             {submitting ? page.recharge.paying : page.recharge.action}
           </Button>
+          <ul className="mt-4 space-y-1.5">
+            {discount !== undefined ? (
+              <li className="flex gap-2 text-meta leading-5 text-ink-2">
+                <span aria-hidden="true" className="text-brand">
+                  ·
+                </span>
+                <span>{page.recharge.exchange(formatExchange(discount))}</span>
+              </li>
+            ) : null}
+            {page.recharge.billingRules.map((rule) => (
+              <li key={rule} className="flex gap-2 text-meta leading-5 text-ink-2">
+                <span aria-hidden="true" className="text-brand">
+                  ·
+                </span>
+                <span>{rule}</span>
+              </li>
+            ))}
+          </ul>
           <p className="mt-3 text-meta leading-5 text-ink-3">{page.recharge.hint}</p>
         </>
       )}
@@ -815,6 +833,15 @@ function TopupReturnWatcher() {
 function formatDiscount(discount: number): string {
   if (!Number.isFinite(discount) || discount <= 0) return '—'
   return (discount * 10).toFixed(1).replace(/\.0$/, '')
+}
+
+/**
+ * The credited balance per 1 元 paid, from the backend's top-up ratio. This is
+ * the raw ratio, unlike formatDiscount, which expresses the same number as a
+ * 折 figure (a ratio of 1 is "10").
+ */
+function formatExchange(discount: number): string {
+  return discount.toFixed(2).replace(/\.?0+$/, '')
 }
 
 /** Navigate the whole tab to the gateway with its hidden form fields. */

@@ -1710,6 +1710,14 @@ console.log(response.choices[0].message.content)
         actualPay: (value: string) => `实付 ¥${value}`,
         actualPayHint: '实付金额由后端按当前费率计算，与到账余额一致。',
         quoteFailed: '暂时无法计算实付金额，请稍后重试。',
+        // Stated before the buyer pays. The fixed rules were checked against
+        // the settlement code; the exchange line is generated from the live
+        // quote so a backend price change never leaves stale copy behind.
+        exchange: (ratio: string) => `每充值 1 元到账 ${ratio} 元余额。`,
+        billingRules: [
+          '按实际用量扣费，价格以模型广场显示的为准，按输入和输出的 tokens 计算。',
+          '调用失败不扣费；扣费前会预先冻结，完成后按实际用量结算。',
+        ],
         hint: '支付完成后会回到本页自动确认；未到账时请稍等片刻再刷新。',
         errors: {
           amountRequired: '请输入充值金额',

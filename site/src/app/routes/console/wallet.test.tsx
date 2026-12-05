@@ -268,6 +268,34 @@ describe('wallet unified transactions table', () => {
     expect(screen.getByText('未配置')).toBeTruthy()
   })
 
+  it('states the billing rules and the credited balance per yuan before the buyer pays', async () => {
+    // A ratio of 1 means 1 元 buys 1 元 of balance. formatDiscount would render
+    // the same number as the 折 figure "10"; this line must never show that.
+    topupInfo = {
+      enable_online_topup: false,
+      enable_alipay_topup: true,
+      alipay_min_topup: 1,
+      enable_redemption: true,
+      pay_methods: [
+        { name: '支付宝', type: 'alipay_direct', color: '#1677FF', min_topup: 1 },
+      ],
+      min_topup: 1,
+      amount_options: [10],
+      discount: { '10': 1 },
+      topup_link: '',
+    }
+    renderPage()
+
+    expect(await screen.findByText('每充值 1 元到账 1 元余额。')).toBeTruthy()
+    expect(
+      screen.getByText('按实际用量扣费，价格以模型广场显示的为准，按输入和输出的 tokens 计算。'),
+    ).toBeTruthy()
+    expect(
+      screen.getByText('调用失败不扣费；扣费前会预先冻结，完成后按实际用量结算。'),
+    ).toBeTruthy()
+    expect(screen.queryByText(/到账 10 元/)).toBeNull()
+  })
+
   it('submits an Alipay order with the wap client and redirects to the cashier', async () => {
     topupInfo = {
       enable_online_topup: false,
