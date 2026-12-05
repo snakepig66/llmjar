@@ -150,6 +150,9 @@ export interface PublicStats {
   min_multiplier_milli: number
   today_requests: number
   platform_models: number
+  /** Distinct models a buyer can call now: seller supply plus models the
+   *  platform serves through an enabled official channel. */
+  callable_models?: number
   generated_at: string
 }
 

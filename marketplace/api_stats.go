@@ -190,7 +190,12 @@ type publicStats struct {
 	// PlatformModels is the number of active standard models (mp_models)
 	// whose origin vendor has an official price book — the same set the
 	// square can advertise (MODEL-CHANNEL-POOL P5).
-	PlatformModels int64     `json:"platform_models"`
+	PlatformModels int64 `json:"platform_models"`
+	// CallableModels is the number of distinct models a buyer can call right
+	// now: every model with live/canary seller supply plus every active model
+	// the platform serves itself through the plaza (enable_plaza). Models are
+	// counted once even when both kinds of supply exist.
+	CallableModels int64     `json:"callable_models"`
 	GeneratedAt    time.Time `json:"generated_at"`
 }
 
@@ -318,6 +323,40 @@ func computePublicStats(db *gorm.DB, now time.Time) (publicStats, error) {
 		}
 	}
 	stats.PlatformModels = platformModels
+
+	// 可调用模型数: distinct model names across seller supply and the
+	// platform's own plaza supply. supply above is keyed by (model, vendor),
+	// so the model half is re-collected here to count each model once.
+	callable := make(map[string]struct{}, len(supply))
+	for pair := range supply {
+		callable[pair[0]] = struct{}{}
+	}
+	// A plaza model is only callable when an enabled native channel can serve
+	// it (the abilities table the relay selects from). Counting enable_plaza
+	// alone would advertise models that fail on every call.
+	plazaNames := make([]string, 0, len(pool))
+	for _, model := range pool {
+		if model.EnablePlaza {
+			plazaNames = append(plazaNames, model.Name)
+		}
+	}
+	if len(plazaNames) > 0 {
+		var served []string
+		if err := db.Model(&model.Ability{}).
+			Distinct("abilities.model").
+			Joins("JOIN channels ON abilities.channel_id = channels.id").
+			Where("abilities.model IN ? AND abilities.enabled = ? AND channels.status = ?", plazaNames, true, common.ChannelStatusEnabled).
+			Pluck("abilities.model", &served).Error; err != nil {
+			// The plaza half is an add-on to the seller numbers; a failing
+			// channel query must not take the whole public strip down.
+			common.SysError(common.LogText("marketplace: public stats plaza models: %s", err.Error()))
+			served = nil
+		}
+		for _, name := range served {
+			callable[name] = struct{}{}
+		}
+	}
+	stats.CallableModels = int64(len(callable))
 	return stats, nil
 }
 

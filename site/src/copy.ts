@@ -142,7 +142,7 @@ export const copy = {
         { label: '分享者结算', value: 'T+3' },
       ],
       stats: {
-        models: '在售模型',
+        models: '可调用模型',
         callsToday: '今日调用量',
       },
       live: {

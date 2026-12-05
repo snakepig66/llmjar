@@ -92,11 +92,17 @@ export function HomePage() {
     )
   }, [models.data])
 
-  // §0：没有在售模型时整条数据条隐藏，不出「0 / —」这种占位观感的数字。
+  // §0：没有可调用模型时整条数据条隐藏，不出「0 / —」这种占位观感的数字。
+  // callable_models also counts the models the platform serves itself; it is
+  // absent against an older backend, which is why models_on_sale remains the
+  // fallback.
+  const callableModels = stats.data
+    ? (stats.data.callable_models ?? stats.data.models_on_sale)
+    : 0
   const statItems =
-    stats.data && stats.data.models_on_sale > 0
+    stats.data && callableModels > 0
       ? [
-          { value: formatCount(stats.data.models_on_sale), label: home.stats.models },
+          { value: formatCount(callableModels), label: home.stats.models },
           { value: formatCount(stats.data.today_requests), label: home.stats.callsToday },
         ]
       : []

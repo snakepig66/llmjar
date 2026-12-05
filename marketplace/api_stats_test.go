@@ -285,8 +285,11 @@ func TestPublicStats(t *testing.T) {
 	assert.Equal(t, int64(300), apiNum(t, data, "min_multiplier_milli"))
 	assert.Equal(t, int64(3), apiNum(t, data, "today_requests"))
 	assert.Equal(t, wantPlatformModels, apiNum(t, data, "platform_models"))
+	assert.Equal(t, stats.CallableModels, apiNum(t, data, "callable_models"))
+	assert.GreaterOrEqual(t, stats.CallableModels, int64(3),
+		"every (model, vendor) pair on sale contributes at least its model")
 	assert.NotEmpty(t, data["generated_at"])
-	assert.Len(t, data, 5)
+	assert.Len(t, data, 6)
 	assert.NotContains(t, w.Body.String(), "seller_id")
 	assert.NotContains(t, w.Body.String(), "listing_id")
 
@@ -317,6 +320,39 @@ func TestPublicStats(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, now.Add(61*time.Second), v3.GeneratedAt, "TTL expiry recomputes")
 	assert.Equal(t, v1.TodayRequests+1, v3.TodayRequests)
+}
+
+// CallableModels counts a plaza model only when an enabled native channel can
+// serve it: enable_plaza alone is not a promise the relay can keep.
+func TestPublicStatsCallableModels(t *testing.T) {
+	f := newStatsFixture(t)
+	now := time.Now()
+	require.NoError(t, f.db.AutoMigrate(&model.Channel{}, &model.Ability{}))
+
+	seedStatsListing(t, f.db, "deepseek", []string{"alpha"}, 300, ListingLive, "fp-live-1")
+	for _, modelName := range []string{"plaza-served", "plaza-unserved", "plaza-disabled-channel"} {
+		require.NoError(t, f.db.Create(&ModelPool{
+			Name: modelName, OriginVendor: "deepseek", Status: PoolStatusActive, EnablePlaza: true,
+		}).Error)
+	}
+	enabledChannel := model.Channel{Name: "official", Status: common.ChannelStatusEnabled}
+	disabledChannel := model.Channel{Name: "off", Status: common.ChannelStatusManuallyDisabled}
+	require.NoError(t, f.db.Create(&enabledChannel).Error)
+	require.NoError(t, f.db.Create(&disabledChannel).Error)
+	for _, ab := range []model.Ability{
+		{Group: "default", Model: "plaza-served", ChannelId: enabledChannel.Id, Enabled: true},
+		{Group: "default", Model: "plaza-unserved", ChannelId: enabledChannel.Id, Enabled: false},
+		{Group: "default", Model: "plaza-disabled-channel", ChannelId: disabledChannel.Id, Enabled: true},
+	} {
+		require.NoError(t, f.db.Create(&ab).Error)
+	}
+
+	stats, err := computePublicStats(f.db, now)
+	require.NoError(t, err)
+	// alpha (seller supply) + plaza-served. unserved has no enabled ability and
+	// disabled-channel only has a channel that is switched off.
+	assert.Equal(t, int64(2), stats.CallableModels)
+	assert.Equal(t, int64(1), stats.ModelsOnSale, "the seller-only figure is unchanged by plaza supply")
 }
 
 func TestPublicLiveStats(t *testing.T) {

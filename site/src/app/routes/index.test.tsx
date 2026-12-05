@@ -121,13 +121,16 @@ describe('home page', () => {
     })
 
     // §0: no placeholder — the strip simply does not render without data.
-    expect(screen.queryByText('在售模型')).toBeNull()
+    expect(screen.queryByText('可调用模型')).toBeNull()
     expect(screen.queryByText('实时数据接入后显示')).toBeNull()
     expect(screen.queryByText('示例')).toBeNull()
   })
 
-  it('hides the stats strip when stats succeed but nothing is on sale', async () => {
-    statsBody = { success: true, data: { models_on_sale: 0, min_multiplier_milli: 0, today_requests: 5 } }
+  it('hides the stats strip when stats succeed but nothing is callable', async () => {
+    statsBody = {
+      success: true,
+      data: { models_on_sale: 0, min_multiplier_milli: 0, today_requests: 5, callable_models: 0 },
+    }
     statsStatus = 200
     renderHome()
 
@@ -139,19 +142,45 @@ describe('home page', () => {
       )
     })
 
-    // §0：无在售挂单时优惠幅度只能显示「—」，整条隐藏而不是出占位数字。
-    expect(screen.queryByText('在售模型')).toBeNull()
+    // §0：没有可调用模型时整条隐藏，而不是出「0」这种占位数字。
+    expect(screen.queryByText('可调用模型')).toBeNull()
     expect(screen.queryByText('今日调用量')).toBeNull()
   })
 
-  it('shows the stats strip with real numbers once models are on sale', async () => {
+  it('shows the stats strip with real numbers once models are callable', async () => {
+    statsBody = {
+      success: true,
+      data: { models_on_sale: 3, min_multiplier_milli: 120, today_requests: 5, callable_models: 9 },
+    }
+    statsStatus = 200
+    renderHome()
+
+    expect(await screen.findByText('可调用模型')).toBeTruthy()
+    expect(screen.getByText('今日调用量')).toBeTruthy()
+  })
+
+  it('counts the models the platform serves itself when no seller is on sale', async () => {
+    // The production case: no seller listing is live, but official channels
+    // serve models. The strip must not hide itself behind models_on_sale = 0.
+    statsBody = {
+      success: true,
+      data: { models_on_sale: 0, min_multiplier_milli: 0, today_requests: 2609, callable_models: 7 },
+    }
+    statsStatus = 200
+    renderHome()
+
+    const label = await screen.findByText('可调用模型')
+    expect(label.previousElementSibling?.textContent).toBe('7')
+    expect(screen.getByText('今日调用量')).toBeTruthy()
+  })
+
+  it('falls back to models_on_sale against a backend without callable_models', async () => {
     statsBody = { success: true, data: { models_on_sale: 3, min_multiplier_milli: 120, today_requests: 5 } }
     statsStatus = 200
     renderHome()
 
-    expect(await screen.findByText('在售模型')).toBeTruthy()
-    expect(screen.queryByText('最高可省')).toBeNull()
-    expect(screen.getByText('今日调用量')).toBeTruthy()
+    const label = await screen.findByText('可调用模型')
+    expect(label.previousElementSibling?.textContent).toBe('3')
   })
 
 
