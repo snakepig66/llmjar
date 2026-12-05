@@ -17,6 +17,8 @@ import { ApiError, api } from '@/lib/api'
 import { getSession } from '@/lib/session'
 
 import type {
+  AlipayPayment,
+  AlipayTradeStatus,
   ConsoleKey,
   CreateKeyInput,
   CreateKeyResult,
@@ -378,6 +380,9 @@ export const topupInfoQuery = () =>
 export async function quoteTopupAmount(amount: number): Promise<number> {
   // paymentError answers HTTP 200 with {message:"error", data:"..."} instead
   // of the success envelope, so a bad amount would otherwise read as NaN.
+  // The success side is not an envelope either — {message:"success",
+  // data:"1.00"} carries no boolean success flag, so the amount string sits
+  // one level down in .data rather than being the whole payload.
   const quote = await api.post<string | { message?: string; data?: string }>(
     '/user/amount',
     { amount },
@@ -385,7 +390,8 @@ export async function quoteTopupAmount(amount: number): Promise<number> {
   if (typeof quote === 'object' && quote?.message === 'error') {
     throw new ApiError(200, undefined, quote.data)
   }
-  const value = Number(quote)
+  const raw = typeof quote === 'object' && quote !== null ? quote.data : quote
+  const value = Number(raw)
   if (!Number.isFinite(value) || value <= 0) {
     throw new ApiError(200, undefined, copy.pages.consoleWallet.recharge.quoteFailed)
   }
@@ -404,6 +410,28 @@ export async function requestEpayTopup(
     amount,
     payment_method: paymentMethod,
   })
+}
+
+/** POST /user/alipay/pay — create a direct Alipay cashier redirect. */
+export async function requestAlipayTopup(
+  amount: number,
+  client: 'pc' | 'wap',
+): Promise<AlipayPayment> {
+  return api.post<AlipayPayment>('/user/alipay/pay', {
+    amount,
+    payment_method: 'alipay_direct',
+    client,
+  })
+}
+
+/** GET /user/alipay/status — actively query Alipay and settle a paid order. */
+export async function fetchAlipayTradeStatus(
+  tradeNo: string,
+): Promise<AlipayTradeStatus['data']['status']> {
+  const payload = await api.get<AlipayTradeStatus>('/user/alipay/status', {
+    query: { trade_no: tradeNo },
+  })
+  return payload.data.status
 }
 
 export const topUpRecordsQuery = (page = 1, pageSize = 10) =>

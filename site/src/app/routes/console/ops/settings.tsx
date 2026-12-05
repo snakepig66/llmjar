@@ -52,7 +52,7 @@ const SECRET_FIELDS: Record<Scope, string[]> = {
   site: [],
   auth: ['TurnstileSecretKey'],
   smtp: ['SMTPToken'],
-  payment: ['EpayKey'],
+  payment: ['EpayKey', 'AlipayPrivateKey', 'AlipayPublicKey'],
   newUser: [],
   cacheShave: [],
 }
@@ -61,6 +61,8 @@ const SECRET_LABELS: Record<string, string> = {
   TurnstileSecretKey: 'Turnstile Secret Key',
   SMTPToken: 'SMTP 密码 / 授权码',
   EpayKey: '易支付商户密钥',
+  AlipayPrivateKey: '支付宝应用私钥',
+  AlipayPublicKey: '支付宝公钥',
 }
 
 function text(map: OptionMap, key: string, fallback = ''): string {
@@ -194,6 +196,12 @@ function initialFrom(options: OptionMap, quotaPerUnit: number): Initial {
       MinTopUp: text(options, 'MinTopUp'),
       TopupGroupRatio: text(options, 'TopupGroupRatio'),
       CustomCallbackAddress: text(options, 'CustomCallbackAddress'),
+      AlipayEnabled: String(truthy(options, 'AlipayEnabled')),
+      AlipayAppId: text(options, 'AlipayAppId'),
+      AlipayPrivateKey: '',
+      AlipayPublicKey: '',
+      AlipaySandbox: String(truthy(options, 'AlipaySandbox')),
+      AlipayMinTopUp: text(options, 'AlipayMinTopUp', '1'),
     },
     newUser: {
       QuotaForNewUser: quotaToYuan(text(options, 'QuotaForNewUser'), quotaPerUnit),
@@ -343,6 +351,7 @@ function SettingsContent() {
   const auth = forms.auth
   const smtp = forms.smtp
   const payment = forms.payment
+  const paymentCallbackBase = payment.CustomCallbackAddress.trim() || site.ServerAddress.trim()
   const newUser = forms.newUser
   const cacheShave = JSON.parse(forms.cacheShave.CacheShavePolicy) as CacheShaveFormFields
 
@@ -595,6 +604,56 @@ function SettingsContent() {
                 onChange={(e) => update('payment', 'TopupGroupRatio', e.target.value)}
               />
             </Field>
+
+            <div className="rounded-md border border-line bg-surface/40 px-4 py-3">
+              <div className="text-body font-medium text-ink">支付宝直付</div>
+              <p className="mt-1 text-caption leading-5 text-ink-3">
+                异步通知地址：{paymentCallbackBase || '<回调地址>'}/api/alipay/notify。
+                充值方式在完成支付合规确认后才会对用户显示；合规确认位于旧版运营后台
+                /ops-legacy → 系统设置 → 计费与支付 → 支付网关。
+              </p>
+              <div className="mt-3 space-y-3">
+                <ToggleRow
+                  label="启用支付宝直付"
+                  checked={payment.AlipayEnabled === 'true'}
+                  onChange={(v) => update('payment', 'AlipayEnabled', String(v))}
+                />
+                <ToggleRow
+                  label="使用支付宝沙箱环境"
+                  checked={payment.AlipaySandbox === 'true'}
+                  onChange={(v) => update('payment', 'AlipaySandbox', String(v))}
+                />
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="支付宝 App ID" htmlFor="set-alipay-app-id">
+                    <TextInput
+                      id="set-alipay-app-id"
+                      value={payment.AlipayAppId}
+                      onChange={(e) => update('payment', 'AlipayAppId', e.target.value)}
+                    />
+                  </Field>
+                  <Field label="支付宝最低充值金额" htmlFor="set-alipay-min-topup">
+                    <TextInput
+                      id="set-alipay-min-topup"
+                      inputMode="numeric"
+                      value={payment.AlipayMinTopUp}
+                      onChange={(e) => update('payment', 'AlipayMinTopUp', e.target.value)}
+                    />
+                  </Field>
+                </div>
+                <SecretTextArea
+                  id="set-alipay-private-key"
+                  label={SECRET_LABELS.AlipayPrivateKey}
+                  value={payment.AlipayPrivateKey}
+                  onChange={(v) => update('payment', 'AlipayPrivateKey', v)}
+                />
+                <SecretTextArea
+                  id="set-alipay-public-key"
+                  label={SECRET_LABELS.AlipayPublicKey}
+                  value={payment.AlipayPublicKey}
+                  onChange={(v) => update('payment', 'AlipayPublicKey', v)}
+                />
+              </div>
+            </div>
           </div>
         </Section>
 
@@ -721,6 +780,12 @@ function isScopeKey(scope: Scope, key: string): boolean {
       'MinTopUp',
       'TopupGroupRatio',
       'CustomCallbackAddress',
+      'AlipayEnabled',
+      'AlipayAppId',
+      'AlipayPrivateKey',
+      'AlipayPublicKey',
+      'AlipaySandbox',
+      'AlipayMinTopUp',
     ].includes(key)
   }
   if (scope === 'cacheShave') return key === 'CacheShavePolicy'
@@ -890,6 +955,31 @@ function SecretField({
         id={id}
         type="password"
         autoComplete="new-password"
+        placeholder="留空表示不修改"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      />
+    </Field>
+  )
+}
+
+function SecretTextArea({
+  id,
+  label,
+  value,
+  onChange,
+}: {
+  id: string
+  label: string
+  value: string
+  onChange: (value: string) => void
+}) {
+  return (
+    <Field label={label} htmlFor={id} hint="只写不回显，留空表示不修改">
+      <TextArea
+        id={id}
+        rows={5}
+        autoComplete="off"
         placeholder="留空表示不修改"
         value={value}
         onChange={(e) => onChange(e.target.value)}

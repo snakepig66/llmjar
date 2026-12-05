@@ -298,6 +298,8 @@ export interface TopupPayMethod {
 
 export interface TopupInfo {
   enable_online_topup: boolean
+  enable_alipay_topup?: boolean
+  alipay_min_topup?: number
   enable_redemption?: boolean
   pay_methods: TopupPayMethod[] | null
   min_topup: number
@@ -313,6 +315,24 @@ export interface EpayPayment {
   data: Record<string, string>
   url: string
   trade_no?: string
+}
+
+/** POST /api/user/alipay/pay — alipay direct web payment redirect. */
+export interface AlipayPayment {
+  message: string
+  data: {
+    trade_no: string
+    pay_url: string
+    total_amount: string
+  }
+}
+
+/** GET /api/user/alipay/status — active trade query and local settlement. */
+export interface AlipayTradeStatus {
+  message: string
+  data: {
+    status: 'success' | 'pending' | 'closed'
+  }
 }
 
 /** GET /api/user/topup/self — one recharge order. */

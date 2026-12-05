@@ -13,18 +13,34 @@ import (
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/driver/mysql"
+	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )
 
 func TestMain(m *testing.M) {
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	dbType := common.DatabaseType(os.Getenv("MODEL_TEST_DB_TYPE"))
+	dsn := os.Getenv("MODEL_TEST_DSN")
+	var dialector gorm.Dialector
+	switch dbType {
+	case "", common.DatabaseTypeSQLite:
+		dbType = common.DatabaseTypeSQLite
+		dialector = sqlite.Open(":memory:")
+	case common.DatabaseTypeMySQL:
+		dialector = mysql.Open(dsn)
+	case common.DatabaseTypePostgreSQL:
+		dialector = postgres.Open(dsn)
+	default:
+		panic("unsupported MODEL_TEST_DB_TYPE: " + dbType)
+	}
+	db, err := gorm.Open(dialector, &gorm.Config{})
 	if err != nil {
 		panic("failed to open test db: " + err.Error())
 	}
 	DB = db
 	LOG_DB = db
 
-	common.SetDatabaseTypes(common.DatabaseTypeSQLite, common.DatabaseTypeSQLite)
+	common.SetDatabaseTypes(dbType, dbType)
 	common.RedisEnabled = false
 	common.BatchUpdateEnabled = false
 	common.LogConsumeEnabled = true

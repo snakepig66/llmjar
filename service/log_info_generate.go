@@ -168,8 +168,22 @@ func appendStreamStatus(relayInfo *relaycommon.RelayInfo, other *model.LogOther)
 	if outcome := ss.ResponseOutcome(); outcome != "" {
 		streamInfo["response_status"] = outcome
 	}
+	snapshot := ss.OutcomeSnapshot()
+	if snapshot.ErrorCode != "" {
+		streamInfo["error_code"] = snapshot.ErrorCode
+	}
+	if snapshot.ErrorType != "" {
+		streamInfo["error_type"] = snapshot.ErrorType
+	}
+	if snapshot.IncompleteReason != "" {
+		streamInfo["incomplete_reason"] = snapshot.IncompleteReason
+	}
 	if kind := ss.ErrorKind(); kind != "" {
 		streamInfo["error_kind"] = kind
+	} else if snapshot.ErrorCode == "context_length_exceeded" {
+		streamInfo["error_kind"] = "context_length_exceeded"
+	} else if snapshot.IncompleteReason == "max_output_tokens" || snapshot.IncompleteReason == "max_tokens" {
+		streamInfo["error_kind"] = "reasoning_output_exhausted"
 	}
 	if ss.EndError != nil {
 		streamInfo["end_error"] = ss.EndError.Error()

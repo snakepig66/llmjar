@@ -20,6 +20,12 @@ import type { WalletTransaction } from '@/features/console/types'
 
 import { WalletPage } from './wallet'
 
+const navigationMocks = vi.hoisted(() => ({ assign: vi.fn() }))
+
+vi.mock('@/lib/navigation', () => ({
+  assignWindowLocation: navigationMocks.assign,
+}))
+
 const ALL_TRANSACTIONS: WalletTransaction[] = [
   {
     id: 'ledger:30',
@@ -67,6 +73,18 @@ const ALL_TRANSACTIONS: WalletTransaction[] = [
 ]
 
 let transactionUrls: string[] = []
+let alipayPayBodies: Record<string, unknown>[] = []
+let alipayStatusUrls: string[] = []
+let alipayStatus = 'success'
+let topupInfo: Record<string, unknown> = {
+  enable_online_topup: false,
+  enable_redemption: true,
+  pay_methods: [],
+  min_topup: 1,
+  amount_options: [],
+  discount: null,
+  topup_link: '',
+}
 
 function jsonResponse(body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -81,8 +99,28 @@ function itemsForKind(kind: string | null): WalletTransaction[] {
   return ALL_TRANSACTIONS
 }
 
-const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = String(input)
+  if (url === '/api/user/alipay/pay' && init?.method === 'POST') {
+    alipayPayBodies.push(JSON.parse(String(init.body)) as Record<string, unknown>)
+    return jsonResponse({
+      message: 'success',
+      data: {
+        trade_no: 'ALIPAY-test-1',
+        pay_url: 'https://openapi.alipay.com/gateway.do?order=1',
+        total_amount: '10.00',
+      },
+    })
+  }
+  if (url.startsWith('/api/user/alipay/status')) {
+    alipayStatusUrls.push(url)
+    return jsonResponse({ message: 'success', data: { status: alipayStatus } })
+  }
+  if (url === '/api/user/amount' && init?.method === 'POST') {
+    // The real backend answers gin.H{"message","data"} without the boolean
+    // success flag, so the api helper cannot unwrap this as an envelope.
+    return jsonResponse({ message: 'success', data: '10' })
+  }
   if (url.startsWith('/api/marketplace/wallet/transactions')) {
     transactionUrls.push(url)
     const parsed = new URL(url, 'http://localhost')
@@ -109,24 +147,27 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
     })
   }
   if (url === '/api/user/topup/info') {
-    return jsonResponse({
-      success: true,
-      data: {
-        enable_online_topup: false,
-        enable_redemption: true,
-        pay_methods: [],
-        min_topup: 1,
-        amount_options: [],
-        discount: null,
-        topup_link: '',
-      },
-    })
+    return jsonResponse({ success: true, data: topupInfo })
   }
   return jsonResponse({ success: false, message: 'not found' })
 })
 
 beforeEach(() => {
   transactionUrls = []
+  alipayPayBodies = []
+  alipayStatusUrls = []
+  alipayStatus = 'success'
+  topupInfo = {
+    enable_online_topup: false,
+    enable_redemption: true,
+    pay_methods: [],
+    min_topup: 1,
+    amount_options: [],
+    discount: null,
+    topup_link: '',
+  }
+  sessionStorage.clear()
+  navigationMocks.assign.mockClear()
   fetchMock.mockClear()
   vi.stubGlobal('fetch', fetchMock)
 })
@@ -136,7 +177,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-function renderPage() {
+function renderPage(initialEntry = '/console/wallet') {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: 0 } },
   })
@@ -148,7 +189,7 @@ function renderPage() {
   })
   const router = createRouter({
     routeTree: rootRoute.addChildren([walletRoute]),
-    history: createMemoryHistory({ initialEntries: ['/console/wallet'] }),
+    history: createMemoryHistory({ initialEntries: [initialEntry] }),
   })
   return render(
     <QueryClientProvider client={queryClient}>
@@ -225,6 +266,76 @@ describe('wallet unified transactions table', () => {
     expect(await screen.findByText('在线充值未配置，请联系管理员')).toBeTruthy()
     expect(screen.queryByText('在线充值暂未开放')).toBeNull()
     expect(screen.getByText('未配置')).toBeTruthy()
+  })
+
+  it('submits an Alipay order with the wap client and redirects to the cashier', async () => {
+    topupInfo = {
+      enable_online_topup: false,
+      enable_alipay_topup: true,
+      alipay_min_topup: 1,
+      enable_redemption: true,
+      pay_methods: [
+        { name: '支付宝', type: 'alipay_direct', color: '#1677FF', min_topup: 1 },
+      ],
+      min_topup: 1,
+      amount_options: [10],
+      discount: null,
+      topup_link: '',
+    }
+    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
+      matches: true,
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      onchange: null,
+      dispatchEvent: vi.fn(),
+    })))
+    renderPage()
+    expect(await screen.findByText('支付宝')).toBeTruthy()
+    expect(screen.queryByText('在线充值未配置，请联系管理员')).toBeNull()
+
+    await waitFor(() =>
+      expect((screen.getByRole('button', { name: '去支付' }) as HTMLButtonElement).disabled).toBe(false),
+    )
+    fireEvent.click(screen.getByRole('button', { name: '去支付' }))
+
+    await waitFor(() => expect(alipayPayBodies.length).toBe(1))
+    expect(alipayPayBodies[0]).toEqual({
+      amount: 10,
+      payment_method: 'alipay_direct',
+      client: 'wap',
+    })
+    expect(navigationMocks.assign).toHaveBeenCalledWith(
+      'https://openapi.alipay.com/gateway.do?order=1',
+    )
+    expect(sessionStorage.getItem('mp:last-topup')).toContain('"provider":"alipay"')
+    expect(sessionStorage.getItem('mp:last-topup')).toContain('"trade_no":"ALIPAY-test-1"')
+  })
+
+  it('polls the active Alipay trade query after returning and shows success', async () => {
+    sessionStorage.setItem(
+      'mp:last-topup',
+      JSON.stringify({ trade_no: 'ALIPAY-return-1', provider: 'alipay', at: Date.now() }),
+    )
+    renderPage('/console/wallet?topup=returning')
+
+    expect(await screen.findByText('充值已到账，余额已更新。')).toBeTruthy()
+    expect(alipayStatusUrls.some((url) => url.includes('trade_no=ALIPAY-return-1'))).toBe(true)
+    expect(sessionStorage.getItem('mp:last-topup')).toBeNull()
+  })
+
+  it('shows the not-credited notice when Alipay says the trade is closed', async () => {
+    alipayStatus = 'closed'
+    sessionStorage.setItem(
+      'mp:last-topup',
+      JSON.stringify({ trade_no: 'ALIPAY-return-2', provider: 'alipay', at: Date.now() }),
+    )
+    renderPage('/console/wallet?topup=returning')
+
+    expect(await screen.findByText('已付款但尚未到账')).toBeTruthy()
+    expect(screen.getByText('ALIPAY-return-2')).toBeTruthy()
   })
 })
 

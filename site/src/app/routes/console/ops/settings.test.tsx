@@ -35,6 +35,10 @@ const options = [
   { key: 'MinTopUp', value: '10' },
   { key: 'TopupGroupRatio', value: '{"default":1}' },
   { key: 'CustomCallbackAddress', value: '' },
+  { key: 'AlipayEnabled', value: 'false' },
+  { key: 'AlipayAppId', value: '' },
+  { key: 'AlipaySandbox', value: 'false' },
+  { key: 'AlipayMinTopUp', value: '1' },
   { key: 'QuotaForNewUser', value: '1000000' },
   { key: 'QuotaForInviter', value: '0' },
   { key: 'QuotaForInvitee', value: '0' },
@@ -123,5 +127,34 @@ describe('ops settings page', () => {
 
     await waitFor(() => expect(putBodies.length).toBe(1))
     expect(putBodies[0]).toEqual({ key: 'QuotaForInvitee', value: '2500000' })
+  })
+
+  it('submits only changed Alipay keys and keeps secrets write-only', async () => {
+    renderSettings()
+
+    expect((await screen.findByLabelText('支付宝应用私钥') as HTMLTextAreaElement).value).toBe('')
+    expect(screen.getByText(/\/api\/alipay\/notify/)).toBeTruthy()
+    expect(screen.getByText(/\/ops-legacy → 系统设置 → 计费与支付 → 支付网关/)).toBeTruthy()
+
+    fireEvent.change(screen.getByLabelText('支付宝 App ID'), {
+      target: { value: '2021000000000001' },
+    })
+    fireEvent.change(screen.getByLabelText('支付宝应用私钥'), {
+      target: { value: 'private-key' },
+    })
+    fireEvent.change(screen.getByLabelText('支付宝公钥'), {
+      target: { value: 'public-key' },
+    })
+    const paymentSection = screen.getByRole('heading', { name: '支付' }).closest('section')
+    const saveButton = paymentSection?.querySelector('button') as HTMLButtonElement
+    fireEvent.click(saveButton)
+
+    await waitFor(() => expect(putBodies.length).toBe(3))
+    expect(putBodies).toEqual([
+      { key: 'AlipayAppId', value: '2021000000000001' },
+      { key: 'AlipayPrivateKey', value: 'private-key' },
+      { key: 'AlipayPublicKey', value: 'public-key' },
+    ])
+    expect(putBodies.some((body) => body.key === 'EpayId')).toBe(false)
   })
 })

@@ -3,6 +3,7 @@ package common
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -16,10 +17,14 @@ var (
 )
 
 // CleanupPayloadLogs keeps the current day plus the two previous calendar
-// days. Invalid or non-JSONL files are left untouched.
+// days, and drops the oldest days once the directory exceeds
+// PAYLOAD_LOG_MAX_TOTAL_MB (0 disables the size cap). Invalid or non-JSONL
+// files are left untouched, and today's file is never removed by the cap.
 func CleanupPayloadLogs(now time.Time) error {
 	dir := PayloadLogDir()
 	cutoff := now.AddDate(0, 0, -2).Format("2006-01-02")
+	today := now.Format("2006-01-02")
+	maxTotal := int64(GetEnvOrDefault("PAYLOAD_LOG_MAX_TOTAL_MB", 1024)) * 1024 * 1024
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -27,21 +32,41 @@ func CleanupPayloadLogs(now time.Time) error {
 		}
 		return err
 	}
+	type payloadLogFile struct {
+		day  time.Time
+		name string
+		size int64
+	}
+	var files []payloadLogFile
+	var total int64
 	for _, entry := range entries {
 		name := entry.Name()
 		if entry.IsDir() || filepath.Ext(name) != ".jsonl" {
 			continue
 		}
-		day := strings.TrimSuffix(name, ".jsonl")
-		if _, err := time.ParseInLocation("2006-01-02", day, time.Local); err != nil {
+		day, err := time.ParseInLocation("2006-01-02", strings.TrimSuffix(name, ".jsonl"), time.Local)
+		if err != nil {
 			continue
 		}
-		if day >= cutoff {
+		info, err := entry.Info()
+		if err != nil {
 			continue
 		}
-		if err := os.Remove(filepath.Join(dir, name)); err != nil && !os.IsNotExist(err) {
+		files = append(files, payloadLogFile{day: day, name: name, size: info.Size()})
+		total += info.Size()
+	}
+	// Oldest first, so the cap drops the least recent days before the newer ones.
+	slices.SortFunc(files, func(a, b payloadLogFile) int { return a.day.Compare(b.day) })
+	for _, file := range files {
+		expired := file.day.Format("2006-01-02") < cutoff
+		overCap := maxTotal > 0 && total > maxTotal && file.day.Format("2006-01-02") != today
+		if !expired && !overCap {
+			continue
+		}
+		if err := os.Remove(filepath.Join(dir, file.name)); err != nil && !os.IsNotExist(err) {
 			return err
 		}
+		total -= file.size
 	}
 	return nil
 }
