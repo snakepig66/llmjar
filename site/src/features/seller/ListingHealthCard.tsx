@@ -104,7 +104,7 @@ export function ListingHealthCard({ listing, health, actions }: ListingHealthCar
   return (
     <article
       aria-label={`${healthCopy.ariaLabel} ${vendorName(listing.vendor)} #${listing.id}`}
-      className="glass p-5"
+      className="flex h-full flex-col rounded-xl border border-line bg-surface p-5 shadow-xs transition-all duration-200 hover:border-line-strong hover:shadow-sm"
     >
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0 flex-1">
@@ -146,7 +146,7 @@ export function ListingHealthCard({ listing, health, actions }: ListingHealthCar
         ))}
       </div>
 
-      <dl className="mt-4 grid grid-cols-2 gap-3 border-t border-line pt-4 sm:grid-cols-4">
+      <dl className="mt-4 grid grid-cols-2 gap-3 border-t border-line pt-4">
         <Metric
           label={healthCopy.successRate}
           value={rate}
@@ -191,7 +191,7 @@ export function ListingHealthCard({ listing, health, actions }: ListingHealthCar
       ) : null}
 
       {actions ? (
-        <div className="mt-4 flex flex-wrap justify-end gap-1.5 border-t border-line pt-3">
+        <div className="mt-auto flex flex-wrap justify-end gap-1.5 border-t border-line pt-3">
           {actions}
         </div>
       ) : null}

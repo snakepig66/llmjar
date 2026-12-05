@@ -292,6 +292,8 @@ function renderPage(initialSearch = '') {
 /** Renders the table view and waits for listings, health and vendors to resolve. */
 async function renderLoadedTable(initialSearch = '') {
   renderPage(initialSearch)
+  // Cards are the default view; the table tests switch explicitly.
+  fireEvent.click(await screen.findByRole('radio', { name: '表格' }))
   await screen.findByText('主力渠道')
   await screen.findByText('¥12.34')
   // Channel names/kind tags come from the vendors catalogue; wait for it so

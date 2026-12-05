@@ -477,7 +477,7 @@ export function SellerListingsPage() {
   const listings = useQuery({ ...sellerListingsQuery(), enabled: sellerActive })
   const health = useQuery({ ...sellerListingsHealthQuery(), enabled: sellerActive })
   const vendors = useQuery({ ...vendorsQuery(), enabled: sellerActive })
-  const [view, setView] = useState<ListingView>('table')
+  const [view, setView] = useState<ListingView>('cards')
   const [filter, setFilter] = useState<ListingFilter>('all')
   const [pageNumber, setPageNumber] = useState(1)
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<number>>(() => new Set<number>())
@@ -984,7 +984,7 @@ export function SellerListingsPage() {
               ) : null}
             </div>
           ) : (
-            <div className="mt-4 grid gap-4 xl:grid-cols-2">
+            <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
               {filtered.map((listing) => (
                 <ListingHealthCard
                   key={listing.id}
