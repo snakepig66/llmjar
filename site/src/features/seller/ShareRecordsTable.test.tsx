@@ -44,6 +44,7 @@ describe('ShareRecordsTable', () => {
       .getAllByRole('columnheader')
       .map((cell) => cell.textContent?.replace(/\s+/g, ' ').trim())
     expect(headers).toEqual([
+      '时间',
       '模型',
       '渠道',
       '买家',
@@ -52,7 +53,6 @@ describe('ShareRecordsTable', () => {
       '费用',
       '收益',
       '详情',
-      '时间',
     ])
   })
 

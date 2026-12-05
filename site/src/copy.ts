@@ -147,7 +147,7 @@ export const copy = {
       },
       live: {
         title: '实时运转',
-        lead: '公开聚合数据，每 5 秒自动刷新；只统计已经完成并落库的请求。',
+        lead: '平台实时用量，每 5 秒自动刷新；只统计已经完成的请求。',
         tokensToday: '今日 Tokens',
         requestsToday: '今日请求',
         successRate: '成功率',
@@ -1947,7 +1947,7 @@ console.log(response.choices[0].message.content)
         verifyAlreadyRunning: '正在检测中，请稍候。',
         verifyDraftOnly: '只有待验真的渠道可以重新检测。',
         notActive: '请先签署分享者协议。',
-        officialSelfOperated: '官方渠道由平台自营，暂不开放挂单。',
+        officialSelfOperated: '官方渠道由平台自营，暂不开放分享。',
         payoutAccountRequired: '提现前需要先绑定收款账户。',
         vendorUnknown: '这个厂商暂未开放。',
         modelUnknown: '所选模型不在该厂商可接单的列表里。',
