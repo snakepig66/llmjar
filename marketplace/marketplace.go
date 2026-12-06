@@ -108,6 +108,11 @@ func Init(db *gorm.DB) error {
 	// The stop channel is never closed: the jobs exit with the process.
 	StartJobs(db, make(chan struct{}))
 
+	// Public homepage routing diagram: one anonymized event per finished relay.
+	model.RegisterConsumeLogHook(func(_ *gin.Context, log *model.Log, _ model.RecordConsumeLogParams) {
+		publishRelayEventFromLog(log)
+	})
+
 	// Register hook to sync native Plaza requests into mp_requests
 	model.RegisterConsumeLogHook(func(c *gin.Context, log *model.Log, params model.RecordConsumeLogParams) {
 		if c == nil || c.GetString("mp_relay_session") != "" || log == nil || log.RequestId == "" {

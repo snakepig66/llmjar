@@ -10,6 +10,7 @@ import { formatCount } from '@/features/market/format'
 import { originVendorOf } from '@/features/market/model-table'
 import { modelLogo, withLogoVersion } from '@/features/market/model-logo'
 import { PublicLivePanel } from '@/features/market/public-live'
+import { RoutingTopologyDiagram } from '@/features/market/routing-topology'
 import { QueryError } from '@/features/market/query-error'
 import { currentBaseUrl } from '@/features/market/url'
 import { vendorLabel, vendorLogo } from '@/features/market/vendors'
@@ -35,78 +36,6 @@ const LOGO_VENDORS: { key: string; label: string; logo: string; match: RegExp }[
   { key: 'minimax', label: 'MiniMax', logo: '/vendors/minimax.svg', match: /minimax/i },
   { key: 'doubao', label: '豆包', logo: '/vendors/doubao.svg', match: /doubao|volc|bytedance/i },
 ]
-
-const ROUTING_NODES = [
-  { label: 'DeepSeek', logo: '/vendors/deepseek.svg' },
-  { label: 'Claude', logo: '/vendors/claude.svg' },
-  { label: 'OpenAI', logo: '/vendors/openai.svg' },
-  { label: 'Gemini', logo: '/vendors/gemini.svg' },
-]
-
-function RoutingTopologyDiagram() {
-  return (
-    <div className="relative overflow-hidden rounded-2xl border border-line bg-[#fafcff] p-4 sm:p-5">
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_right,rgb(226_232_240/0.55)_1px,transparent_1px),linear-gradient(to_bottom,rgb(226_232_240/0.55)_1px,transparent_1px)] bg-[size:28px_28px] opacity-65"
-      />
-      <div className="relative flex flex-col items-center justify-between gap-3 sm:flex-row sm:gap-0">
-        <div className="shrink-0 rounded-xl border border-line bg-white px-3.5 py-2 text-meta font-medium text-ink shadow-[0_2px_8px_rgba(15,23,42,0.05)]">
-          您的应用 Key
-        </div>
-
-        <svg
-          width="44"
-          height="16"
-          viewBox="0 0 44 16"
-          fill="none"
-          aria-hidden="true"
-          className="hidden shrink-0 sm:block"
-        >
-          <path d="M0 8H40" stroke="#94a3b8" strokeOpacity="0.6" strokeWidth="1.5" />
-          <path d="M36 4L41 8L36 12" stroke="#3b5bff" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-
-        <div className="shrink-0 rounded-xl bg-[linear-gradient(135deg,#4e6eff_0%,#3b5bff_55%,#2641d4_100%)] px-4 py-2 text-meta font-semibold text-white shadow-[0_10px_24px_-6px_rgba(59,91,255,0.55)] ring-1 ring-white/25">
-          LLMJar 智能路由
-        </div>
-
-        <svg
-          width="52"
-          height="132"
-          viewBox="0 0 52 132"
-          fill="none"
-          aria-hidden="true"
-          className="hidden shrink-0 sm:block"
-        >
-          <path d="M0 66 C22 66, 22 15, 52 15" stroke="#3b5bff" strokeOpacity="0.45" strokeWidth="1.5" />
-          <path d="M0 66 C24 66, 24 49, 52 49" stroke="#3b5bff" strokeOpacity="0.45" strokeWidth="1.5" />
-          <path d="M0 66 C24 66, 24 83, 52 83" stroke="#3b5bff" strokeOpacity="0.45" strokeWidth="1.5" />
-          <path d="M0 66 C22 66, 22 117, 52 117" stroke="#3b5bff" strokeOpacity="0.45" strokeWidth="1.5" />
-        </svg>
-
-        <div className="grid w-full grid-cols-2 gap-2 sm:w-[116px] sm:grid-cols-1">
-          {ROUTING_NODES.map((node) => (
-            <div
-              key={node.label}
-              className="flex items-center gap-2 rounded-xl border border-line bg-white px-3 py-1.5 text-caption font-medium text-ink shadow-[0_1px_3px_rgba(15,23,42,0.04)]"
-            >
-              <img
-                src={withLogoVersion(node.logo)}
-                alt=""
-                aria-hidden="true"
-                width={16}
-                height={16}
-                className="h-4 w-4 shrink-0 object-contain"
-              />
-              <span>{node.label}</span>
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
-  )
-}
 
 function MiniPulse({ index }: { index: number }) {
   const paths = [

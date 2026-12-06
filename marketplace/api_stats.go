@@ -46,6 +46,7 @@ func RegisterStatsRoutes(g *gin.RouterGroup) {
 func RegisterPublicStatsRoutes(g *gin.RouterGroup) {
 	g.GET("/stats/public", getPublicStats)
 	g.GET("/stats/live", getPublicLiveStats)
+	g.GET("/stats/events", getPublicRelayEvents)
 }
 
 // usageDaysDefault / usageDaysMax bound the ?days= parameter of the trend
