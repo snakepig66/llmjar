@@ -1,8 +1,10 @@
 package service
 
 import (
-	"github.com/QuantumNous/new-api/common/channelrpm"
+	"net/http"
 	"time"
+
+	"github.com/QuantumNous/new-api/common/channelrpm"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -43,6 +45,12 @@ func DecideRelayRetry(c *gin.Context, err *types.NewAPIError, retryTimes int) Po
 		return PolicyDecision{Action: "stop", Reason: "attempt_budget_exhausted", Source: "global"}
 	}
 	code := err.StatusCode
+	// A supplier-side "the request could not be completed" (HTTP 400 with code
+	// upstream_error) is not a buyer mistake: another channel may still serve
+	// it, so it gets one of the normal retries instead of being returned as-is.
+	if code == http.StatusBadRequest && isUpstreamRefusal(err) {
+		return PolicyDecision{Action: "retry", Reason: "upstream_refusal", Source: "system"}
+	}
 	if code >= 200 && code < 300 {
 		return PolicyDecision{Action: "stop", Reason: "system_retry_exclusion", Source: "system"}
 	}
@@ -60,6 +68,20 @@ func DecideRelayRetry(c *gin.Context, err *types.NewAPIError, retryTimes int) Po
 
 func ShouldRetryRelayError(c *gin.Context, openaiErr *types.NewAPIError, retryTimes int) bool {
 	return DecideRelayRetry(c, openaiErr, retryTimes).Action == "retry"
+}
+
+// isUpstreamRefusal reports whether the error came from the supplier refusing
+// to complete the request (code/type upstream_error), rather than from the
+// buyer's payload. Vendors set Code to "upstream_error" on their generic
+// failure envelope; fall back to the error type when Code is empty.
+func isUpstreamRefusal(err *types.NewAPIError) bool {
+	if err == nil {
+		return false
+	}
+	if string(err.GetErrorCode()) == string(types.ErrorTypeUpstreamError) {
+		return true
+	}
+	return err.GetErrorType() == types.ErrorTypeUpstreamError
 }
 
 func ProcessChannelError(c *gin.Context, channelError types.ChannelError, err *types.NewAPIError, relayInfo *relaycommon.RelayInfo) {
