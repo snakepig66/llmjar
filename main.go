@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -238,8 +239,12 @@ func main() {
 		Handler: server,
 	}
 
+	ln, err := listenHTTP(port)
+	if err != nil {
+		common.FatalLog(common.LogText("failed to start HTTP server: %s", err.Error()))
+	}
 	go func() {
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			common.FatalLog(common.LogText("failed to start HTTP server: %s", err.Error()))
 		}
 	}()
@@ -253,7 +258,10 @@ func main() {
 	sig := <-quit
 	common.SysLog(common.LogText("received signal: %v, shutting down...", sig))
 
-	// SSE streams may run for minutes; give them time to finish before forced exit
+	// Homepage event streams never end on their own; close them first so they do
+	// not hold Shutdown open for its whole timeout.
+	marketplace.ClosePublicEventStreams()
+	// Relay streams may run for minutes; give them time to finish before forced exit
 	shutdownTimeout := time.Duration(common.GetEnvOrDefault("SHUTDOWN_TIMEOUT_SECONDS", 120)) * time.Second
 	ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
@@ -439,4 +447,29 @@ func InitResources() error {
 	service.StartAuthArtifactCleanup()
 
 	return nil
+}
+
+// listenHTTP returns the HTTP listener. Under systemd socket activation the
+// listening socket is owned by systemd and passed as fd 3, so it stays open
+// across a service restart: connections made while the old process drains queue
+// in the kernel instead of being refused with a 502. Without systemd the
+// process listens on its own as before.
+func listenHTTP(port string) (net.Listener, error) {
+	if os.Getenv("LISTEN_FDS") != "" {
+		if pid := os.Getenv("LISTEN_PID"); pid != "" && pid != strconv.Itoa(os.Getpid()) {
+			return nil, fmt.Errorf("systemd socket activation: LISTEN_PID %s does not match pid %d", pid, os.Getpid())
+		}
+		file := os.NewFile(3, "systemd-listener")
+		if file == nil {
+			return nil, errors.New("systemd socket activation: fd 3 is not available")
+		}
+		ln, err := net.FileListener(file)
+		// FileListener dups the descriptor; the os.File copy is no longer needed.
+		_ = file.Close()
+		if err != nil {
+			return nil, err
+		}
+		return ln, nil
+	}
+	return net.Listen("tcp", ":"+port)
 }

@@ -113,3 +113,24 @@ PY
 - Cloudflare 如果以后打开橙云代理，SSL/TLS 模式需要设为 **Full (strict)**；当前保持 DNS only。
 - 支付配置（`PayAddress` / `EpayId` / `EpayKey`）和 SMTP 目前为空，充值、忘记密码入口保持关闭；配置后 epay 回调地址为 `<ServerAddress>/api/user/epay/notify`。
 - 生产机安全组只需放行 22、80、443；不要对公网开放 3000，nginx 已负责反代。
+
+## 零停机部署（socket 激活）
+
+生产环境的监听端口由 systemd 持有，应用只负责 accept：`llmjar.socket`
+监听 `127.0.0.1:3001`，`llmjar.service` 通过 `Requires=llmjar.socket` 获得
+fd 3。重启服务时套接字保持打开，新连接在内核队列里等待新进程，不会出现
+nginx 502；旧进程按 `SHUTDOWN_TIMEOUT_SECONDS`（默认 120 秒）排空在途请求。
+
+应用侧读取 `LISTEN_FDS`/`LISTEN_PID`，没有该变量时回退到自行监听，本地开发
+不受影响。首页 `/stats/events` 长连接在退出时由
+`marketplace.ClosePublicEventStreams()` 主动断开，浏览器会自动重连。
+
+日常部署：
+
+1. 上传新二进制到 `/tmp/new-api-linux.new`，核对 sha256；
+2. 备份当前二进制；
+3. `mv` 新二进制到 `/opt/llmjar/new-api-linux`（运行中的进程仍持有旧 inode）；
+4. `systemctl restart llmjar`；
+5. 校验 `curl -s http://127.0.0.1:3001/api/status` 与线上页面哈希。
+
+不要直接 `kill -9`：那会同时丢掉在途流式请求。

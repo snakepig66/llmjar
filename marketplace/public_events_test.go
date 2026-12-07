@@ -133,3 +133,22 @@ func TestPublicEventsDropOldestWhenSubscriberIsBehind(t *testing.T) {
 		}
 	}
 }
+
+func TestClosePublicEventStreamsDropsSubscribers(t *testing.T) {
+	sub, ok := subscribePublicEvents()
+	if !ok {
+		t.Fatal("subscribe failed")
+	}
+	ClosePublicEventStreams()
+	select {
+	case <-sub.closed:
+	case <-time.After(time.Second):
+		t.Fatal("subscriber was not closed")
+	}
+	publicEventHub.mu.Lock()
+	remaining := len(publicEventHub.subs)
+	publicEventHub.mu.Unlock()
+	if remaining != 0 {
+		t.Fatalf("subscribers left after close: %d", remaining)
+	}
+}

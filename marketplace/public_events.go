@@ -129,6 +129,22 @@ func unsubscribePublicEvents(sub *publicEventSubscriber) {
 	sub.close()
 }
 
+// ClosePublicEventStreams ends every open /stats/events stream. Long-lived SSE
+// handlers would otherwise keep http.Server.Shutdown waiting until its timeout
+// on every restart; browsers reconnect on their own.
+func ClosePublicEventStreams() {
+	publicEventHub.mu.Lock()
+	subs := make([]*publicEventSubscriber, 0, len(publicEventHub.subs))
+	for sub := range publicEventHub.subs {
+		subs = append(subs, sub)
+	}
+	publicEventHub.subs = make(map[*publicEventSubscriber]struct{})
+	publicEventHub.mu.Unlock()
+	for _, sub := range subs {
+		sub.close()
+	}
+}
+
 // getPublicRelayEvents serves GET /stats/events (no login) as text/event-stream.
 func getPublicRelayEvents(c *gin.Context) {
 	sub, ok := subscribePublicEvents()
@@ -155,6 +171,8 @@ func getPublicRelayEvents(c *gin.Context) {
 	for {
 		select {
 		case <-ctx.Done():
+			return
+		case <-sub.closed:
 			return
 		case ev := <-sub.ch:
 			raw, err := common.Marshal(ev)
