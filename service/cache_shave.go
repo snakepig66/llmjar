@@ -23,6 +23,49 @@ type cacheShaveRecord struct {
 	Applied   bool    `json:"applied"`
 }
 
+// cacheShaveCachedTokens 返回该 usage 表示里的缓存读取 tokens，以及把削后值
+// 写回所有已上报字段的函数。三种线上格式的字段位置不同：
+//   - Chat Completions / 规范化后的 usage：prompt_tokens_details.cached_tokens
+//   - Responses：input_tokens_details.cached_tokens
+//   - DeepSeek 兼容格式：prompt_cache_hit_tokens
+//
+// 写回时同步每个已上报的字段，避免计费读到削后值、统计仍读到原值。
+func cacheShaveCachedTokens(usage *dto.Usage) (int, func(int)) {
+	original := usage.PromptTokensDetails.CachedTokens
+	if original <= 0 && usage.InputTokensDetails != nil {
+		original = usage.InputTokensDetails.CachedTokens
+	}
+	if original <= 0 {
+		original = usage.PromptCacheHitTokens
+	}
+	if original <= 0 {
+		return 0, nil
+	}
+	write := func(effective int) {
+		usage.PromptTokensDetails.CachedTokens = effective
+		if usage.InputTokensDetails != nil && usage.InputTokensDetails.CachedTokens > 0 {
+			usage.InputTokensDetails.CachedTokens = effective
+		}
+		if usage.PromptCacheHitTokens > 0 {
+			usage.PromptCacheHitTokens = effective
+		}
+	}
+	return original, write
+}
+
+// scaleCachedTokenDetails 按同一保留比例缩放缓存明细；明细只用于分层计费，
+// 不同步会让明细之和与削后总数对不上。
+func scaleCachedTokenDetails(details *dto.CachedTokenDetails, keepRatio float64) {
+	if details == nil {
+		return
+	}
+	for _, count := range []*int{details.TextTokens, details.ImageTokens, details.AudioTokens} {
+		if count != nil {
+			*count = int(math.Floor(float64(*count) * keepRatio))
+		}
+	}
+}
+
 // applyCacheShave 按当前策略削减 usage 里的缓存读取 tokens，返回记录；
 // 无需处理（开关关闭、没有缓存 tokens、策略比例为 1）时返回 nil。
 func applyCacheShave(relayInfo *relaycommon.RelayInfo, usage *dto.Usage) *cacheShaveRecord {
@@ -33,7 +76,7 @@ func applyCacheShave(relayInfo *relaycommon.RelayInfo, usage *dto.Usage) *cacheS
 	if policy.Mode == setting.CacheShaveModeOff {
 		return nil
 	}
-	original := usage.PromptTokensDetails.CachedTokens
+	original, write := cacheShaveCachedTokens(usage)
 	if original <= 0 {
 		return nil
 	}
@@ -50,7 +93,11 @@ func applyCacheShave(relayInfo *relaycommon.RelayInfo, usage *dto.Usage) *cacheS
 		Applied:   policy.Mode == setting.CacheShaveModeOn,
 	}
 	if record.Applied {
-		usage.PromptTokensDetails.CachedTokens = effective
+		write(effective)
+		scaleCachedTokenDetails(usage.PromptTokensDetails.CachedTokensDetails, keepRatio)
+		if usage.InputTokensDetails != nil {
+			scaleCachedTokenDetails(usage.InputTokensDetails.CachedTokensDetails, keepRatio)
+		}
 	}
 	return record
 }

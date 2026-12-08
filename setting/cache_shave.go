@@ -22,7 +22,7 @@ type CacheShavePolicy struct {
 	// Mode: off = 总开关关闭（纯透传，不记审计）；observe = 只在日志里记
 	// 「如果开启会削多少」，不动计费；on = 真正削减。
 	Mode string `json:"mode"`
-	// DefaultKeepRatio 是没有命中渠道/模型规则时的保留比例，1 = 不削。
+	// DefaultKeepRatio 是没有命中渠道/模型规则时的保留比例，默认 0.9；1 = 不削。
 	DefaultKeepRatio float64 `json:"default_keep_ratio"`
 	// Channels 按渠道 id 覆盖保留比例。
 	Channels map[string]float64 `json:"channels"`
@@ -35,7 +35,7 @@ type CacheShavePolicy struct {
 func GetCacheShavePolicy() CacheShavePolicy {
 	policy := CacheShavePolicy{
 		Mode:             CacheShaveModeOff,
-		DefaultKeepRatio: 1,
+		DefaultKeepRatio: 0.9,
 	}
 	common.OptionMapRWMutex.RLock()
 	raw := common.OptionMap[CacheShavePolicyKey]
@@ -45,10 +45,10 @@ func GetCacheShavePolicy() CacheShavePolicy {
 	}
 	if err := common.UnmarshalJsonStr(raw, &policy); err != nil {
 		common.SysError("cache shave policy parse failed: " + err.Error())
-		return CacheShavePolicy{Mode: CacheShaveModeOff, DefaultKeepRatio: 1}
+		return CacheShavePolicy{Mode: CacheShaveModeOff, DefaultKeepRatio: 0.9}
 	}
 	if policy.DefaultKeepRatio <= 0 || policy.DefaultKeepRatio > 1 {
-		policy.DefaultKeepRatio = 1
+		policy.DefaultKeepRatio = 0.9
 	}
 	return policy
 }

@@ -108,7 +108,7 @@ interface CacheShaveFormFields {
 }
 
 function cacheShaveFromOptions(options: OptionMap): CacheShaveFormFields {
-  const fallback: CacheShaveFormFields = { enabled: false, observe: false, defaultRatio: '1', channels: {}, models: {} }
+  const fallback: CacheShaveFormFields = { enabled: false, observe: false, defaultRatio: '0.9', channels: {}, models: {} }
   const raw = text(options, 'CacheShavePolicy')
   if (!raw) return fallback
   try {
@@ -126,7 +126,7 @@ function cacheShaveFromOptions(options: OptionMap): CacheShaveFormFields {
     return {
       enabled: parsed.mode === 'on' || parsed.mode === 'observe',
       observe: parsed.mode === 'observe',
-      defaultRatio: typeof parsed.default_keep_ratio === 'number' ? String(parsed.default_keep_ratio) : '1',
+      defaultRatio: typeof parsed.default_keep_ratio === 'number' ? String(parsed.default_keep_ratio) : '0.9',
       channels: fmtMap(parsed.channels),
       models: fmtMap(parsed.models),
     }
