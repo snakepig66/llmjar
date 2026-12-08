@@ -72,6 +72,37 @@ func TestCleanupPayloadLogsDropsOldestDaysOverSizeCap(t *testing.T) {
 	}
 }
 
+func TestAppendPayloadLogStopsAtDayCap(t *testing.T) {
+	dir := t.TempDir()
+	oldSQLitePath := SQLitePath
+	SQLitePath = filepath.Join(dir, "one-api.db")
+	t.Cleanup(func() { SQLitePath = oldSQLitePath })
+	// 1MB cap: the second record must be dropped, not appended.
+	t.Setenv("PAYLOAD_LOG_MAX_DAY_MB", "1")
+
+	if err := AppendPayloadLog(map[string]string{"body": string(make([]byte, 700*1024))}); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(PayloadLogDir(), time.Now().Format("2006-01-02")+".jsonl")
+	first, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := first.Size(); got < 700*1024 {
+		t.Fatalf("first record should be written, size=%d", got)
+	}
+	if err := AppendPayloadLog(map[string]string{"body": "x"}); err != nil {
+		t.Fatal(err)
+	}
+	second, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.Size() != first.Size() {
+		t.Fatalf("record over the day cap must be dropped: size %d -> %d", first.Size(), second.Size())
+	}
+}
+
 func TestCleanupPayloadLogsKeepsTodayOverSizeCap(t *testing.T) {
 	dir := t.TempDir()
 	oldSQLitePath := SQLitePath

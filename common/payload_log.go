@@ -14,7 +14,22 @@ var PayloadLogEnabled bool
 var (
 	payloadCleanupMu  sync.Mutex
 	payloadCleanupDay string
+
+	// payloadDayCapMu guards the once-per-day "day cap reached" notice so a
+	// capped file does not log an error on every relayed request.
+	payloadDayCapMu   sync.Mutex
+	payloadDayCapDay  string
+	payloadDropped    int64
+	payloadDropNotice bool
 )
+
+// payloadLogMaxDayBytes is the hard per-file cap. A day's file never grows past
+// this, whatever the directory total allows: the total cap deliberately keeps
+// today's file, so without a per-file limit a busy day can fill the disk on its
+// own. 0 disables the cap.
+func payloadLogMaxDayBytes() int64 {
+	return int64(GetEnvOrDefault("PAYLOAD_LOG_MAX_DAY_MB", 256)) * 1024 * 1024
+}
 
 // CleanupPayloadLogs keeps the current day plus the two previous calendar
 // days, and drops the oldest days once the directory exceeds
@@ -108,6 +123,12 @@ func AppendPayloadLog(record any) error {
 		return err
 	}
 	path := filepath.Join(dir, now.Format("2006-01-02")+".jsonl")
+	if maxDay := payloadLogMaxDayBytes(); maxDay > 0 {
+		if !payloadLogDayHasRoom(path, maxDay) {
+			notePayloadLogDayCapped(now)
+			return nil
+		}
+	}
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
 	if err != nil {
 		return err
@@ -115,4 +136,30 @@ func AppendPayloadLog(record any) error {
 	defer f.Close()
 	_, err = f.Write(append(line, '\n'))
 	return err
+}
+
+// payloadLogDayHasRoom reports whether today's file can take another record.
+// The file is opened per write, so a stat here is cheap and cannot race with a
+// long-lived handle.
+func payloadLogDayHasRoom(path string, maxDay int64) bool {
+	info, err := os.Stat(path)
+	if err != nil {
+		return os.IsNotExist(err)
+	}
+	return info.Size() < maxDay
+}
+
+// notePayloadLogDayCapped logs once per calendar day when the per-file cap is
+// hit, then stays quiet: the record is dropped, the relay is unaffected.
+func notePayloadLogDayCapped(now time.Time) {
+	day := now.Format("2006-01-02")
+	payloadDayCapMu.Lock()
+	defer payloadDayCapMu.Unlock()
+	payloadDropped++
+	if payloadDayCapDay == day && payloadDropNotice {
+		return
+	}
+	payloadDayCapDay = day
+	payloadDropNotice = true
+	SysLog(LogText("payload log for %s reached PAYLOAD_LOG_MAX_DAY_MB, dropping further payload records", day))
 }
