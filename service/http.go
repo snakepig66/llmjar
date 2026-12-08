@@ -62,6 +62,10 @@ func IOCopyBytesGracefully(c *gin.Context, src *http.Response, data []byte) {
 		return
 	}
 
+	// Shave the client-visible cache counters before the body length is fixed;
+	// the billing path applies the same policy separately.
+	data = ShaveClientUsageJSONForContext(c, data)
+
 	body := io.NopCloser(bytes.NewBuffer(data))
 
 	// We shouldn't set the header before we parse the response body, because the parse part may fail.

@@ -54,16 +54,18 @@ func cacheShaveCachedTokens(usage *dto.Usage) (int, func(int)) {
 }
 
 // scaleCachedTokenDetails 按同一保留比例缩放缓存明细；明细只用于分层计费，
-// 不同步会让明细之和与削后总数对不上。
-func scaleCachedTokenDetails(details *dto.CachedTokenDetails, keepRatio float64) {
+// 不同步会让明细之和与削后总数对不上。返回传入的指针，调用方据此识别共用
+// 同一明细的多个字段，避免重复缩放。
+func scaleCachedTokenDetails(details *dto.CachedTokenDetails, keepRatio float64) *dto.CachedTokenDetails {
 	if details == nil {
-		return
+		return nil
 	}
 	for _, count := range []*int{details.TextTokens, details.ImageTokens, details.AudioTokens} {
 		if count != nil {
 			*count = int(math.Floor(float64(*count) * keepRatio))
 		}
 	}
+	return details
 }
 
 // applyCacheShave 按当前策略削减 usage 里的缓存读取 tokens，返回记录；
@@ -94,8 +96,9 @@ func applyCacheShave(relayInfo *relaycommon.RelayInfo, usage *dto.Usage) *cacheS
 	}
 	if record.Applied {
 		write(effective)
-		scaleCachedTokenDetails(usage.PromptTokensDetails.CachedTokensDetails, keepRatio)
-		if usage.InputTokensDetails != nil {
+		// 规范化后的 Responses usage 里两处明细可能共用同一个指针，只能缩放一次。
+		scaled := scaleCachedTokenDetails(usage.PromptTokensDetails.CachedTokensDetails, keepRatio)
+		if usage.InputTokensDetails != nil && usage.InputTokensDetails.CachedTokensDetails != scaled {
 			scaleCachedTokenDetails(usage.InputTokensDetails.CachedTokensDetails, keepRatio)
 		}
 	}
