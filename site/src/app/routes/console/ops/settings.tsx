@@ -100,7 +100,6 @@ interface Initial {
 interface CacheShaveFormFields {
   enabled: boolean
   observe: boolean
-  clientVisible: boolean
   defaultRatio: string
   /** key = 渠道ID（字符串），value = 保留比例输入值 */
   channels: Record<string, string>
@@ -109,13 +108,12 @@ interface CacheShaveFormFields {
 }
 
 function cacheShaveFromOptions(options: OptionMap): CacheShaveFormFields {
-  const fallback: CacheShaveFormFields = { enabled: false, observe: false, clientVisible: false, defaultRatio: '0.9', channels: {}, models: {} }
+  const fallback: CacheShaveFormFields = { enabled: false, observe: false, defaultRatio: '0.9', channels: {}, models: {} }
   const raw = text(options, 'CacheShavePolicy')
   if (!raw) return fallback
   try {
     const parsed = JSON.parse(raw) as {
       mode?: string
-      client_visible?: boolean
       default_keep_ratio?: number
       channels?: Record<string, number>
       models?: Record<string, number>
@@ -128,7 +126,6 @@ function cacheShaveFromOptions(options: OptionMap): CacheShaveFormFields {
     return {
       enabled: parsed.mode === 'on' || parsed.mode === 'observe',
       observe: parsed.mode === 'observe',
-      clientVisible: parsed.client_visible === true,
       defaultRatio: typeof parsed.default_keep_ratio === 'number' ? String(parsed.default_keep_ratio) : '0.9',
       channels: fmtMap(parsed.channels),
       models: fmtMap(parsed.models),
@@ -159,7 +156,6 @@ function cacheShaveToPolicy(fields: CacheShaveFormFields): string | null {
   if (!channels || !models) return null
   return JSON.stringify({
     mode: fields.enabled ? (fields.observe ? 'observe' : 'on') : 'off',
-    client_visible: fields.clientVisible,
     default_keep_ratio: defaultRatio,
     channels,
     models,
@@ -723,11 +719,6 @@ function SettingsContent() {
                   label="观察模式（只记录不生效）"
                   checked={cacheShave.observe}
                   onChange={(v) => updateCacheShave({ observe: v })}
-                />
-                <ToggleRow
-                  label="使用方可见（响应里也返回削后值）"
-                  checked={cacheShave.clientVisible}
-                  onChange={(v) => updateCacheShave({ clientVisible: v })}
                 />
                 <div className="grid gap-4 sm:grid-cols-2">
                   <Field label="默认保留比例" htmlFor="set-cache-shave-default" hint="0~1，例如 0.5 = 上报的缓存 tokens 只认一半；1 = 不削">

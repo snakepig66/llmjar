@@ -28,10 +28,6 @@ type CacheShavePolicy struct {
 	Channels map[string]float64 `json:"channels"`
 	// Models 按请求的原始模型名覆盖保留比例。
 	Models map[string]float64 `json:"models"`
-	// ClientVisible 控制是否把削后值写回返回给使用方的响应体。默认 false：
-	// 只改计费与日志口径，使用方看到的仍是上游原值，所以升级二进制对使用方
-	// 无感；开启后使用方看到的是与计费一致的削后值。开关随时可改，无需重启。
-	ClientVisible bool `json:"client_visible"`
 }
 
 // GetCacheShavePolicy 从 OptionMap 读取当前策略；未配置或解析失败时返回

@@ -69,13 +69,13 @@ func buildCacheShaveClientDetailPaths(bases ...string) []string {
 }
 
 // CacheShaveKeepRatioForContext 返回当前请求客户端响应应使用的保留比例。
-// 只在策略开启、客户端可见开关打开且能确定渠道时生效；其余情况返回 1（不削）。
+// 与计费同源：总开关打开且命中倍率时才削，关闭时客户端看到的就是上游原值。
 func CacheShaveKeepRatioForContext(c *gin.Context) float64 {
 	if c == nil {
 		return 1
 	}
 	policy := setting.GetCacheShavePolicy()
-	if policy.Mode != setting.CacheShaveModeOn || !policy.ClientVisible {
+	if policy.Mode != setting.CacheShaveModeOn {
 		return 1
 	}
 	channelId := common.GetContextKeyInt(c, constant.ContextKeyChannelId)

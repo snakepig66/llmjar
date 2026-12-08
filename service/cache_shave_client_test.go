@@ -8,7 +8,6 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/dto"
-	"github.com/QuantumNous/new-api/setting"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -87,7 +86,7 @@ func TestCacheShaveKeepRatioForContext(t *testing.T) {
 		return c
 	}
 
-	setCacheShaveOption(t, `{"mode":"on","client_visible":true,"default_keep_ratio":1,"channels":{"52":0.97}}`)
+	setCacheShaveOption(t, `{"mode":"on","default_keep_ratio":1,"channels":{"52":0.97}}`)
 	c := newCtx()
 	common.SetContextKey(c, constant.ContextKeyChannelId, 52)
 	common.SetContextKey(c, constant.ContextKeyOriginalModel, "m")
@@ -96,26 +95,22 @@ func TestCacheShaveKeepRatioForContext(t *testing.T) {
 	// No channel in context: not a relay request, do not shave.
 	assert.Equal(t, 1.0, CacheShaveKeepRatioForContext(newCtx()))
 
-	// Policy off: no shave.
-	setCacheShaveOption(t, `{"mode":"off","client_visible":true,"default_keep_ratio":0.97}`)
+	// Policy off: neither billing nor the client response is shaved, so usage
+	// stays at the upstream value end to end.
+	setCacheShaveOption(t, `{"mode":"off","default_keep_ratio":0.97}`)
 	assert.Equal(t, 1.0, CacheShaveKeepRatioForContext(c))
-
-	// Client-visible switch off (the default): billing still shaves, the
-	// response body keeps the upstream value, so a binary upgrade is invisible
-	// to consumers.
-	setCacheShaveOption(t, `{"mode":"on","default_keep_ratio":1,"channels":{"52":0.97}}`)
-	assert.Equal(t, 1.0, CacheShaveKeepRatioForContext(c))
-	assert.False(t, setting.GetCacheShavePolicy().ClientVisible)
-	// Billing is unaffected by the switch.
 	usage := &dto.Usage{}
 	usage.PromptTokensDetails.CachedTokens = 8000
-	record := applyCacheShave(cRelayInfo(52), usage)
-	if assert.NotNil(t, record) {
-		assert.Equal(t, 7760, usage.PromptTokensDetails.CachedTokens)
-	}
+	assert.Nil(t, applyCacheShave(cRelayInfo(52), usage))
+	assert.Equal(t, 8000, usage.PromptTokensDetails.CachedTokens)
+
+	// Policy on: billing and the client response shave by the same ratio.
+	setCacheShaveOption(t, `{"mode":"on","default_keep_ratio":1,"channels":{"52":0.97}}`)
+	assert.Equal(t, 0.97, CacheShaveKeepRatioForContext(c))
+	assert.NotNil(t, applyCacheShave(cRelayInfo(52), usage))
+	assert.Equal(t, 7760, usage.PromptTokensDetails.CachedTokens)
 
 	// Channel without an override and default 1: no shave.
-	setCacheShaveOption(t, `{"mode":"on","client_visible":true,"default_keep_ratio":1,"channels":{"52":0.97}}`)
 	other := newCtx()
 	common.SetContextKey(other, constant.ContextKeyChannelId, 53)
 	common.SetContextKey(other, constant.ContextKeyOriginalModel, "m")
