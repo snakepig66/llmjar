@@ -1,6 +1,7 @@
 package service
 
 import (
+	"fmt"
 	"net/http"
 	"time"
 
@@ -82,6 +83,39 @@ func isUpstreamRefusal(err *types.NewAPIError) bool {
 		return true
 	}
 	return err.GetErrorType() == types.ErrorTypeUpstreamError
+}
+
+// RetryableEmptyStreamError reports a streaming attempt that ended abnormally
+// before any payload reached the client. Only SSE headers, keep-alive comments
+// and at most one pre-content frame (the assistant role) can have been written
+// in that case, so the request may still succeed on another channel instead of
+// returning an empty failed stream. Any output token or more than one forwarded
+// frame means the client already holds part of the answer; no retry is offered.
+func RetryableEmptyStreamError(c *gin.Context, info *relaycommon.RelayInfo, completionTokens int) *types.NewAPIError {
+	if c == nil || info == nil || !info.IsStream || info.StreamStatus == nil {
+		return nil
+	}
+	if c.Request == nil || c.Request.Context().Err() != nil {
+		return nil
+	}
+	if completionTokens > 0 || info.SendResponseCount > 1 {
+		return nil
+	}
+	status := info.StreamStatus
+	switch status.EndReason {
+	case relaycommon.StreamEndReasonEOF, relaycommon.StreamEndReasonScannerErr:
+	default:
+		return nil
+	}
+	if status.ResponseOutcome() == string(relaycommon.ResponseOutcomeCompleted) {
+		return nil
+	}
+	logger.LogWarn(c, common.LogText("upstream stream ended before output (reason=%s, received=%d, sent=%d), retrying another channel", status.EndReason, info.ReceivedResponseCount, info.SendResponseCount))
+	return types.NewErrorWithStatusCode(
+		fmt.Errorf("upstream stream ended before output (reason=%s)", status.EndReason),
+		types.ErrorCodeEmptyResponse,
+		http.StatusBadGateway,
+	)
 }
 
 func ProcessChannelError(c *gin.Context, channelError types.ChannelError, err *types.NewAPIError, relayInfo *relaycommon.RelayInfo) {

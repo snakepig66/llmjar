@@ -175,6 +175,12 @@ func TextHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *types
 		return newApiErr
 	}
 
+	// An upstream that closes the stream before any output is safe to retry:
+	// no payload bytes reached the client, so another channel may still serve it.
+	if streamErr := service.RetryableEmptyStreamError(c, info, usage.(*dto.Usage).CompletionTokens); streamErr != nil {
+		return streamErr
+	}
+
 	var containAudioTokens = usage.(*dto.Usage).CompletionTokenDetails.AudioTokens > 0 || usage.(*dto.Usage).PromptTokensDetails.AudioTokens > 0
 	var containsAudioRatios = ratio_setting.ContainsAudioRatio(info.OriginModelName) || ratio_setting.ContainsAudioCompletionRatio(info.OriginModelName)
 

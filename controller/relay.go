@@ -70,6 +70,27 @@ func geminiRelayHandler(c *gin.Context, info *relaycommon.RelayInfo) *types.NewA
 	return err
 }
 
+// responseCommitted reports whether any response body byte has reached the
+// client. SSE headers (and keep-alive comments buffered before the first frame)
+// do not commit the body, so a stream that ended before its first payload frame
+// can still be retried on another channel.
+func responseCommitted(c *gin.Context) bool {
+	if c == nil || c.Writer == nil || !c.Writer.Written() {
+		return false
+	}
+	return c.Writer.Size() > 0
+}
+
+// allowsEmptyStreamRetry reports whether the previous attempt failed before
+// delivering payload. In that case at most one pre-content frame (the assistant
+// role) reached the client, so it must not block the retry even though the body
+// is technically non-empty. RetryableEmptyStreamError only produces this error
+// under the same conditions.
+func allowsEmptyStreamRetry(err *types.NewAPIError, info *relaycommon.RelayInfo) bool {
+	return err != nil && err.GetErrorCode() == types.ErrorCodeEmptyResponse &&
+		info != nil && info.IsStream && info.SendResponseCount <= 1
+}
+
 func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 
 	requestId := c.GetString(common.RequestIdKey)
@@ -193,10 +214,11 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		relayInfo.PerformanceBusinessRejection = false
 		relayInfo.PerformanceOutputTokens = 0
 		relayInfo.RetryIndex = retryParam.GetRetry()
-		// once the first response bytes (or stream headers) reached the
-		// client, a request must not switch channels/suppliers. The
-		// previous attempt already committed the response; return its error.
-		if retryParam.GetRetry() > 0 && c.Writer.Written() {
+		// Once response body bytes reached the client, a request must not
+		// switch channels/suppliers. The empty-stream retry is the one
+		// exception: only a pre-content frame was written, which the next
+		// attempt supersedes.
+		if retryParam.GetRetry() > 0 && responseCommitted(c) && !allowsEmptyStreamRetry(newAPIError, relayInfo) {
 			break
 		}
 		channel, channelErr := getChannel(c, relayInfo, retryParam)
@@ -244,9 +266,10 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		relayInfo.LastError = newAPIError
 
 		decision := service.DecideRelayRetry(c, newAPIError, retryBudget-retryParam.GetRetry())
-		// a response already committed to the client must not be retried
-		// on another channel. Record the reason so the policy log is clear.
-		if decision.Action == "retry" && c.Writer.Written() {
+		// A response whose body bytes already reached the client must not be
+		// retried on another channel, except the empty-stream case where only a
+		// pre-content frame was sent. Record the reason so the policy log is clear.
+		if decision.Action == "retry" && responseCommitted(c) && !allowsEmptyStreamRetry(newAPIError, relayInfo) {
 			decision = service.PolicyDecision{Action: "stop", Reason: "response_already_committed", Source: "gateway"}
 		}
 		// MP-HOOK: marketplace hop budget — at most 2 listing switches plus 1 in-place retry (§4.4 C, §3.7)
