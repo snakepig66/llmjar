@@ -1,6 +1,29 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
-  <rect width="32" height="32" rx="8" fill="#4D6BFE"/>
-  <rect x="11.5" y="6.5" width="9" height="3" rx="1.5" fill="#fff"/>
-  <rect x="8.75" y="11.25" width="14.5" height="14.5" rx="4.5" fill="none" stroke="#fff" stroke-width="2.5"/>
-  <circle cx="16" cy="18.5" r="2.75" fill="#fff"/>
+  <defs>
+    <linearGradient id="llmjar-bg" x1="2" y1="0" x2="30" y2="32" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#141C30"/>
+      <stop offset="52%" stop-color="#0B0F19"/>
+      <stop offset="100%" stop-color="#13214A"/>
+    </linearGradient>
+    <radialGradient id="llmjar-glow" cx="25" cy="26" r="20" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3B5BFF" stop-opacity="0.46"/>
+      <stop offset="100%" stop-color="#3B5BFF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="llmjar-rim" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fff" stop-opacity="0.28"/>
+      <stop offset="60%" stop-color="#fff" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#637DFF" stop-opacity="0.26"/>
+    </linearGradient>
+    <linearGradient id="llmjar-spark" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#B8CEFF"/>
+      <stop offset="45%" stop-color="#6B8BFF"/>
+      <stop offset="100%" stop-color="#3B5BFF"/>
+    </linearGradient>
+  </defs>
+  <rect width="32" height="32" rx="9" fill="url(#llmjar-bg)"/>
+  <rect width="32" height="32" rx="9" fill="url(#llmjar-glow)"/>
+  <rect x="0.65" y="0.65" width="30.7" height="30.7" rx="8.35" fill="none" stroke="url(#llmjar-rim)" stroke-width="1.1"/>
+  <path d="M 9.5 15.2 V 18.8 C 9.5 22.7 12.2 25.2 16 25.2 C 19.8 25.2 22.5 22.7 22.5 18.8 V 8.4" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/>
+  <path fill="url(#llmjar-spark)" fill-opacity="0.92" d="M 12.3 18.8 C 13.7 19.8 14.9 18.3 16.2 18.6 C 17.5 18.9 18.4 19.8 19.7 18.8 C 19.5 21.3 18.0 22.4 16 22.4 C 14.0 22.4 12.5 21.3 12.3 18.8 Z"/>
+  <path fill="url(#llmjar-spark)" d="M 11.6 5.9 Q 12.15 8.65 14.9 9.2 Q 12.15 9.75 11.6 12.5 Q 11.05 9.75 8.3 9.2 Q 11.05 8.65 11.6 5.9 Z"/>
 </svg>
