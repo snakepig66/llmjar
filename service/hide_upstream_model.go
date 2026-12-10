@@ -5,6 +5,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/marketplace"
 
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
@@ -15,8 +16,12 @@ import (
 // a non-stream JSON response with the model name the buyer requested. Only
 // response identity paths are changed; arbitrary JSON nested in
 // message content is left alone.
+//
+// Marketplace requests are skipped: their own response writer rewrites the
+// model and must observe the raw upstream declaration first so the settlement
+// record and the fingerprint anomaly check keep the upstream name.
 func HideUpstreamModelNameForContext(c *gin.Context, payload []byte) []byte {
-	if c == nil || len(payload) == 0 {
+	if c == nil || len(payload) == 0 || marketplace.HasModelRewrite(c) {
 		return payload
 	}
 	trimmed := bytes.TrimSpace(payload)
@@ -51,7 +56,7 @@ func HideUpstreamModelNameForContext(c *gin.Context, payload []byte) []byte {
 // HideUpstreamModelNameSSEForContext applies the same replacement to every
 // JSON object carried by SSE `data:` lines in one write.
 func HideUpstreamModelNameSSEForContext(c *gin.Context, payload []byte) []byte {
-	if c == nil || len(payload) == 0 {
+	if c == nil || len(payload) == 0 || marketplace.HasModelRewrite(c) {
 		return payload
 	}
 	lines := bytes.Split(payload, []byte("\n"))

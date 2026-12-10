@@ -126,6 +126,21 @@ func TestModelRewriteVersionSuffixJSON(t *testing.T) {
 	}
 }
 
+// Gemini-native responses declare the upstream model under `modelVersion`;
+// it must be rewritten under the same key and still be observed raw.
+func TestModelRewriteGeminiModelVersion(t *testing.T) {
+	c, rec := newRewriteTestContext(t)
+	installModelRewrite(c, "glm-5.3", "gemini-2.5-pro")
+
+	_, err := c.Writer.Write([]byte(`{"modelVersion":"gemini-2.5-pro","candidates":[]}`))
+	require.NoError(t, err)
+
+	assert.Equal(t, `{"modelVersion":"glm-5.3","candidates":[]}`, rec.Body.String())
+	upstream, anomaly := responseIdentityFromContext(c)
+	assert.Equal(t, "gemini-2.5-pro", upstream)
+	assert.False(t, anomaly)
+}
+
 // Suffix matching is prefix-bounded: a name that merely starts with the
 // registered upstream id but continues without a separator is not a date suffix;
 // it is rewritten to the requested standard name and recorded as an anomaly.

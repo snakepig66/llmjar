@@ -44,8 +44,10 @@ const dateSuffixExpr = `(?:[-_.@/]\d{4,8}(?:[-_.]\d{1,2}){0,2})?`
 
 var (
 	dateSuffixPattern = regexp.MustCompile(`^` + dateSuffixExpr + `$`)
-	// modelValuePattern reads every JSON model value in one body chunk.
-	modelValuePattern = regexp.MustCompile(`"model"\s*:\s*"([^"]*)"`)
+	// modelValuePattern reads every JSON model value in one body chunk. It
+	// captures the key as well so Gemini-native `modelVersion` responses are
+	// rewritten under their own key instead of being relabelled as `model`.
+	modelValuePattern = regexp.MustCompile(`"(model|modelVersion)"\s*:\s*"([^"]*)"`)
 	// systemFingerprintPattern removes system_fingerprint together with its
 	// separating comma so the surrounding JSON stays valid. Escaped quotes
 	// (for example inside a content string) do not match.
@@ -106,13 +108,14 @@ func (w *modelRewriteWriter) setUpstream(names ...string) {
 func (w *modelRewriteWriter) rewrite(data []byte) []byte {
 	out := modelValuePattern.ReplaceAllFunc(data, func(match []byte) []byte {
 		sub := modelValuePattern.FindSubmatch(match)
-		if len(sub) < 2 {
+		if len(sub) < 3 {
 			return match
 		}
-		val := string(sub[1])
+		key := string(sub[1])
+		val := string(sub[2])
 		w.observeModel(val)
 		if w.standard != "" {
-			return []byte(`"model":"` + w.standard + `"`)
+			return []byte(`"` + key + `":"` + w.standard + `"`)
 		}
 		return match
 	})
