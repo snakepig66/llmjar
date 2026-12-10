@@ -63,19 +63,31 @@ func TestResponseModelComparisonAndLog(t *testing.T) {
 			}
 			other := service.GenerateTextOtherInfo(c, info, 1, 1, 1, 0, 0, 0, 1)
 			var stored struct {
-				ResponseModel *relaycommon.ResponseModel `json:"response_model"`
+				AdminInfo struct {
+					ResponseModel *relaycommon.ResponseModel `json:"response_model"`
+					UpstreamModel string                     `json:"upstream_model_name"`
+				} `json:"admin_info"`
 			}
 			require.NoError(t, common.UnmarshalJsonStr(other.JSONString(), &stored))
 			if tc.returned == "" {
-				assert.Nil(t, stored.ResponseModel)
+				assert.Nil(t, stored.AdminInfo.ResponseModel)
 				return
 			}
-			require.NotNil(t, stored.ResponseModel)
+			require.NotNil(t, stored.AdminInfo.ResponseModel)
+			// Operator diagnostics are stored under admin_info only; they
+			// must not appear anywhere in the user-visible JSON.
+			assert.Equal(t, "mapped", stored.AdminInfo.UpstreamModel)
 			assert.Equal(t, &relaycommon.ResponseModel{
 				RequestedModel: "requested", UpstreamModel: "mapped", ReturnedModel: tc.returned,
-			}, stored.ResponseModel)
+			}, stored.AdminInfo.ResponseModel)
+			assert.Contains(t, other.JSONString(), `"admin_info"`)
+			userView := other.Snapshot()
+			delete(userView, "admin_info")
+			userJSON, err := common.Marshal(userView)
+			require.NoError(t, err)
+			assert.NotContains(t, string(userJSON), `"`+tc.returned+`"`)
 			assert.NotContains(t, other.JSONString(), "mismatch")
-			assert.Equal(t, tc.mismatch, stored.ResponseModel.Mismatch())
+			assert.Equal(t, tc.mismatch, stored.AdminInfo.ResponseModel.Mismatch())
 			assert.Equal(t, "mapped", info.UpstreamModelName)
 		})
 	}
@@ -107,10 +119,17 @@ func TestResponseModelLogOmitsUnchangedModel(t *testing.T) {
 			other := service.GenerateTextOtherInfo(c, info, 1, 1, 1, 0, 0, 0, 1)
 			require.NotNil(t, info.ResponseModel)
 			assert.Equal(t, float64(1), other.Snapshot()["model_ratio"])
+			snapshot := other.Snapshot()
+			assert.NotContains(t, snapshot, "response_model")
+			assert.NotContains(t, snapshot, "upstream_model_name")
 			if tc.record {
-				assert.Equal(t, *info.ResponseModel, other.Snapshot()["response_model"])
+				adminInfo, ok := snapshot["admin_info"].(map[string]any)
+				require.True(t, ok)
+				assert.Equal(t, *info.ResponseModel, adminInfo["response_model"])
 			} else {
-				assert.NotContains(t, other.Snapshot(), "response_model")
+				if adminInfo, ok := snapshot["admin_info"].(map[string]any); ok {
+					assert.NotContains(t, adminInfo, "response_model")
+				}
 			}
 		})
 	}
@@ -232,7 +251,11 @@ func TestResponseModelHandlersCaptureBeforeConversion(t *testing.T) {
 			assert.Equal(t, &relaycommon.ResponseModel{RequestedModel: "requested", UpstreamModel: "mapped", ReturnedModel: "returned"}, info.ResponseModel)
 			assert.True(t, info.ResponseModel.Mismatch())
 			other := service.GenerateTextOtherInfo(c, info, 1, 1, 1, 0, 0, 0, 1)
-			assert.Equal(t, *info.ResponseModel, other.Snapshot()["response_model"])
+			snapshot := other.Snapshot()
+			assert.NotContains(t, snapshot, "response_model")
+			adminInfo, ok := snapshot["admin_info"].(map[string]any)
+			require.True(t, ok)
+			assert.Equal(t, *info.ResponseModel, adminInfo["response_model"])
 		})
 	}
 }

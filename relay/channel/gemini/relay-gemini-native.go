@@ -16,6 +16,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
+	"github.com/tidwall/sjson"
 )
 
 func GeminiTextGenerationHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Response) (*dto.Usage, *types.NewAPIError) {
@@ -48,6 +49,12 @@ func GeminiTextGenerationHandler(c *gin.Context, info *relaycommon.RelayInfo, re
 
 	// 计算使用量（优先上游 UsageMetadata，缺失时本地估算并保留 Gemini 计费语义）
 	usage := buildUsageFromGeminiResponse(c, info, &geminiResponse)
+
+	if outward := info.OutwardModelName(); outward != "" && gjson.GetBytes(responseBody, "modelVersion").Exists() {
+		if patched, err := sjson.SetBytes(responseBody, "modelVersion", outward); err == nil {
+			responseBody = patched
+		}
+	}
 
 	service.IOCopyBytesGracefully(c, resp, responseBody)
 

@@ -167,6 +167,41 @@ func TestLegacyLogOtherVisibilityIsRoleSeparated(t *testing.T) {
 	})
 }
 
+func TestUpstreamModelIdentityIsHiddenFromUsers(t *testing.T) {
+	other := common.MapToJsonStr(map[string]any{
+		"model_name":          "deepseek-v4.1-flash-1017",
+		"upstream_model_name": "opendesign/deepseek-v4.1-flash",
+		"response_model": map[string]any{
+			"requested_model": "deepseek-v4.1-flash-1017",
+			"upstream_model":  "opendesign/deepseek-v4.1-flash",
+			"returned_model":  "opendesign/deepseek-v4.1-flash",
+		},
+	})
+
+	t.Run("user", func(t *testing.T) {
+		logs := []*Log{{Other: other}}
+		formatUserLogs(logs, 0)
+
+		parsed, err := common.StrToMap(logs[0].Other)
+		require.NoError(t, err)
+		assert.NotContains(t, parsed, "upstream_model_name")
+		assert.NotContains(t, parsed, "response_model")
+		assert.NotContains(t, logs[0].Other, "opendesign")
+	})
+
+	t.Run("admin", func(t *testing.T) {
+		logs := []*Log{{Other: other}}
+		FormatAdminLogs(logs)
+
+		parsed, err := common.StrToMap(logs[0].Other)
+		require.NoError(t, err)
+		// Legacy top-level upstream diagnostics are hidden from users but
+		// admin/root projections still retain them for operations.
+		assert.Equal(t, "opendesign/deepseek-v4.1-flash", parsed["upstream_model_name"])
+		assert.Contains(t, parsed, "response_model")
+	})
+}
+
 func TestLegacyRejectReasonDoesNotOverrideScopedValue(t *testing.T) {
 	other := common.MapToJsonStr(map[string]any{
 		"reject_reason": "legacy-value",

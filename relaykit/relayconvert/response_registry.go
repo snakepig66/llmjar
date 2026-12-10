@@ -1180,9 +1180,6 @@ func outwardResponseModel(info convmeta.Meta) string {
 	if info.GetOriginModelName() != "" {
 		return info.GetOriginModelName()
 	}
-	if info.HasChannelMeta() {
-		return info.GetUpstreamModelName()
-	}
 	return ""
 }
 

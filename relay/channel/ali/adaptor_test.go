@@ -463,9 +463,10 @@ func TestMultimodalEmbeddingResponse(t *testing.T) {
 			w := httptest.NewRecorder()
 			c, _ := gin.CreateTestContext(w)
 			info := &relaycommon.RelayInfo{
-				RelayMode:   constant.RelayModeEmbeddings,
-				RelayFormat: types.RelayFormatEmbedding,
-				ChannelMeta: &relaycommon.ChannelMeta{UpstreamModelName: tt.model},
+				RelayMode:       constant.RelayModeEmbeddings,
+				RelayFormat:     types.RelayFormatEmbedding,
+				OriginModelName: tt.model,
+				ChannelMeta:     &relaycommon.ChannelMeta{UpstreamModelName: tt.model},
 			}
 			info.SetEstimatePromptTokens(tt.estimate)
 			resp := &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(tt.body))}

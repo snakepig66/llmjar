@@ -18,11 +18,16 @@ const (
 
 // legacySensitiveLogOtherKeys are historical top-level fields that must never
 // be written via SetPublic and must be stripped from user-visible projections.
+// Upstream model identity is also stripped from user projections: the mapped
+// upstream name and the model an upstream declared in its response are
+// operator diagnostics, not part of the buyer-facing_model record.
 var legacySensitiveLogOtherKeys = []string{
 	"channel_id",
 	"channel_name",
 	"channel_type",
 	"reject_reason",
+	"upstream_model_name",
+	"response_model",
 }
 
 type logOtherVisibility int

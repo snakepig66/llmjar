@@ -856,6 +856,13 @@ func (info *RelayInfo) GetOriginModelName() string {
 	return info.OriginModelName
 }
 
+// OutwardModelName is the only model identity handlers may synthesize into a
+// downstream response. UpstreamModelName remains the routing/request identity
+// and must never be used as the client-visible response model.
+func (info *RelayInfo) OutwardModelName() string {
+	return info.GetOriginModelName()
+}
+
 // GetBillingModelName returns the effective pricing identity without changing
 // either the client-visible model or the model sent to the selected channel.
 func (info *RelayInfo) GetBillingModelName() string {

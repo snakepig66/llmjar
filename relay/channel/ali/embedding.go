@@ -182,7 +182,7 @@ func MultimodalEmbeddingHandler(c *gin.Context, resp *http.Response, info *relay
 	embeddingResponse := dto.EmbeddingResponse{
 		Object: "list",
 		Data:   data,
-		Model:  info.UpstreamModelName,
+		Model:  info.OutwardModelName(),
 		Usage:  usage,
 	}
 
