@@ -21,9 +21,14 @@ import (
 
 var commonGroupCol string
 var commonKeyCol string
+
+//lint:ignore U1000 Dialect-safe SQL true literal documented by AGENTS.md for raw SQL fallbacks.
 var commonTrueVal string
+
+//lint:ignore U1000 Dialect-safe SQL false literal documented by AGENTS.md for raw SQL fallbacks.
 var commonFalseVal string
 
+//lint:ignore U1000 Dialect-safe log-table key column documented by AGENTS.md for raw SQL fallbacks.
 var logKeyCol string
 var logGroupCol string
 

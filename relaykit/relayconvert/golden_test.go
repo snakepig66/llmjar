@@ -317,6 +317,43 @@ func TestGoldenRequestConversionMatrix(t *testing.T) {
 	}
 }
 
+// TestGoldenRequestExplicitZeroScalars pins the most behavior-critical optional
+// scalar conversion: a client that sends explicit zeros and stream:false must
+// have those values forwarded upstream, never replaced by a provider default.
+// The full presence matrix across sources and targets lives in
+// optional_scalar_contract_test.go; this snapshot pins the exact wire shape.
+func TestGoldenRequestExplicitZeroScalars(t *testing.T) {
+	request := &dto.GeneralOpenAIRequest{}
+	mustUnmarshalFixture(`{
+		"model": "gpt-test",
+		"max_tokens": 0,
+		"stream": false,
+		"temperature": 0,
+		"top_p": 0,
+		"top_k": 0,
+		"seed": 0,
+		"frequency_penalty": 0,
+		"presence_penalty": 0,
+		"messages": [{"role": "user", "content": "Hello"}]
+	}`, request)
+
+	meta := goldenInfo().(*convmeta.Values)
+	meta.Options.Claude.DefaultMaxTokens = func(string) int { return 256 }
+
+	for _, target := range []types.RelayFormat{
+		types.RelayFormatClaude,
+		types.RelayFormatGemini,
+		types.RelayFormatOpenAIResponses,
+	} {
+		name := fmt.Sprintf("request/openai_zero_scalars_to_%s", target)
+		t.Run(name, func(t *testing.T) {
+			result, err := ConvertRequest(nil, meta, target, deepCopyFixture(t, request))
+			require.NoError(t, err)
+			checkGolden(t, name, marshalGolden(t, result.Value))
+		})
+	}
+}
+
 func TestGoldenResponseConversionMatrix(t *testing.T) {
 	responses := fixtureResponses()
 	for _, from := range allFormats() {
@@ -376,10 +413,6 @@ func TestGoldenStreamConversionMatrix(t *testing.T) {
 // ---------------------------------------------------------------------------
 // Fixture helpers
 // ---------------------------------------------------------------------------
-
-func rawJSON(s string) json.RawMessage {
-	return json.RawMessage(s)
-}
 
 // deepCopyFixture guards against converters mutating shared fixture state
 // between subtests (JSON round-trip through the concrete type).

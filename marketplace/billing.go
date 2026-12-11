@@ -87,12 +87,12 @@ type BillingSession struct {
 	// remain_quota must move with the same lifecycle as the wallet freeze —
 	// otherwise the per-key spend cap never triggers and the trust-bypass
 	// predicate (service/billing_session.go) reads a stale balance.
-	tokenId       int
-	tokenKey      string
+	tokenId        int
+	tokenKey       string
 	tokenUnlimited bool
-	isPlayground  bool
-	tokenConsumed int // amount already debited from tokens.remain_quota
-	mu            sync.Mutex
+	isPlayground   bool
+	tokenConsumed  int // amount already debited from tokens.remain_quota
+	mu             sync.Mutex
 }
 
 // ErrTokenQuotaExceeded is returned by AttachToken/Reserve when the mp key's

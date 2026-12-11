@@ -17,9 +17,9 @@ var (
 
 	// payloadDayCapMu guards the once-per-day "day cap reached" notice so a
 	// capped file does not log an error on every relayed request.
-	payloadDayCapMu   sync.Mutex
-	payloadDayCapDay  string
-	payloadDropped    int64
+	payloadDayCapMu  sync.Mutex
+	payloadDayCapDay string
+
 	payloadDropNotice bool
 )
 
@@ -155,7 +155,6 @@ func notePayloadLogDayCapped(now time.Time) {
 	day := now.Format("2006-01-02")
 	payloadDayCapMu.Lock()
 	defer payloadDayCapMu.Unlock()
-	payloadDropped++
 	if payloadDayCapDay == day && payloadDropNotice {
 		return
 	}

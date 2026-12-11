@@ -252,7 +252,7 @@ test('models published under another name show that name as a badge next to the 
   expect(screen.queryByLabelText(/Published as o3/)).not.toBeInTheDocument()
 })
 
-test('long model names remain fully labeled and selectable in a container-responsive list', async () => {
+test('long model names remain fully labeled and selectable in a viewport-responsive list', async () => {
   const user = userEvent.setup()
   const model = 'gpt-4.1-mini-deployment-with-a-long-region-name-2025-04-14'
   const onChange = vi.fn()
@@ -266,11 +266,15 @@ test('long model names remain fully labeled and selectable in a container-respon
     />
   )
   const checkbox = screen.getByRole('checkbox', { name: model })
+  // Container queries make the drawer-embedded category collapse to zero
+  // inline size, which shatters long model names. The grid intentionally uses
+  // the viewport breakpoint instead (see fix(channels): stop model names
+  // wrapping one character per line in the edit drawer).
   const category = checkbox.closest('[data-slot="collapsible"]')
-  expect(category).toHaveClass('@container')
+  expect(category).not.toHaveClass('@container')
   const grid = checkbox.parentElement?.parentElement
-  expect(grid).toHaveClass('@lg:grid-cols-2')
-  expect(grid).not.toHaveClass('sm:grid-cols-2')
+  expect(grid).toHaveClass('sm:grid-cols-2')
+  expect(grid).not.toHaveClass('@lg:grid-cols-2')
   expect(screen.getByText(model)).toBeVisible()
   await user.click(checkbox)
   expect(onChange).toHaveBeenCalledWith([model])

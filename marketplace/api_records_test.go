@@ -470,16 +470,16 @@ func TestApiRecordActiveSessionInProgress(t *testing.T) {
 
 	// Seed one completed request
 	seedRequest(t, f.db, Request{
-		RequestID:        "req-done",
-		BuyerUserID:      buyer,
-		SellerID:         seller,
-		ListingID:        listingID,
-		Model:            "deepseek-flash",
-		InputTokens:      100,
-		OutputTokens:     50,
-		TotalDebitMicro:  1000,
-		Status:           "success",
-		CreatedAt:        time.Now().Add(-time.Minute),
+		RequestID:       "req-done",
+		BuyerUserID:     buyer,
+		SellerID:        seller,
+		ListingID:       listingID,
+		Model:           "deepseek-flash",
+		InputTokens:     100,
+		OutputTokens:    50,
+		TotalDebitMicro: 1000,
+		Status:          "success",
+		CreatedAt:       time.Now().Add(-time.Minute),
 	})
 
 	// Register an active in-flight session

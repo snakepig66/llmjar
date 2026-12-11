@@ -198,14 +198,6 @@ func runJobLoop(name string, interval time.Duration, stop <-chan struct{}, fn fu
 	}
 }
 
-// canaryStats is the success-rate sample for one canary listing over the
-// promotion window.
-type canaryStats struct {
-	listingID int64
-	total     int64
-	success   int64
-}
-
 // canarySuccessRate returns the success rate in thousandths (0..1000) of a
 // sample, or -1 when the sample is empty.
 func canarySuccessRate(total, success int64) int64 {

@@ -116,10 +116,10 @@ func GetChannelTokenStats(c *gin.Context) {
 			"window_hours": hours,
 			"period":       periodLabel,
 			"total": gin.H{
-				"requests":         totalRequests,
-				"prompt_tokens":    sumPromptTokens(stats),
+				"requests":          totalRequests,
+				"prompt_tokens":     sumPromptTokens(stats),
 				"completion_tokens": sumCompletionTokens(stats),
-				"total_tokens":     totalTokens,
+				"total_tokens":      totalTokens,
 			},
 			"channels": stats,
 		},

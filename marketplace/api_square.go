@@ -102,13 +102,6 @@ type squareModelEntry struct {
 	Metrics *squareMetrics `json:"metrics,omitempty"`
 }
 
-// squareOfficialPrices is one tier's raw official price-book row (no flat
-// fallback), shown on the model detail view.
-type squareOfficialPrices struct {
-	squareTierPrices
-	Version int64 `json:"version"`
-}
-
 // squareChannelView is one sellable channel of a standard model on the detail
 // page (§5: 详情页按渠道列挂单, badges 官方/套餐/已验真). A channel with a
 // verified qualification is listed even when it has no live supply.

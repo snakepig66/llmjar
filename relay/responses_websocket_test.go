@@ -496,12 +496,6 @@ func TestResponsesWSInvalidRequestErrorUsesBadRequestStatus(t *testing.T) {
 	}
 }
 
-func newTestResponsesWSTarget(t *testing.T) (*websocket.Conn, func()) {
-	t.Helper()
-	target, _, cleanup := newTestWebSocketPair(t)
-	return target, cleanup
-}
-
 func newTestWebSocketPair(t *testing.T) (*websocket.Conn, *websocket.Conn, func()) {
 	t.Helper()
 	upgrader := websocket.Upgrader{}

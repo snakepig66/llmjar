@@ -64,25 +64,25 @@ func registerRecordRoutes(g *gin.RouterGroup) {
 // The telemetry and token fields are additive JSON additions — console clients
 // without them keep working.
 type usageRecord struct {
-	RequestID        string `json:"request_id"`
-	Model            string `json:"model"`
-	SellerID         int64  `json:"seller_id"`    // 分享者编号 (§3.1)
-	ChannelType      string `json:"channel_type"` // official / plan / third_party
-	Tier             string `json:"tier"`
-	TierLabel        string `json:"tier_label"`  // 高峰 / 空闲 / 标准
-	TokenGroup       string `json:"token_group"` // 令牌分组快照
-	TokenName        string `json:"token_name"`  // 令牌名；令牌已删除时为空（前端显示"已删除"）
+	RequestID   string `json:"request_id"`
+	Model       string `json:"model"`
+	SellerID    int64  `json:"seller_id"`    // 分享者编号 (§3.1)
+	ChannelType string `json:"channel_type"` // official / plan / third_party
+	Tier        string `json:"tier"`
+	TierLabel   string `json:"tier_label"`  // 高峰 / 空闲 / 标准
+	TokenGroup  string `json:"token_group"` // 令牌分组快照
+	TokenName   string `json:"token_name"`  // 令牌名；令牌已删除时为空（前端显示"已删除"）
 	// TokenID 是买家自己的令牌 id，仅用于令牌删除后的显示兜底
 	// （前端渲染 "Key #id（已删除）"）；不对外部多暴露任何敏感信息。
-	TokenID          int64  `json:"token_id"`
-	InputTokens      int64  `json:"input_tokens"`
-	OutputTokens     int64  `json:"output_tokens"`
-	CacheReadTokens  int64  `json:"cache_read_tokens"`
-	CacheWriteTokens int64  `json:"cache_write_tokens"`
-	CacheHitTokens   int64  `json:"cache_hit_tokens"` // 缓存命中 (= cache_read_tokens)
-	SearchCount      int64  `json:"search_count"`
-	FetchCount       int64  `json:"fetch_count"`
-	ToolDebitMicro   int64  `json:"tool_debit_micro"` // 搜索/抓取费用
+	TokenID          int64 `json:"token_id"`
+	InputTokens      int64 `json:"input_tokens"`
+	OutputTokens     int64 `json:"output_tokens"`
+	CacheReadTokens  int64 `json:"cache_read_tokens"`
+	CacheWriteTokens int64 `json:"cache_write_tokens"`
+	CacheHitTokens   int64 `json:"cache_hit_tokens"` // 缓存命中 (= cache_read_tokens)
+	SearchCount      int64 `json:"search_count"`
+	FetchCount       int64 `json:"fetch_count"`
+	ToolDebitMicro   int64 `json:"tool_debit_micro"` // 搜索/抓取费用
 
 	MultiplierMilli   int64 `json:"multiplier_milli"`    // 分享者设定的计价比例 (1000 = 100%)
 	PlatformFeeMicro  int64 `json:"platform_fee_micro"`  // 平台服务费
@@ -259,9 +259,9 @@ func newUsageRecord(r *Request, ctx recordRowContext) usageRecord {
 			}
 			return RequestSourceMarket
 		}(),
-		UsageEstimated:    r.UsageEstimated,
-		Status:            r.Status,
-		CreatedAt:         r.CreatedAt,
+		UsageEstimated: r.UsageEstimated,
+		Status:         r.Status,
+		CreatedAt:      r.CreatedAt,
 	}
 }
 

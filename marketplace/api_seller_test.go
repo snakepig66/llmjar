@@ -26,12 +26,11 @@ import (
 // header-driven stand-in for middleware.UserAuth, and the package-level relay
 // state pointed at the test handle.
 type sellerAPIFixture struct {
-	db        *gorm.DB
-	engine    *gin.Engine
-	sellerID  int64
-	stranger  int64
-	buyerID   int64
-	restoreFn func()
+	db       *gorm.DB
+	engine   *gin.Engine
+	sellerID int64
+	stranger int64
+	buyerID  int64
 }
 
 // headerSellerUserAuth replaces middleware.UserAuth in tests: the

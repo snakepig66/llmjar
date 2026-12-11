@@ -398,3 +398,162 @@ func TestInitChannelMetaResetsPerAttemptStreamStateAndPreservesRequestState(t *t
 func ptr[T any](value T) *T {
 	return &value
 }
+
+// TestConversionRouteMatchesExplicitPath is a differential test between the two
+// protocol-conversion entry points the relay layer relies on:
+//
+//   - relayconvert.ConvertRequest resolves the registry route for
+//     (client format -> target format);
+//   - relayconvert.ConvertRequestVia executes an explicit hop list.
+//
+// Both must run the same converters in the same order and produce byte-identical
+// upstream JSON for a corpus of well-formed requests; otherwise a retry that
+// takes the explicit path would send a different request than the first attempt.
+// The test also compares the host RelayInfo bookkeeping written through the
+// convmeta.Meta bridge: the request conversion chain and the final request relay
+// format drive usage attribution and Claude-specific usage accounting, so a
+// registry step that is not recorded would silently bill the wrong protocol.
+func TestConversionRouteMatchesExplicitPath(t *testing.T) {
+	clientRequests := map[types.RelayFormat]string{
+		types.RelayFormatOpenAI: `{
+			"model": "gpt-test",
+			"max_tokens": 64,
+			"temperature": 0.2,
+			"stream": true,
+			"messages": [
+				{"role": "system", "content": "Be concise."},
+				{"role": "user", "content": "Hello"}
+			]
+		}`,
+		types.RelayFormatClaude: `{
+			"model": "claude-test",
+			"max_tokens": 64,
+			"temperature": 0.2,
+			"stream": true,
+			"system": "Be concise.",
+			"messages": [{"role": "user", "content": "Hello"}]
+		}`,
+		types.RelayFormatGemini: `{
+			"model": "gemini-test",
+			"systemInstruction": {"parts": [{"text": "Be concise."}]},
+			"contents": [{"role": "user", "parts": [{"text": "Hello"}]}],
+			"generationConfig": {"temperature": 0.2, "maxOutputTokens": 64}
+		}`,
+		types.RelayFormatOpenAIResponses: `{
+			"model": "gpt-test",
+			"instructions": "Be concise.",
+			"input": "Hello",
+			"max_output_tokens": 64,
+			"temperature": 0.2,
+			"stream": true
+		}`,
+	}
+
+	// via lists the intermediate formats the registry route is expected to
+	// compose, discovered from the documented converter qualities: direct routes
+	// have one hop, text routes the registry declines to convert directly are
+	// composed through OpenAI chat.
+	routes := []struct {
+		from   types.RelayFormat
+		target types.RelayFormat
+		via    []types.RelayFormat
+	}{
+		{from: types.RelayFormatOpenAI, target: types.RelayFormatClaude, via: []types.RelayFormat{types.RelayFormatClaude}},
+		{from: types.RelayFormatOpenAI, target: types.RelayFormatGemini, via: []types.RelayFormat{types.RelayFormatGemini}},
+		{from: types.RelayFormatOpenAI, target: types.RelayFormatOpenAIResponses, via: []types.RelayFormat{types.RelayFormatOpenAIResponses}},
+		{from: types.RelayFormatClaude, target: types.RelayFormatOpenAI, via: []types.RelayFormat{types.RelayFormatOpenAI}},
+		{from: types.RelayFormatClaude, target: types.RelayFormatOpenAIResponses, via: []types.RelayFormat{types.RelayFormatOpenAIResponses}},
+		{from: types.RelayFormatClaude, target: types.RelayFormatGemini, via: []types.RelayFormat{types.RelayFormatOpenAI, types.RelayFormatGemini}},
+		{from: types.RelayFormatGemini, target: types.RelayFormatOpenAI, via: []types.RelayFormat{types.RelayFormatOpenAI}},
+		{from: types.RelayFormatGemini, target: types.RelayFormatClaude, via: []types.RelayFormat{types.RelayFormatOpenAI, types.RelayFormatClaude}},
+		{from: types.RelayFormatGemini, target: types.RelayFormatOpenAIResponses, via: []types.RelayFormat{types.RelayFormatOpenAI, types.RelayFormatOpenAIResponses}},
+		{from: types.RelayFormatOpenAIResponses, target: types.RelayFormatOpenAI, via: []types.RelayFormat{types.RelayFormatOpenAI}},
+		{from: types.RelayFormatOpenAIResponses, target: types.RelayFormatClaude, via: []types.RelayFormat{types.RelayFormatClaude}},
+		{from: types.RelayFormatOpenAIResponses, target: types.RelayFormatGemini, via: []types.RelayFormat{types.RelayFormatGemini}},
+	}
+
+	for _, route := range routes {
+		name := string(route.from) + "_to_" + string(route.target)
+		t.Run(name, func(t *testing.T) {
+			raw := clientRequests[route.from]
+			require.NotEmpty(t, raw, "missing client request fixture for %s", route.from)
+
+			routeInfo := newConversionRelayInfo(route.from)
+			routeResult, err := relayconvert.ConvertRequest(nil, routeInfo, route.target, decodeConversionRequest(t, route.from, raw))
+			require.NoError(t, err, "registry route must be registered")
+			routeJSON, err := common.Marshal(routeResult.Value)
+			require.NoError(t, err)
+
+			viaInfo := newConversionRelayInfo(route.from)
+			viaPath := append([]types.RelayFormat{route.from}, route.via...)
+			viaResult, err := relayconvert.ConvertRequestVia(nil, viaInfo, decodeConversionRequest(t, route.from, raw), viaPath...)
+			require.NoError(t, err, "explicit hop path must be registered")
+			viaJSON, err := common.Marshal(viaResult.Value)
+			require.NoError(t, err)
+
+			assert.Equal(t, route.from, routeResult.From)
+			assert.Equal(t, route.target, routeResult.To)
+			assert.Equal(t, routeResult.From, viaResult.From)
+			assert.Equal(t, routeResult.To, viaResult.To)
+			assert.Equal(t, routeResult.Steps, viaResult.Steps, "both entry points must run the same converters")
+			assert.JSONEq(t, string(routeJSON), string(viaJSON), "both entry points must send the same upstream request")
+
+			// The host records one hop per converter through AppendRequestConversion
+			// and gets the client format -> target format chain from it.
+			assert.Equal(t, routeInfo.RequestConversionChain, viaInfo.RequestConversionChain,
+				"both entry points must record the same conversion chain")
+			chain := routeInfo.RequestConversionChain
+			require.NotEmpty(t, chain)
+			assert.Equal(t, route.from, chain[0])
+			assert.Equal(t, route.target, chain[len(chain)-1])
+			for i := 1; i < len(chain); i++ {
+				assert.NotEqual(t, chain[i-1], chain[i], "consecutive chain entries must not repeat")
+			}
+			assert.Equal(t, route.target, routeInfo.GetFinalRequestRelayFormat())
+			assert.Equal(t, route.target, viaInfo.GetFinalRequestRelayFormat())
+		})
+	}
+}
+
+// newConversionRelayInfo mirrors the host state a relay attempt has when it
+// converts a request: the client format is known, a channel and its upstream
+// model are attached (Gemini requests carry the model in the URL, so converters
+// read it from the channel meta), and the conversion chain starts at the client
+// format.
+func newConversionRelayInfo(format types.RelayFormat) *RelayInfo {
+	info := &RelayInfo{
+		RelayFormat:     format,
+		ChannelMeta:     &ChannelMeta{UpstreamModelName: "upstream-model"},
+		OriginModelName: "client-model",
+	}
+	info.InitRequestConversionChain()
+	return info
+}
+
+// decodeConversionRequest builds the client request the conversion entry points
+// infer their source format from. It decodes a fresh value on every call so the
+// two conversion paths cannot see mutations made by the other.
+func decodeConversionRequest(t *testing.T, format types.RelayFormat, raw string) any {
+	t.Helper()
+	switch format {
+	case types.RelayFormatOpenAI:
+		request := &dto.GeneralOpenAIRequest{}
+		require.NoError(t, common.Unmarshal([]byte(raw), request))
+		return request
+	case types.RelayFormatClaude:
+		request := &dto.ClaudeRequest{}
+		require.NoError(t, common.Unmarshal([]byte(raw), request))
+		return request
+	case types.RelayFormatGemini:
+		request := &dto.GeminiChatRequest{}
+		require.NoError(t, common.Unmarshal([]byte(raw), request))
+		return request
+	case types.RelayFormatOpenAIResponses:
+		request := &dto.OpenAIResponsesRequest{}
+		require.NoError(t, common.Unmarshal([]byte(raw), request))
+		return request
+	default:
+		t.Fatalf("unsupported relay format %q", format)
+		return nil
+	}
+}

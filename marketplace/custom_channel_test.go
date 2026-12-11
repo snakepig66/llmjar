@@ -85,11 +85,6 @@ func TestValidateCustomBaseURL(t *testing.T) {
 	}
 }
 
-func newCustomChannelTestDB(t *testing.T) *testing.T {
-	t.Helper()
-	return t
-}
-
 func TestEnsureCustomChannelIdempotentAndCap(t *testing.T) {
 	db := newListingTestDB(t)
 

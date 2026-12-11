@@ -2408,19 +2408,6 @@ func planQuotaExhaustedForListing(db *gorm.DB, listing Listing, apiErr *types.Ne
 	return true
 }
 
-// shouldAutoPauseOnError reports whether a failed attempt justifies pausing
-// the listing: only a dead key (auth failure) or an empty upstream balance may
-// take supply out of rotation. A 429 only circuit-breaks, and moderation or
-// buyer errors never punish the seller.
-func shouldAutoPauseOnError(err *types.NewAPIError) bool {
-	switch classifyRelayError(err) {
-	case relayErrorClassAuth, relayErrorClassBalance:
-		return true
-	default:
-		return false
-	}
-}
-
 // ---------------------------------------------------------------------------
 // Hook G — 入站剥离 (controller/relay.go, §3.4/§4.4)
 // ---------------------------------------------------------------------------

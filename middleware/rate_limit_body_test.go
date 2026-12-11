@@ -1,11 +1,11 @@
 package middleware
 
 import (
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -32,7 +32,7 @@ func TestWriteRateLimitedJSONBody(t *testing.T) {
 		Success bool   `json:"success"`
 		Message string `json:"message"`
 	}
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &env))
+	require.NoError(t, common.Unmarshal(w.Body.Bytes(), &env))
 	assert.False(t, env.Success)
 	assert.Contains(t, env.Message, "1200")
 
@@ -47,7 +47,7 @@ func TestWriteRateLimitedJSONBody(t *testing.T) {
 			Code    string `json:"code"`
 		} `json:"error"`
 	}
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &openai))
+	require.NoError(t, common.Unmarshal(w.Body.Bytes(), &openai))
 	assert.Equal(t, "rate_limit_error", openai.Error.Type)
 	assert.NotEmpty(t, openai.Error.Message)
 
@@ -58,6 +58,6 @@ func TestWriteRateLimitedJSONBody(t *testing.T) {
 	var env2 struct {
 		Message string `json:"message"`
 	}
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &env2))
+	require.NoError(t, common.Unmarshal(w.Body.Bytes(), &env2))
 	assert.NotEmpty(t, env2.Message)
 }

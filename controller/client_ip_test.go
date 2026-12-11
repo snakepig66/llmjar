@@ -1,11 +1,11 @@
 package controller
 
 import (
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -30,7 +30,7 @@ func TestGetClientIPTrustsConfiguredProxy(t *testing.T) {
 			IP string `json:"ip"`
 		} `json:"data"`
 	}
-	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &body))
+	require.NoError(t, common.Unmarshal(response.Body.Bytes(), &body))
 	assert.True(t, body.Success)
 	assert.Equal(t, "203.0.113.7", body.Data.IP)
 }
@@ -53,6 +53,6 @@ func TestGetClientIPIgnoresForwardedForFromUntrustedPeer(t *testing.T) {
 			IP string `json:"ip"`
 		} `json:"data"`
 	}
-	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &body))
+	require.NoError(t, common.Unmarshal(response.Body.Bytes(), &body))
 	assert.Equal(t, "198.51.100.9", body.Data.IP)
 }

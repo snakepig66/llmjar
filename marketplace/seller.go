@@ -94,7 +94,7 @@ func ParsePayoutAccount(storedEncrypted string) (PayoutAccountInfo, error) {
 // response tells the client the next step.
 type SellerOnboardingInput struct {
 	AgreementVersion string `json:"agreement_version"`
-	RealName         string `json:"real_name"` // optional/legacy
+	RealName         string `json:"real_name"`      // optional/legacy
 	IDCardMasked     string `json:"id_card_masked"` // format-checked only, never stored
 	AlipayAccount    string `json:"alipay_account"` // legacy
 	PayoutChannel    string `json:"payout_channel"` // "wechat" or "alipay"

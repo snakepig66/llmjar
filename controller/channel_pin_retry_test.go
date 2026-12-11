@@ -189,7 +189,7 @@ func TestRequestPolicyRoutingDatabaseMatrix(t *testing.T) {
 							require.Equal(t, 1, bound)
 
 							request := newPinRetryContext()
-							request.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"policy-test"}`))
+							request.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"policy-test","messages":[{"role":"user","content":"hi"}]}`))
 							request.Request.Header.Set("Content-Type", "application/json")
 							request.Request.Header.Set("X-Session", t.Name())
 							common.SetContextKey(request, constant.ContextKeyUsingGroup, "default")
