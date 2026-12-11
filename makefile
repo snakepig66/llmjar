@@ -8,7 +8,20 @@ DEV_POSTGRES_DB = new-api
 DEV_POSTGRES_USER = root
 DEV_SQLITE_PATH ?= one-api.db
 
-.PHONY: all build-web build-all-web start-api dev dev-api dev-api-rebuild dev-web reset-setup test
+# Quality tooling. Kept out of the root module so `go build ./...` stays fast;
+# each tool is an independent module built on demand into the ignored bin/ dir.
+QUALITY_DIR = tools/quality
+QUALITY_BIN = $(CURDIR)/bin/llmjar-lint
+CODEMOD_DIR = tools/codemod
+CODEMOD_BIN = $(CURDIR)/bin/llmjar-codemod
+OFFLINE_ENV ?= GOWORK=off GOPROXY=off GOFLAGS=-mod=readonly
+STATICCHECK ?= staticcheck
+GREMLINS ?= gremlins
+Z3 ?= z3
+DEADCODE ?= deadcode
+
+.PHONY: all build-web build-all-web start-api dev dev-api dev-api-rebuild dev-web reset-setup test \
+	fmt-check quality-tools lint-go staticcheck-check lint verify check check-web formal mutation deadcode
 
 all: build-all-web start-api
 
@@ -49,6 +62,81 @@ test:
 	@cd relaykit && GOWORK=off go test ./...
 	@echo "Testing tokenkit Go module..."
 	@cd tokenkit && GOWORK=off go test ./...
+
+# Formatting gate for every tracked Go file in every module plus tooling.
+fmt-check:
+	@echo "Checking gofmt..."
+	@files=$$(git ls-files '*.go'); \
+	unformatted=$$(gofmt -l $$files); \
+	if [ -n "$$unformatted" ]; then \
+		echo "gofmt required on:"; echo "$$unformatted"; exit 1; \
+	fi
+	@echo "gofmt: OK"
+
+quality-tools:
+	@echo "Building quality tools..."
+	@mkdir -p bin
+	@cd $(QUALITY_DIR) && $(OFFLINE_ENV) go build -o $(QUALITY_BIN) .
+	@cd $(CODEMOD_DIR) && $(OFFLINE_ENV) go build -o $(CODEMOD_BIN) .
+
+# Custom analyzers: convention rewrites (any, reflect.Pointer, JSON wrappers),
+# architecture import boundaries, and relaykit/tokenkit module independence.
+lint-go: quality-tools
+	@echo "Running custom analyzers: root module"
+	@$(OFFLINE_ENV) go vet -vettool=$(QUALITY_BIN) ./...
+	@echo "Running custom analyzers: relaykit module"
+	@cd relaykit && $(OFFLINE_ENV) go vet -vettool=$(QUALITY_BIN) ./...
+	@echo "Running custom analyzers: tokenkit module"
+	@cd tokenkit && $(OFFLINE_ENV) go vet -vettool=$(QUALITY_BIN) ./...
+
+staticcheck-check:
+	@command -v $(STATICCHECK) >/dev/null 2>&1 || { \
+		echo "staticcheck not installed; run: go install honnef.co/go/tools/cmd/staticcheck@2026.2.2"; exit 1; }
+	@echo "Running staticcheck: root module"
+	@$(STATICCHECK) ./...
+	@echo "Running staticcheck: relaykit module"
+	@cd relaykit && GOWORK=off $(STATICCHECK) ./...
+	@echo "Running staticcheck: tokenkit module"
+	@cd tokenkit && GOWORK=off $(STATICCHECK) ./...
+
+lint: fmt-check lint-go staticcheck-check
+
+# Hermetic build gate: no workspace, read-only modules, verified module cache,
+# and reproducible build flags for all three Go modules.
+verify:
+	@for module in . relaykit tokenkit; do \
+		echo "Verifying module $$module"; \
+		(cd $$module && $(OFFLINE_ENV) go mod verify && \
+			$(OFFLINE_ENV) go build -trimpath -buildvcs=false ./...) || exit 1; \
+	done
+	@echo "verify: OK"
+
+check: lint test
+
+check-web:
+	@echo "Typechecking web frontend..."
+	@cd $(WEB_DIR) && bun run typecheck
+	@echo "Testing web frontend..."
+	@cd $(WEB_DIR) && bun run test
+
+# Formal methods: SMT-LIB proofs of quota-safety invariants, checked by z3.
+formal:
+	@command -v $(Z3) >/dev/null 2>&1 || { echo "z3 not installed (apt-get install z3)"; exit 1; }
+	@bash formal/verify.sh
+
+# Mutation testing runs the covered mutants of the tokenkit module. It is slow,
+# so it is a manual/nightly gate rather than a pre-commit requirement.
+mutation:
+	@command -v $(GREMLINS) >/dev/null 2>&1 || { \
+		echo "gremlins not installed; run: go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.6.0"; exit 1; }
+	@cd tokenkit && GOWORK=off $(GREMLINS) unleash --workers 2 --timeout-coefficient 10 .
+
+# Advisory dead-code report (does not fail); see .agents/rules/quality-gates.md.
+deadcode:
+	@command -v $(DEADCODE) >/dev/null 2>&1 || { \
+		echo "deadcode not installed; run: go install golang.org/x/tools/cmd/deadcode@latest"; exit 1; }
+	@echo "Dead code reachable-from-main report:"
+	@$(OFFLINE_ENV) $(DEADCODE) -test ./...
 
 reset-setup:
 	@echo "Resetting local setup wizard state..."

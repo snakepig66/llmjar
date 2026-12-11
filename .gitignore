@@ -57,3 +57,8 @@ site/.tanstack/
 site/test-results/
 site/playwright-report/
 site/e2e/.tmp/
+
+# Quality tool binaries built by make fmt-check/lint-go quality tools.
+/bin/llmjar-lint
+/bin/llmjar-codemod
+/tools/codemod/codemod

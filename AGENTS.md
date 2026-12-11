@@ -51,6 +51,13 @@ This is an AI API gateway/proxy built with Go. It aggregates 40+ upstream AI pro
 - A separate function is appropriate when it represents reusable behavior, a required interface/framework callback, an exported API, a test fixture, or complex business logic that deserves direct tests.
 - If a single-use helper is kept, its name must describe a durable domain concept rather than a mechanical step extracted only to shorten the caller.
 
+### Verification gates (tool-first)
+
+- Before considering a change complete, run the gate that matches it from `.agents/rules/quality-gates.md`: `make check` for Go work, `make check-web` for the frontend, plus `make verify`/`make formal` where applicable. CI's `quality` job runs the same commands.
+- Prefer a tool, test, or proof over prose review. Changing a gate, a codemod rule, or a `staticcheck.conf` exclusion requires running that gate locally first; never weaken a gate at a call site.
+- Repo-wide mechanical migrations go through `tools/codemod` (syntax-tree rewrites) and convention violations are enforced by the custom analyzers in `tools/quality`, so agents cannot copy a pattern the gate would reject.
+- No gate in this file authorizes production actions: never deploy, restart, migrate, or modify the production installation.
+
 ### Authentication Security (OWASP Mandatory)
 
 - Any implementation, modification, or review involving authentication-related flows MUST comply with the applicable requirements of the latest stable [OWASP Application Security Verification Standard (ASVS)](https://owasp.org/www-project-application-security-verification-standard/) and the relevant [OWASP Cheat Sheet Series](https://cheatsheetseries.owasp.org/). This applies to both backend and frontend changes, including registration, login/logout, password changes and recovery, email verification, MFA, WebAuthn/Passkeys, OAuth/OIDC, account linking/unlinking, sessions, JWTs, API credentials, and re-authentication for sensitive actions.

@@ -68,6 +68,59 @@ jobs:
       - name: Test root, relaykit, and tokenkit modules
         run: make test
 
+  quality:
+    name: Static analysis, boundaries, and reproducible build
+    if: github.event.action != 'closed' || github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GOWORK: 'off'
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          repository: ${{ github.event.pull_request.base.repo.full_name }}
+          ref: ${{ github.sha }}
+
+      - name: Set up Go
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            relaykit/go.sum
+            tokenkit/go.sum
+            tools/quality/go.sum
+            tools/codemod/go.sum
+
+      - name: Create frontend embed placeholder
+        run: |
+          mkdir -p web/dist
+          touch web/dist/index.html
+
+      - name: Check formatting
+        run: make fmt-check
+
+      # The quality tools are separate modules; let the CI runner use the Go
+      # module proxy for their first build, then the gates run offline.
+      - name: Build quality tools
+        run: make quality-tools OFFLINE_ENV="GOWORK=off GOFLAGS=-mod=readonly"
+
+      - name: Run custom analyzers (layers, module boundaries, codemod rules)
+        run: make lint-go OFFLINE_ENV="GOWORK=off GOFLAGS=-mod=readonly"
+
+      - name: Install pinned staticcheck
+        run: |
+          go install honnef.co/go/tools/cmd/staticcheck@2026.2.2
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Run staticcheck policy
+        run: make staticcheck-check
+
+      - name: Verify hermetic builds and module checksums
+        run: make verify
+
   frontend:
     name: Frontend typecheck and test
     if: github.event.action != 'closed' || github.event.pull_request.merged == true
