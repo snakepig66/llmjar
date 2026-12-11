@@ -1,0 +1,13 @@
+{
+  "model": "gpt-test",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Hello"
+    }
+  ],
+  "max_tokens": 256,
+  "temperature": 0,
+  "top_p": 0,
+  "top_k": 0
+}
