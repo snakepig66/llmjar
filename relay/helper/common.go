@@ -281,6 +281,9 @@ func Done(c *gin.Context) {
 	_ = StringData(c, "[DONE]")
 }
 
+// WssString forwards a frame to the upstream connection unchanged. Frames the
+// client sends must reach the upstream exactly as they were sent: rewriting the
+// model name there would replace the upstream id with the buyer-facing one.
 func WssString(c *gin.Context, ws *websocket.Conn, str string) error {
 	if ws == nil {
 		logger.LogError(c, common.LogText("websocket connection is nil"))
@@ -288,6 +291,16 @@ func WssString(c *gin.Context, ws *websocket.Conn, str string) error {
 	}
 	//common.LogInfo(c, fmt.Sprintf("sending message: %s", str))
 	return ws.WriteMessage(1, []byte(str))
+}
+
+// WssClientString forwards a frame to the client. WebSocket frames bypass the
+// HTTP response writer, so the client-visible rewriting is applied here.
+func WssClientString(c *gin.Context, ws *websocket.Conn, str string) error {
+	if ws == nil {
+		logger.LogError(c, common.LogText("websocket connection is nil"))
+		return errors.New("websocket connection is nil")
+	}
+	return ws.WriteMessage(1, service.HideUpstreamModelNameForContext(c, []byte(str)))
 }
 
 func WssObject(c *gin.Context, ws *websocket.Conn, object any) error {
@@ -300,6 +313,7 @@ func WssObject(c *gin.Context, ws *websocket.Conn, object any) error {
 		return errors.New("websocket connection is nil")
 	}
 	//common.LogInfo(c, fmt.Sprintf("sending message: %s", jsonData))
+	jsonData = service.HideUpstreamModelNameForContext(c, jsonData)
 	return ws.WriteMessage(1, jsonData)
 }
 

@@ -137,7 +137,10 @@ func GeminiHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *typ
 	var httpResp *http.Response
 	if resp != nil {
 		httpResp = resp.(*http.Response)
-		info.IsStream = info.IsStream || strings.HasPrefix(httpResp.Header.Get("Content-Type"), "text/event-stream")
+		// The upstream content type does not decide the client-visible mode: a
+		// non-stream request must stay non-stream. Widening IsStream here made
+		// the gateway answer a non-stream request with SSE headers and an empty
+		// stream, and the widening leaked into the next attempt.
 		if httpResp.StatusCode != http.StatusOK {
 			newAPIError = service.RelayErrorHandler(c.Request.Context(), httpResp, false)
 			// reset status code 重置状态码

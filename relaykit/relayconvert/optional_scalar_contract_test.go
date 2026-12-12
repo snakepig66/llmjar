@@ -21,6 +21,7 @@ package relayconvert
 import (
 	"fmt"
 	"math/rand"
+	"strings"
 	"testing"
 
 	"github.com/QuantumNous/new-api/relaykit/dto"
@@ -75,8 +76,16 @@ func assertOptionalScalarExpectations(t *testing.T, label string, upstreamJSON [
 			"%s: %s must be forwarded because the client sent it", label, expectation.path)
 		switch want := expectation.want.(type) {
 		case bool:
+			// The JSON type is asserted as well as the value: gjson's Bool()
+			// would report false for the string "false" just as happily.
+			assert.Contains(t, []gjson.Type{gjson.True, gjson.False}, value.Type,
+				"%s: %s must be a JSON boolean, got %s", label, expectation.path, value.Type)
 			assert.Equal(t, want, value.Bool(), "%s: %s must carry the client value", label, expectation.path)
 		case float64:
+			// gjson's Float() returns 0 for the string "0", so a converter that
+			// emitted a quoted number would otherwise satisfy a zero expectation.
+			assert.Equal(t, gjson.Number, value.Type,
+				"%s: %s must be a JSON number, got %s", label, expectation.path, value.Type)
 			assert.Equal(t, want, value.Float(), "%s: %s must carry the client value", label, expectation.path)
 		default:
 			assert.Failf(t, "unsupported expectation", "%s: %s has %T", label, expectation.path, expectation.want)
@@ -237,8 +246,11 @@ func TestOptionalScalarContractOpenAIChatSource(t *testing.T) {
 					{path: "top_p", want: optionalScalarJSONValue(request.TopP)},
 					{path: "top_k", want: optionalScalarJSONValue(request.TopK)},
 					{path: "max_tokens", want: chatClaudeMaxTokens(request)},
-					// Claude Messages has no way to express stream:false, so only
-					// an explicit stream:true may appear.
+					// The Anthropic Messages API does accept "stream": false; the
+					// chat->Claude converter chooses to emit the key only when the
+					// client asked for a stream (to_claude_messages_req.go sets
+					// Stream from IsStream). This expectation pins that converter
+					// choice, not a protocol limitation.
 					{path: "stream", want: func() any {
 						if request.Stream != nil && *request.Stream {
 							return true
@@ -530,11 +542,129 @@ var fuzzOptionalScalarKeys = []string{
 	"min_tokens",
 }
 
-// FuzzOpenAIChatOptionalScalarContract proves two properties for untrusted
-// client JSON: parsing and re-marshaling a chat request preserves the presence
-// and value of every optional scalar (absent stays absent, explicit zero stays
-// explicit), and converting the request to the supported upstream protocols
-// never panics.
+// optionalScalarTargetPaths maps an upstream path to the client chat keys that
+// write it, per target. Two keys can share a path (max_tokens and
+// max_completion_tokens both become max_output_tokens), so absence is asserted
+// per path: a path must stay absent only when none of its source keys was sent.
+// Keys the target protocol cannot express are dropped by the converter and have
+// no upstream path to assert on.
+var optionalScalarTargetPaths = map[types.RelayFormat]map[string][]string{
+	types.RelayFormatClaude: {
+		"stream":      {"stream"},
+		"max_tokens":  {"max_tokens", "max_completion_tokens"},
+		"temperature": {"temperature"},
+		"top_p":       {"top_p"},
+		"top_k":       {"top_k"},
+	},
+	types.RelayFormatGemini: {
+		"generationConfig.maxOutputTokens": {"max_tokens", "max_completion_tokens"},
+		"generationConfig.temperature":     {"temperature"},
+		"generationConfig.topP":            {"top_p"},
+		"generationConfig.seed":            {"seed"},
+	},
+	types.RelayFormatOpenAIResponses: {
+		"stream":            {"stream"},
+		"max_output_tokens": {"max_tokens", "max_completion_tokens"},
+		"temperature":       {"temperature"},
+		"top_p":             {"top_p"},
+		"frequency_penalty": {"frequency_penalty"},
+		"presence_penalty":  {"presence_penalty"},
+	},
+}
+
+// optionalScalarDefaultedPaths lists the upstream paths a converter is allowed
+// to create even though the client sent nothing, per target. Claude is the only
+// entry: the Messages API requires max_tokens, so the converter fills the
+// configured default (optionalScalarInfo supplies DefaultMaxTokens). Every other
+// path must stay absent - that is the "absent stays absent" property, and the
+// allowlist is what keeps it honest instead of silently skipping keys.
+var optionalScalarDefaultedPaths = map[types.RelayFormat]map[string]bool{
+	types.RelayFormatClaude: {"max_tokens": true},
+}
+
+// optionalScalarSent reports the top-level value the client sent for key, or an
+// empty result when the key is absent. The lookup is case-insensitive because
+// encoding/json matches struct fields case-insensitively: a client that sends
+// "mAX_tokens" really does set the max_tokens field, so a case-sensitive gjson
+// lookup would call a sent key absent and blame the converter for forwarding it.
+func optionalScalarSent(raw []byte, key string) gjson.Result {
+	sent := gjson.Result{}
+	gjson.ParseBytes(raw).ForEach(func(name, value gjson.Result) bool {
+		if strings.EqualFold(name.String(), key) {
+			sent = value
+			return false
+		}
+		return true
+	})
+	return sent
+}
+
+// optionalScalarRejectionReasons are the converter error messages that mean
+// "this input cannot be expressed in the target protocol". Conversion may only
+// fail with one of them; any other error fails the fuzz target instead of being
+// skipped. The two input-derived rejections (no model, n > 1) are checked
+// against the parsed request as well, so unrelated wording cannot slip through.
+var optionalScalarRejectionReasons = []string{
+	// internal/toolconv/decode.go: client tool payloads the target cannot express.
+	"invalid legacy functions",
+	"has unsupported type",
+	"tools[",
+	"invalid Chat tool_choice",
+	"Chat function tool_choice requires function.name",
+	"invalid legacy function_call",
+	"legacy function_call requires name",
+	"tool_choice and legacy function_call cannot both be converted",
+	"invalid web_search_options.user_location",
+	// internal/oai_chat/to_gemini_chat_req.go: extra_body passthrough rules and
+	// tool/argument conversion.
+	"invalid extra body",
+	"extra_body.google.",
+	"failed to marshal image_config",
+	"invalid tool parameters",
+	"failed to marshal function response ID",
+	"invalid arguments for function",
+	// Media conversion (Gemini and Claude).
+	"decode markdown base64 image data failed",
+	"get file data",
+	"mime type is not supported by Gemini",
+	// internal/shared/claude: Claude request requirements.
+	"claude messages request requires max_tokens",
+	"thinking budget",
+	"Claude output_config must be a JSON object",
+	"invalid Claude output_config",
+	"failed to marshal Claude output_config",
+	// internal/oai_chat/to_oai_responses_req.go.
+	"marshal prompt_cache_key",
+}
+
+// optionalScalarRejectionIsExpected reports whether a conversion error is a
+// documented rejection of the input rather than a converter failure.
+func optionalScalarRejectionIsExpected(target types.RelayFormat, request *dto.GeneralOpenAIRequest, err error) bool {
+	if err == nil {
+		return false
+	}
+	switch {
+	case request.Model == "" && strings.Contains(err.Error(), "model is required"):
+		return true
+	case target == types.RelayFormatOpenAIResponses && request.N != nil && *request.N > 1 &&
+		strings.Contains(err.Error(), "n>1"):
+		return true
+	}
+	for _, reason := range optionalScalarRejectionReasons {
+		if strings.Contains(err.Error(), reason) {
+			return true
+		}
+	}
+	return false
+}
+
+// FuzzOpenAIChatOptionalScalarContract proves three properties for untrusted
+// client JSON: parsing and re-marshaling a chat request preserves the presence,
+// JSON type and value of every optional scalar (absent stays absent, explicit
+// zero stays explicit), converting the request to the supported upstream
+// protocols keeps an absent key absent upstream unless the converter documents
+// a default for it, and conversion never panics and never fails for a reason
+// other than a documented rejection of the input.
 func FuzzOpenAIChatOptionalScalarContract(f *testing.F) {
 	for _, seed := range []string{
 		`{"model":"probe-model","messages":[{"role":"user","content":"hello"}]}`,
@@ -562,25 +692,30 @@ func FuzzOpenAIChatOptionalScalarContract(f *testing.F) {
 		if err := kitutil.Unmarshal(raw, &request); err != nil {
 			return
 		}
+
+		first, err := kitutil.Marshal(&request)
+		require.NoError(t, err)
+
 		for _, key := range fuzzOptionalScalarKeys {
-			before := gjson.GetBytes(raw, key)
+			before := optionalScalarSent(raw, key)
+			after := gjson.GetBytes(first, key)
 			if !before.Exists() || before.Type == gjson.Null {
+				// Absent stays absent: re-marshaling a parsed request must not
+				// invent a scalar the client never sent.
+				assert.False(t, after.Exists(), "%s was not sent and must stay absent after re-marshaling", key)
 				continue
 			}
-			marshaled, err := kitutil.Marshal(&request)
-			require.NoError(t, err)
-			after := gjson.GetBytes(marshaled, key)
 			require.True(t, after.Exists(), "%s was sent explicitly and must be re-emitted", key)
 			switch before.Type {
 			case gjson.Number:
+				assert.Equal(t, gjson.Number, after.Type, "%s must stay a JSON number, got %s", key, after.Type)
 				assert.Equal(t, before.Float(), after.Float(), "%s value must survive re-marshaling", key)
 			case gjson.True, gjson.False:
+				assert.Equal(t, before.Type, after.Type, "%s must stay a JSON boolean, got %s", key, after.Type)
 				assert.Equal(t, before.Bool(), after.Bool(), "%s value must survive re-marshaling", key)
 			}
 		}
 
-		first, err := kitutil.Marshal(&request)
-		require.NoError(t, err)
 		var reparsed dto.GeneralOpenAIRequest
 		require.NoError(t, kitutil.Unmarshal(first, &reparsed))
 		second, err := kitutil.Marshal(&reparsed)
@@ -590,10 +725,36 @@ func FuzzOpenAIChatOptionalScalarContract(f *testing.F) {
 		for _, target := range targets {
 			result, err := ConvertRequest(nil, optionalScalarInfo(), target, deepCopyFixture(t, &request))
 			if err != nil {
+				// A conversion error is only acceptable when it is a documented
+				// rejection of this input; anything else is a converter failure.
+				require.True(t, optionalScalarRejectionIsExpected(target, &request, err),
+					"converting to %s must not fail for a parsed chat request: %v", target, err)
 				continue
 			}
 			upstreamJSON, err := kitutil.Marshal(result.Value)
 			require.NoError(t, err)
+
+			// Absent stays absent upstream, except for the paths a converter
+			// documents a default for (optionalScalarDefaultedPaths).
+			for path, sourceKeys := range optionalScalarTargetPaths[target] {
+				if optionalScalarDefaultedPaths[target][path] {
+					continue
+				}
+				sent := false
+				for _, sourceKey := range sourceKeys {
+					before := optionalScalarSent(raw, sourceKey)
+					if before.Exists() && before.Type != gjson.Null {
+						sent = true
+						break
+					}
+				}
+				if sent {
+					continue
+				}
+				assert.False(t, gjson.GetBytes(upstreamJSON, path).Exists(),
+					"none of %v was sent, so %s must stay absent upstream for %s", sourceKeys, path, target)
+			}
+
 			// The direct copy of a client scalar is the strongest per-target
 			// invariant that holds for every protocol shape.
 			scalarPaths := map[types.RelayFormat][2]string{
@@ -602,12 +763,16 @@ func FuzzOpenAIChatOptionalScalarContract(f *testing.F) {
 				types.RelayFormatOpenAIResponses: {"temperature", "top_p"},
 			}
 			if request.Temperature != nil {
-				require.True(t, gjson.GetBytes(upstreamJSON, scalarPaths[target][0]).Exists())
-				assert.Equal(t, *request.Temperature, gjson.GetBytes(upstreamJSON, scalarPaths[target][0]).Float())
+				value := gjson.GetBytes(upstreamJSON, scalarPaths[target][0])
+				require.True(t, value.Exists())
+				assert.Equal(t, gjson.Number, value.Type, "temperature must stay a JSON number for %s, got %s", target, value.Type)
+				assert.Equal(t, *request.Temperature, value.Float())
 			}
 			if request.TopP != nil {
-				require.True(t, gjson.GetBytes(upstreamJSON, scalarPaths[target][1]).Exists())
-				assert.Equal(t, *request.TopP, gjson.GetBytes(upstreamJSON, scalarPaths[target][1]).Float())
+				value := gjson.GetBytes(upstreamJSON, scalarPaths[target][1])
+				require.True(t, value.Exists())
+				assert.Equal(t, gjson.Number, value.Type, "top_p must stay a JSON number for %s, got %s", target, value.Type)
+				assert.Equal(t, *request.TopP, value.Float())
 			}
 		}
 	})

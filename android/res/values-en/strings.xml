@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LLM Jar</string>
+    <string name="error_title">Connection failed</string>
+    <string name="error_hint">Check your network connection and try again</string>
+    <string name="retry">Retry</string>
+    <string name="download_failed">Download failed</string>
+    <string name="download_blocked">Only files from LLM Jar can be downloaded</string>
+    <string name="storage_denied">Storage permission is required to save files</string>
+</resources>

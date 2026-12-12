@@ -114,6 +114,11 @@ func assignDisplayLogIds(logs []*Log, startIdx int) {
 func formatUserLogs(logs []*Log, startIdx int) {
 	for i := range logs {
 		logs[i].ChannelName = ""
+		// The upstream request id is the supplier's own id and can be used to
+		// correlate a request with the supplier's side; admins read it from the
+		// admin log views. The numeric channel id stays: it does not name the
+		// supplier and the role-separation tests pin it as user-visible.
+		logs[i].UpstreamRequestId = ""
 		logs[i].Other = formatLogOtherJSON(logs[i].Other, logOtherVisibilityUser)
 	}
 	assignDisplayLogIds(logs, startIdx)

@@ -40,9 +40,56 @@ func TestLayerRuleFor(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, "service", rule.dir)
 
-	for _, rel := range []string{"relay/channel/x", "commonx", "", "main"} {
+	rule, ok = layerRuleFor("relay/channel/x")
+	require.True(t, ok)
+	assert.Equal(t, "relay/channel", rule.dir)
+
+	rule, ok = layerRuleFor("setting/billing_setting")
+	require.True(t, ok)
+	assert.Equal(t, "setting", rule.dir)
+
+	// The longest matching layer directory wins: relay/channel is a more
+	// specific rule than relay.
+	rule, ok = layerRuleFor("relay/channel")
+	require.True(t, ok)
+	assert.Equal(t, "relay/channel", rule.dir)
+
+	// The top of the layering (handlers, route table, e2e harness) has no
+	// rule, and neither does a path that merely starts with a layer name.
+	for _, rel := range []string{"controller", "router", "e2e", "commonx", "", "main"} {
 		if _, ok := layerRuleFor(rel); ok {
 			t.Fatalf("layerRuleFor(%q) matched, want no rule", rel)
+		}
+	}
+}
+
+// TestLayerRulesCoverEveryHostTree pins the rules that keep layerGuard from
+// being inert on the trees it used to skip (relay, relay/channel,
+// relay/common_handler, relay/constant, setting, middleware, marketplace, i18n,
+// oauth, plugins). Only the setting rule has a fixture package; this table is
+// the unit-level counterpart for the rest.
+func TestLayerRulesCoverEveryHostTree(t *testing.T) {
+	want := map[string][]string{
+		"relay":                {"controller", "middleware", "router"},
+		"relay/channel":        {"controller", "middleware", "router"},
+		"relay/common_handler": {"controller", "middleware", "router"},
+		"relay/constant":       {"controller", "middleware", "router", "service", "model", "common", "setting", "pkg"},
+		"setting":              {"controller", "middleware", "relay", "router", "service", "model"},
+		"middleware":           {"controller", "router"},
+		"marketplace":          {"controller", "middleware", "router"},
+		"i18n":                 {"controller", "middleware", "relay", "router", "service", "model", "common", "setting", "pkg"},
+		"oauth":                {"controller", "middleware", "relay", "router", "service", "model"},
+		"plugins":              {"controller", "middleware", "relay", "router", "service", "model"},
+	}
+	for dir, forbid := range want {
+		rule, ok := layerRuleFor(dir)
+		require.True(t, ok, "no layer rule for %q", dir)
+		assert.Equal(t, dir, rule.dir)
+		assert.ElementsMatch(t, forbid, rule.forbid, "forbidden imports of %q", dir)
+		for _, imported := range forbid {
+			rel, forbidden := forbiddenLayerImport(rootModulePath+"/"+imported, rule.forbid)
+			require.True(t, forbidden, "%q must forbid %q", dir, imported)
+			assert.Equal(t, imported, rel)
 		}
 	}
 }

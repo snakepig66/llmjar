@@ -151,8 +151,31 @@ func PreWssConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, usag
 		return err
 	}
 	relayInfo.FinalPreConsumedQuota += quota
+	relayInfo.WssDirectConsumedQuota += quota
 	logger.LogInfo(ctx, common.LogText("realtime streaming consume quota success, quota: %d, accumulated: %d", quota, relayInfo.FinalPreConsumedQuota))
 	return nil
+}
+
+// RefundWssDirectConsumption returns the quota a failed realtime session
+// already debited chunk by chunk. The error path never reaches the consume
+// log, so leaving the debit in place would charge the buyer for usage that has
+// no auditable record.
+func RefundWssDirectConsumption(ctx *gin.Context, relayInfo *relaycommon.RelayInfo) {
+	if relayInfo == nil || relayInfo.WssDirectConsumedQuota <= 0 {
+		return
+	}
+	quota := relayInfo.WssDirectConsumedQuota
+	relayInfo.WssDirectConsumedQuota = 0
+	if relayInfo.FinalPreConsumedQuota >= quota {
+		relayInfo.FinalPreConsumedQuota -= quota
+	} else {
+		relayInfo.FinalPreConsumedQuota = 0
+	}
+	if err := PostConsumeQuota(relayInfo, -quota, 0, false); err != nil {
+		logger.LogError(ctx, common.LogText("error refunding realtime direct consumption (%d): %s", quota, err.Error()))
+		return
+	}
+	logger.LogInfo(ctx, common.LogText("refunded realtime direct consumption after a failed session: %d", quota))
 }
 
 func PostWssConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, modelName string,

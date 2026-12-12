@@ -89,12 +89,22 @@ type responsesWSCallState struct {
 }
 
 type responsesWSSession struct {
-	ctx            context.Context
-	cancel         context.CancelFunc
-	client         *websocket.Conn
-	runner         ResponsesWSRequestRunner
-	request        *http.Request
-	requestID      string
+	ctx       context.Context
+	cancel    context.CancelFunc
+	client    *websocket.Conn
+	runner    ResponsesWSRequestRunner
+	request   *http.Request
+	requestID string
+	// ginCtx is the outer request context. Frames forwarded from the upstream
+	// bypass the HTTP response writer, so the client-visible rewriting runs
+	// against this context in writeClient.
+	ginCtx *gin.Context
+	// identity holds the model names of the call that currently owns the
+	// connection: the buyer-requested name the client must see, and the id the
+	// selected channel received, which must never appear in a frame.
+	identityMu     sync.RWMutex
+	buyerModel     string
+	upstreamModel  string
 	nextEventIndex int
 	workers        sync.WaitGroup
 	closeOnce      sync.Once
@@ -125,7 +135,7 @@ type responsesWSSession struct {
 func ResponsesWebSocketHelper(c *gin.Context, client *websocket.Conn, runner ResponsesWSRequestRunner) *types.NewAPIError {
 	ctx, cancel := context.WithCancel(c.Request.Context())
 	s := &responsesWSSession{ctx: ctx, cancel: cancel, client: client, runner: runner,
-		request: c.Request.Clone(ctx), requestID: c.GetString(common.RequestIdKey)}
+		request: c.Request.Clone(ctx), requestID: c.GetString(common.RequestIdKey), ginCtx: c}
 	if s.requestID == "" {
 		s.requestID = common.NewRequestId()
 	}
@@ -197,6 +207,7 @@ func (s *responsesWSSession) runRequest(state *responsesWSCallState, message []b
 		// as a normal closure; shutdown itself takes neither lock.
 		outgoing := state.terminal
 		if apiErr != nil {
+			service.MaskUpstreamModelInError(s.ginCtx, apiErr)
 			if body, err := buildResponsesWSErrorPayload(envelope.EventID, streamID, apiErr, upstreamURLs...); err == nil {
 				outgoing = &responsesWSMessage{kind: websocket.TextMessage, body: body}
 			}
@@ -206,7 +217,7 @@ func (s *responsesWSSession) runRequest(state *responsesWSCallState, message []b
 		if outgoing != nil {
 			if err := s.client.SetWriteDeadline(s.clientWriteBudget.Deadline(time.Now(), len(outgoing.body))); err != nil {
 				state.closeCode = websocket.CloseInternalServerErr
-			} else if err := s.client.WriteMessage(outgoing.kind, outgoing.body); err != nil {
+			} else if err := s.client.WriteMessage(outgoing.kind, s.clientVisible(outgoing.kind, outgoing.body)); err != nil {
 				state.closeCode = websocket.CloseInternalServerErr
 			}
 		}
@@ -251,6 +262,9 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 		if info == nil && modelName != "" {
 			info = &relaycommon.RelayInfo{OriginModelName: modelName, UsingGroup: common.GetContextKeyString(c, appconstant.ContextKeyUsingGroup), StartTime: started}
 		}
+		// The terminal error frame is built from this error: the upstream model
+		// id must not reach the client through it.
+		service.MaskUpstreamModelInError(c, apiErr)
 		perfmetrics.RecordRelayResult(c.Request.Context(), info, apiErr)
 		// Settlement already marks the request policy successful, and nothing
 		// reads a termination decision after this point on the WebSocket path,
@@ -270,6 +284,7 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 	}
 	common.SetContextKey(c, appconstant.ContextKeyOriginalModel, modelName)
 	common.SetContextKey(c, appconstant.ContextKeyRequestStartTime, time.Now())
+	s.setIdentity(modelName, "")
 	service.GetChannelConstraints(c).AddFilter(appdto.ChannelFilter{Kind: appdto.FilterRequestPath, RequestPath: c.Request.URL.Path})
 
 	if s.lockedChannelID != 0 {
@@ -278,6 +293,7 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 		}
 		info = relaycommon.GenRelayInfoResponses(c, &create.Request)
 		info.IsStream = true
+		s.setIdentity(modelName, info.GetUpstreamModelName())
 		common.SetContextKey(c, appconstant.ContextKeyIsStream, true)
 		if apiErr = PrepareRequestBilling(c, info); apiErr != nil {
 			return apiErr
@@ -288,6 +304,7 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 		if apiErr != nil {
 			return apiErr
 		}
+		s.setIdentity(modelName, info.GetUpstreamModelName())
 		if err := s.writeTarget(websocket.TextMessage, payload); err != nil {
 			state.closeCode = websocket.CloseInternalServerErr
 			return types.NewError(err, types.ErrorCodeBadResponse, types.ErrOptionWithSkipRetry())
@@ -340,6 +357,9 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 			if !s.setTarget(target) {
 				return types.NewError(context.Canceled, types.ErrorCodeBadResponse, types.ErrOptionWithSkipRetry())
 			}
+			// adaptor.Init applied the channel's model mapping: this is the id
+			// the upstream actually receives, and it must never reach the client.
+			s.setIdentity(modelName, info.GetUpstreamModelName())
 			if err := s.writeTarget(websocket.TextMessage, payload); err != nil {
 				state.closeCode = websocket.CloseInternalServerErr
 				return types.NewError(err, types.ErrorCodeBadResponse, types.ErrOptionWithSkipRetry())
@@ -723,13 +743,46 @@ func (s *responsesWSSession) writeClient(kind int, message []byte) error {
 	if err := s.client.SetWriteDeadline(s.clientWriteBudget.Deadline(time.Now(), len(message))); err != nil {
 		return err
 	}
-	return s.client.WriteMessage(kind, message)
+	return s.client.WriteMessage(kind, s.clientVisible(kind, message))
+}
+
+// clientVisible applies the same model-name hiding and fingerprint removal the
+// HTTP writers apply. Text frames that are not JSON objects are returned
+// unchanged, so binary and control frames are never altered.
+func (s *responsesWSSession) clientVisible(kind int, message []byte) []byte {
+	if s == nil || kind != websocket.TextMessage || len(message) == 0 {
+		return message
+	}
+	buyer, upstream := s.identity()
+	if buyer == "" {
+		return message
+	}
+	out := service.HideModelNameInJSON(message, buyer)
+	if upstream != "" && upstream != buyer {
+		// An upstream error frame carries the model id in its message text.
+		out = []byte(service.MaskModelNameInText(string(out), buyer, upstream))
+	}
+	return out
+}
+
+func (s *responsesWSSession) setIdentity(buyer, upstream string) {
+	s.identityMu.Lock()
+	defer s.identityMu.Unlock()
+	s.buyerModel, s.upstreamModel = buyer, upstream
+}
+
+func (s *responsesWSSession) identity() (string, string) {
+	s.identityMu.RLock()
+	defer s.identityMu.RUnlock()
+	return s.buyerModel, s.upstreamModel
 }
 
 func (s *responsesWSSession) sendError(eventID, streamID string, apiErr *types.NewAPIError) {
 	if apiErr == nil {
 		return
 	}
+	// The upstream model id must not reach the client in the error text.
+	service.MaskUpstreamModelInError(s.ginCtx, apiErr)
 	payload, err := buildResponsesWSErrorPayload(eventID, streamID, apiErr)
 	if err == nil {
 		_ = s.writeClient(websocket.TextMessage, payload)

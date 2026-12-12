@@ -28,6 +28,10 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// maxTaskUpstreamErrorChars bounds how much of a redacted upstream error body
+// is handed to the buyer; the full body stays in the server log.
+const maxTaskUpstreamErrorChars = 500
+
 type TaskSubmitResult struct {
 	UpstreamTaskID string
 	TaskData       []byte
@@ -197,6 +201,28 @@ func ApplyOriginTaskAffinity(c *gin.Context, info *relaycommon.RelayInfo) *dto.T
 // 估算计费(EstimateBilling) → 计算价格 → 预扣费（重试时补足差额）→
 // 构建/发送/解析上游请求 → 提交后计费调整(AdjustBillingOnSubmit)。
 // 共享控制器编排负责未落库退款、最终额度预留、落库和结算。
+
+// taskUpstreamErrorMessage extracts the human-readable message from an upstream
+// error body. The whole body is deliberately not forwarded: vendor request ids
+// and other envelope fields identify the supplier.
+func taskUpstreamErrorMessage(body []byte) string {
+	var envelope struct {
+		Error struct {
+			Message string `json:"message"`
+		} `json:"error"`
+		Message string `json:"message"`
+		Detail  string `json:"detail"`
+	}
+	if err := common.Unmarshal(body, &envelope); err == nil {
+		for _, candidate := range []string{envelope.Error.Message, envelope.Message, envelope.Detail} {
+			if strings.TrimSpace(candidate) != "" {
+				return candidate
+			}
+		}
+	}
+	return string(body)
+}
+
 func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitResult, *dto.TaskError) {
 	info.InitChannelMeta(c)
 
@@ -361,7 +387,18 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 	// or 202 Accepted, and parseSubmitResponse receives the exact status code.
 	if resp.StatusCode/100 != 2 {
 		responseBody, _ := io.ReadAll(resp.Body)
-		return nil, service.TaskErrorWrapper(fmt.Errorf("%s", string(responseBody)), "fail_to_fetch_task", resp.StatusCode, common.UpstreamAddresses(c)...)
+		// The raw upstream body carries the upstream model id, the vendor's
+		// request id and often its endpoints. Only the human-readable message is
+		// handed to the buyer, redacted and bounded; the full body stays in the
+		// server log.
+		logger.LogWarn(c, common.LogText("task submit failed (status %d): %s", resp.StatusCode, common.LocalLogPreview(string(responseBody))))
+		text := taskUpstreamErrorMessage(responseBody)
+		text = service.MaskUpstreamModelInText(c, text)
+		text = common.MaskSensitiveInfo(text, common.UpstreamAddresses(c)...)
+		if len(text) > maxTaskUpstreamErrorChars {
+			text = text[:maxTaskUpstreamErrorChars] + "…"
+		}
+		return nil, service.TaskErrorWrapper(fmt.Errorf("%s", text), "fail_to_fetch_task", resp.StatusCode, common.UpstreamAddresses(c)...)
 	}
 
 	// 10. Parse only. The controller presents the response after the durable
@@ -681,7 +718,10 @@ func TaskModel2Dto(task *model.Task) *dto.TaskDto {
 		StartTime:  task.StartTime,
 		FinishTime: task.FinishTime,
 		Progress:   task.Progress,
-		Properties: task.Properties,
+		// The upstream model id never leaves through the shared DTO: the task
+		// fetch endpoint serves it to the task's owner. The admin list adds it
+		// back from the task row for administrators.
+		Properties: task.Properties.WithoutUpstreamModel(),
 		Username:   task.Username,
 		Data:       task.Data,
 	}

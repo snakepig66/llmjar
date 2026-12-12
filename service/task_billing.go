@@ -394,19 +394,24 @@ func RecalculateTaskQuotaByTokens(ctx context.Context, task *model.Task, totalTo
 	}
 
 	// 获取用户和组的倍率信息
+	// The group the task ran in is the using group; the user's own group is what
+	// the special group-pair ratio is keyed on. Looking the pair up as
+	// (group, group) can only ever match a self-pair, so a configured
+	// user-group -> using-group ratio was never applied.
+	userGroup := ""
+	if user, err := model.GetUserById(task.UserId, false); err == nil {
+		userGroup = user.Group
+	}
 	group := task.Group
 	if group == "" {
-		user, err := model.GetUserById(task.UserId, false)
-		if err == nil {
-			group = user.Group
-		}
+		group = userGroup
 	}
 	if group == "" {
 		return false
 	}
 
 	groupRatio := ratio_setting.GetGroupRatio(group)
-	userGroupRatio, hasUserGroupRatio := ratio_setting.GetGroupGroupRatio(group, group)
+	userGroupRatio, hasUserGroupRatio := ratio_setting.GetGroupGroupRatio(userGroup, group)
 
 	var finalGroupRatio float64
 	if hasUserGroupRatio {

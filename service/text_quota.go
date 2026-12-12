@@ -477,8 +477,14 @@ func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, us
 		model.UpdateChannelUsedQuota(relayInfo.ChannelId, summary.Quota)
 	}
 
+	var settlementErr error
 	if err := SettleBilling(ctx, relayInfo, summary.Quota); err != nil {
+		// The charge did not complete. The consume log must not silently read
+		// as a successful charge: the failure is recorded on the log row below
+		// (visible note for the buyer, reason for root).
 		logger.LogError(ctx, common.LogText("error settling billing: %s", err.Error()))
+		settlementErr = err
+		extraContent = append(extraContent, common.NewMessage("Billing settlement failed, so this charge did not complete"))
 	}
 
 	logModel := summary.ModelName
@@ -503,6 +509,10 @@ func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, us
 		other.SetPublic("usage_semantic", "anthropic")
 	} else {
 		other = GenerateTextOtherInfo(ctx, relayInfo, summary.ModelRatio, summary.GroupRatio, summary.CompletionRatio, summary.CacheTokens, summary.CacheRatio, summary.ModelPrice, relayInfo.PriceData.GroupRatioInfo.GroupSpecialRatio)
+	}
+	if settlementErr != nil {
+		other.SetAdmin("billing_settlement_error", settlementErr.Error())
+		other.SetPublic("billing_settlement_failed", true)
 	}
 	appendUsageBillingPathForLog(other, common.GetContextKeyBool(ctx, constant.ContextKeyLocalCountTokens), originUsage)
 	appendCacheShaveLogInfo(other, shaveRecord)

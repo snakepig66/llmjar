@@ -458,6 +458,11 @@ func tasksToDto(tasks []*model.Task, fillUser bool, viewerRole int) []*dto.TaskD
 			}
 		}
 		item := relay.TaskModel2Dto(task)
+		if viewerRole >= common.RoleAdminUser {
+			// TaskModel2Dto never exposes the upstream model id; administrators
+			// read it from the task row.
+			item.Properties = task.Properties
+		}
 		item.LegacyVideoAvailable = legacyVideoAvailable(task)
 		item.ResultDiscarded = task.PrivateData.ResultDiscarded
 		if task.Status == model.TaskStatusSuccess {

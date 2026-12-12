@@ -526,6 +526,9 @@ func isTaskMediaFallbackLoop(rawURL, taskID string) bool {
 }
 
 func copyTaskMediaResponseHeaders(destination, source http.Header) {
+	// Content-Disposition is deliberately not copied: the upstream filename can
+	// carry the supplier's naming, storage path or signed URL. The media is
+	// served inline under the gateway's own task id instead.
 	for _, name := range []string{
 		"Content-Type",
 		"Content-Length",
@@ -533,12 +536,12 @@ func copyTaskMediaResponseHeaders(destination, source http.Header) {
 		"Accept-Ranges",
 		"ETag",
 		"Last-Modified",
-		"Content-Disposition",
 	} {
 		for _, value := range source.Values(name) {
 			destination.Add(name, value)
 		}
 	}
+	destination.Set("Content-Disposition", "inline")
 }
 
 func setTaskMediaResponseSecurityHeaders(header http.Header) {

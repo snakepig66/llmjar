@@ -18,9 +18,15 @@ func TestModernGo(t *testing.T) {
 	)
 }
 
-// TestLayerGuard exercises every architectural layer rule, the allowed
+// TestLayerGuard exercises the architectural layer rules, the allowed
 // lower-layer import direction, and the boundary between the "common" layer and
-// a package whose path merely starts with "common".
+// a package whose path merely starts with "common". The setting rule is covered
+// by the setting fixture; the other rules added when the analyzer stopped being
+// inert on the uncovered trees (relay, relay/channel, relay/common_handler,
+// relay/constant, middleware, marketplace, i18n, oauth, plugins) have no
+// fixture package, so they are covered by the rule-table unit test in
+// helpers_test.go and by running the analyzer over the repository itself
+// (`make lint-go`).
 func TestLayerGuard(t *testing.T) {
 	analysistest.Run(t, analysistest.TestData(), analyzers.LayerGuard,
 		hostModule+"/common/guardbad",
@@ -35,6 +41,7 @@ func TestLayerGuard(t *testing.T) {
 		hostModule+"/relay/helper/guardbad",
 		hostModule+"/dto/guardbad",
 		hostModule+"/commonx/guardgood",
+		hostModule+"/setting",
 	)
 }
 

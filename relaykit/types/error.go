@@ -179,6 +179,46 @@ func (e *NewAPIError) SetMessage(message string) {
 	e.Err = errors.New(message)
 }
 
+// MaskModelNames rewrites every occurrence of the given upstream model ids in
+// the parts of the error that can reach the client, replacing them with the
+// model name the buyer requested. Both the wrapped error and the upstream
+// error envelope in RelayError are rewritten, because ToOpenAIError and
+// ToClaudeError take their message from the envelope when the upstream sent
+// one.
+func (e *NewAPIError) MaskModelNames(replacement string, names ...string) {
+	if e == nil || replacement == "" || len(names) == 0 {
+		return
+	}
+	mask := func(text string) string {
+		for _, name := range names {
+			if name == "" || name == replacement {
+				continue
+			}
+			text = strings.ReplaceAll(text, name, replacement)
+		}
+		return text
+	}
+	if e.Err != nil {
+		e.Err = errors.New(mask(e.Err.Error()))
+	}
+	switch relayErr := e.RelayError.(type) {
+	case OpenAIError:
+		relayErr.Message = mask(relayErr.Message)
+		e.RelayError = relayErr
+	case *OpenAIError:
+		if relayErr != nil {
+			relayErr.Message = mask(relayErr.Message)
+		}
+	case ClaudeError:
+		relayErr.Message = mask(relayErr.Message)
+		e.RelayError = relayErr
+	case *ClaudeError:
+		if relayErr != nil {
+			relayErr.Message = mask(relayErr.Message)
+		}
+	}
+}
+
 // ToOpenAIError masks the upstream addresses in the message; pass those of the
 // channel that produced the error, or none when no channel did.
 func (e *NewAPIError) ToOpenAIError(upstreamURLs ...string) OpenAIError {

@@ -54,6 +54,9 @@ func WssHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *types.
 	if newAPIError != nil {
 		// reset status code 重置状态码
 		service.ResetStatusCode(newAPIError, statusCodeMappingStr)
+		// The session already debited every usage chunk it saw; without this
+		// refund the buyer pays for usage that never reaches a consume log.
+		service.RefundWssDirectConsumption(c, info)
 		return newAPIError
 	}
 	service.PostWssConsumeQuota(c, info, info.UpstreamModelName, usage.(*dto.RealtimeUsage), nil)

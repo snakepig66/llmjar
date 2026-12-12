@@ -65,36 +65,44 @@ func PreConsumeBilling(c *gin.Context, preConsumedQuota int, relayInfo *relaycom
 func SettleBilling(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, actualQuota int) error {
 	if relayInfo.Billing != nil {
 		preConsumed := relayInfo.Billing.GetPreConsumedQuota()
-		delta := actualQuota - preConsumed
+		// A realtime session debits every usage chunk directly through
+		// PreWssConsumeQuota, outside the billing session. Settling the full
+		// actual quota would charge that usage a second time, so only the
+		// difference goes through the session. It may be negative: the chunk
+		// path and the final settlement compute the price from different ratio
+		// sources, and when the chunks debited more than the final quota the
+		// excess has to come back so the wallet matches the consume log.
+		settleQuota := actualQuota - relayInfo.WssDirectConsumedQuota
+		delta := settleQuota - preConsumed
 
 		if delta > 0 {
 			logger.LogInfo(ctx, common.LogText("charging the difference after pre-consume: %s (actual %s, pre-consumed %s)",
 				logger.FormatQuota(delta),
-				logger.FormatQuota(actualQuota),
+				logger.FormatQuota(settleQuota),
 				logger.FormatQuota(preConsumed),
 			))
 		} else if delta < 0 {
 			logger.LogInfo(ctx, common.LogText("refunding the difference after pre-consume: %s (actual %s, pre-consumed %s)",
 				logger.FormatQuota(-delta),
-				logger.FormatQuota(actualQuota),
+				logger.FormatQuota(settleQuota),
 				logger.FormatQuota(preConsumed),
 			))
 		} else {
 			logger.LogInfo(ctx, common.LogText("pre-consumed quota matches the actual quota, no adjustment: %s (per-request billing)",
-				logger.FormatQuota(actualQuota),
+				logger.FormatQuota(settleQuota),
 			))
 		}
 
-		if err := relayInfo.Billing.Settle(actualQuota); err != nil {
+		if err := relayInfo.Billing.Settle(settleQuota); err != nil {
 			return err
 		}
 
 		// 发送额度通知（订阅计费使用订阅剩余额度）
-		if actualQuota != 0 {
+		if settleQuota != 0 {
 			if relayInfo.BillingSource == BillingSourceSubscription {
 				checkAndSendSubscriptionQuotaNotify(relayInfo)
 			} else {
-				checkAndSendQuotaNotify(relayInfo, actualQuota-preConsumed, preConsumed)
+				checkAndSendQuotaNotify(relayInfo, settleQuota-preConsumed, preConsumed)
 			}
 		}
 		return nil

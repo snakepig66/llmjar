@@ -18,6 +18,17 @@ import (
 //   - oauth/...: OAuth/OIDC protocol code;
 //   - marketplace/...: marketplace API/client code;
 //   - e2e/...: end-to-end test harness.
+//
+// Measured on 2026-12-11 by emptying this list and running the vettool over the
+// root module: jsonGuard then reports 109 call sites in 42 production files, of
+// which 61 are under relay/channel/... - and relay/ has no other direct
+// encoding/json caller in production code, so relay/channel holds 61 of the 61
+// relay call sites. The allowlist is therefore not a narrow infrastructure
+// exception: it covers every direct call site in the committed tree, which
+// makes the guard report nothing today. Its value is blocking new direct calls
+// in the application layers (controller, service, model, middleware, router,
+// setting, dto, types, constant, logger, i18n, plugins). Migrating the
+// allowlisted relay/channel call sites is deliberately not done by the guard.
 var jsonAllowedPrefixes = []string{
 	rootModulePath + "/common",
 	rootModulePath + "/relay/channel",
@@ -52,9 +63,11 @@ var jsonGuardedFunctions = map[string]bool{
 //
 // The guard only reports calls to json.Marshal, json.Unmarshal,
 // json.NewDecoder, json.NewEncoder and json.Indent. References to encoding/json
-// *types* (json.RawMessage, json.Number) are allowed, and generated or test
-// files are not reported: tests may decode fixtures with the standard library
-// to keep the wrapper under test independent. Infrastructure packages in
+// *types* (json.RawMessage, json.Number) are allowed, and test files are not
+// reported: tests may decode fixtures with the standard library to keep the
+// wrapper under test independent. There is no generated-file exemption - the
+// analyzer never looks at how a file was produced, so a generated file in an
+// application package is reported like any other. Infrastructure packages in
 // jsonAllowedPrefixes (common, relay/channel, pkg, oauth, marketplace, e2e)
 // are allowlisted, and packages outside the host module (relaykit, tokenkit)
 // are ignored.
@@ -68,6 +81,9 @@ allowlisted infrastructure packages (common, relay/channel/..., pkg/...,
 oauth/..., marketplace/..., e2e/...) and except test files. Application code
 must use the common/* JSON wrappers. References to encoding/json types such as
 json.RawMessage are allowed; only actual calls are reported.
+
+Generated files are NOT exempted: only files whose name ends in _test.go are
+skipped.
 
 The analyzer is host-only: relaykit and tokenkit packages are ignored, and
 relaykit code uses relaykit's kitutil wrappers instead.`,

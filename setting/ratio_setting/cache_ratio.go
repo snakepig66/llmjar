@@ -160,21 +160,28 @@ func UpdateCreateCacheRatioByJSONString(jsonStr string) error {
 	return types.LoadFromJsonStringWithCallback(createCacheRatioMap, jsonStr, InvalidateExposedDataCache)
 }
 
-// GetCacheRatio returns the cache ratio for a model
+// GetCacheRatio returns the cache ratio for a model. The name goes through the
+// same matching as GetModelRatio, so a wildcard entry (for example
+// gpt-4-gizmo-*) prices a concrete variant instead of silently falling back to
+// the default ratio while the model ratio itself was matched.
 func GetCacheRatio(name string) (float64, bool) {
-	ratio, ok := cacheRatioMap.Get(name)
-	if !ok {
-		return DefaultCacheRatio, false
+	if ratio, ok := cacheRatioMap.Get(name); ok {
+		return ratio, true
 	}
-	return ratio, true
+	if ratio, ok := cacheRatioMap.Get(FormatMatchingModelName(name)); ok {
+		return ratio, true
+	}
+	return DefaultCacheRatio, false
 }
 
 func GetCreateCacheRatio(name string) (float64, bool) {
-	ratio, ok := createCacheRatioMap.Get(name)
-	if !ok {
-		return DefaultCreateCacheRatio, false
+	if ratio, ok := createCacheRatioMap.Get(name); ok {
+		return ratio, true
 	}
-	return ratio, true
+	if ratio, ok := createCacheRatioMap.Get(FormatMatchingModelName(name)); ok {
+		return ratio, true
+	}
+	return DefaultCreateCacheRatio, false
 }
 
 func GetCacheRatioCopy() map[string]float64 {

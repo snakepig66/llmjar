@@ -64,8 +64,13 @@ func IOCopyBytesGracefully(c *gin.Context, src *http.Response, data []byte) {
 
 	// Shave the client-visible cache counters before the body length is fixed;
 	// the billing path applies the same policy separately.
+	original := data
 	data = ShaveClientUsageJSONForContext(c, data)
 	data = HideUpstreamModelNameForContext(c, data)
+	// Etag and Last-Modified describe the upstream bytes. Once the body is
+	// rewritten they no longer match it, so a client that revalidates would
+	// either get a false 304 or a validator for content it never received.
+	rewritten := !bytes.Equal(original, data)
 
 	body := io.NopCloser(bytes.NewBuffer(data))
 
@@ -76,6 +81,9 @@ func IOCopyBytesGracefully(c *gin.Context, src *http.Response, data []byte) {
 	if src != nil {
 		for k, v := range src.Header {
 			if !ShouldCopyUpstreamHeader(c, k, v) {
+				continue
+			}
+			if rewritten && (strings.EqualFold(k, "Etag") || strings.EqualFold(k, "Last-Modified")) {
 				continue
 			}
 			c.Writer.Header().Set(k, v[0])

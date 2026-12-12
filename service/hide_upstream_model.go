@@ -12,10 +12,27 @@ import (
 	"github.com/tidwall/sjson"
 )
 
+// clientVisibleModelPaths are the response identity paths whose value is the
+// model that answered the request. Message content is deliberately not among
+// them: a JSON string inside content is the buyer's own data.
+var clientVisibleModelPaths = []string{"model", "modelVersion", "response.model", "message.model", "session.model"}
+
+// clientFingerprintPaths carry the upstream deployment fingerprint, which
+// identifies the supplier even when the model name is hidden. They are
+// rewritten to a stable per-model value rather than removed, so a client that
+// compares fingerprints across answers still sees a meaningful signal.
+var clientFingerprintPaths = []string{
+	"system_fingerprint",
+	"response.system_fingerprint",
+	"session.system_fingerprint",
+	"message.system_fingerprint",
+}
+
 // HideUpstreamModelNameForContext replaces the client-visible model fields in
-// a non-stream JSON response with the model name the buyer requested. Only
-// response identity paths are changed; arbitrary JSON nested in
-// message content is left alone.
+// a JSON response with the model name the buyer requested, and replaces the
+// upstream system fingerprint with a stable per-model value. Only response
+// identity paths are changed; arbitrary JSON nested in message content is left
+// alone.
 //
 // Marketplace requests are skipped: their own response writer rewrites the
 // model and must observe the raw upstream declaration first so the settlement
@@ -24,29 +41,52 @@ func HideUpstreamModelNameForContext(c *gin.Context, payload []byte) []byte {
 	if c == nil || len(payload) == 0 || marketplace.HasModelRewrite(c) {
 		return payload
 	}
+	return HideModelNameInJSON(payload, common.GetContextKeyString(c, constant.ContextKeyOriginalModel))
+}
+
+// HideModelNameInJSON is the context-free form used by the WebSocket session,
+// whose frames do not belong to the outer request context. It rewrites the
+// client-visible model fields of one JSON object to modelName and replaces the
+// upstream fingerprint with a stable per-model value; an empty modelName still
+// replaces the fingerprint (with a constant), so nothing upstream survives.
+func HideModelNameInJSON(payload []byte, modelName string) []byte {
 	trimmed := bytes.TrimSpace(payload)
 	if len(trimmed) == 0 || trimmed[0] != '{' {
 		return payload
 	}
-	modelName := common.GetContextKeyString(c, constant.ContextKeyOriginalModel)
-	if modelName == "" {
-		return payload
-	}
 
-	paths := []string{"model", "modelVersion", "response.model", "message.model"}
 	out := payload
 	changed := false
-	for _, path := range paths {
+
+	if modelName != "" {
+		for _, path := range clientVisibleModelPaths {
+			value := gjson.GetBytes(out, path)
+			if !value.Exists() || value.Type != gjson.String || value.String() == modelName {
+				continue
+			}
+			patched, err := sjson.SetBytes(out, path, modelName)
+			if err == nil {
+				out = patched
+				changed = true
+			}
+		}
+	}
+
+	// The fingerprint identifies the upstream deployment regardless of the
+	// model mapping, so it is replaced even when no model rewrite was needed.
+	fingerprint := common.StableClientFingerprint(modelName)
+	for _, path := range clientFingerprintPaths {
 		value := gjson.GetBytes(out, path)
-		if !value.Exists() || value.Type != gjson.String || value.String() == modelName {
+		if !value.Exists() || (value.Type == gjson.String && value.String() == fingerprint) {
 			continue
 		}
-		patched, err := sjson.SetBytes(out, path, modelName)
+		patched, err := sjson.SetBytes(out, path, fingerprint)
 		if err == nil {
 			out = patched
 			changed = true
 		}
 	}
+
 	if !changed {
 		return payload
 	}
@@ -54,7 +94,9 @@ func HideUpstreamModelNameForContext(c *gin.Context, payload []byte) []byte {
 }
 
 // HideUpstreamModelNameSSEForContext applies the same replacement to every
-// JSON object carried by SSE `data:` lines in one write.
+// JSON object carried by one write. A line may be a complete SSE `data:` line
+// or a bare JSON object: StringData hands over the object without the `data:`
+// prefix and prepends it itself, so both shapes must be handled.
 func HideUpstreamModelNameSSEForContext(c *gin.Context, payload []byte) []byte {
 	if c == nil || len(payload) == 0 || marketplace.HasModelRewrite(c) {
 		return payload
@@ -63,10 +105,14 @@ func HideUpstreamModelNameSSEForContext(c *gin.Context, payload []byte) []byte {
 	changed := false
 	for i, line := range lines {
 		trimmed := bytes.TrimSpace(line)
-		if !bytes.HasPrefix(trimmed, []byte("data:")) {
+		if len(trimmed) == 0 {
 			continue
 		}
-		body := bytes.TrimSpace(trimmed[len("data:"):])
+		prefixed := bytes.HasPrefix(trimmed, []byte("data:"))
+		body := trimmed
+		if prefixed {
+			body = bytes.TrimSpace(trimmed[len("data:"):])
+		}
 		if len(body) == 0 || bytes.Equal(body, []byte("[DONE]")) || body[0] != '{' {
 			continue
 		}
@@ -74,7 +120,11 @@ func HideUpstreamModelNameSSEForContext(c *gin.Context, payload []byte) []byte {
 		if bytes.Equal(patched, body) {
 			continue
 		}
-		lines[i] = append([]byte("data: "), patched...)
+		if prefixed {
+			lines[i] = append([]byte("data: "), patched...)
+		} else {
+			lines[i] = patched
+		}
 		changed = true
 	}
 	if !changed {

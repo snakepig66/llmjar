@@ -7,7 +7,11 @@ const (
 	ContextKeyPromptTokens    ContextKey = "prompt_tokens"
 	ContextKeyEstimatedTokens ContextKey = "estimated_tokens"
 
-	ContextKeyOriginalModel    ContextKey = "original_model"
+	ContextKeyOriginalModel ContextKey = "original_model"
+	// ContextKeyRelayInfo holds the *relaycommon.RelayInfo of the current
+	// request so late error paths (the deferred relay error renderer, the
+	// user-visible error log) can read the upstream model id and redact it.
+	ContextKeyRelayInfo        ContextKey = "relay_info"
 	ContextKeyRequestStartTime ContextKey = "request_start_time"
 
 	/* token related keys */

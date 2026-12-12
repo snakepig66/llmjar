@@ -53,7 +53,7 @@ This is an AI API gateway/proxy built with Go. It aggregates 40+ upstream AI pro
 
 ### Verification gates (tool-first)
 
-- Before considering a change complete, run the gate that matches it from `.agents/rules/quality-gates.md`: `make check` for Go work, `make check-web` for the frontend, plus `make verify`/`make formal` where applicable. CI's `quality` job runs the same commands.
+- Before considering a change complete, run the gate that matches it from `.agents/rules/quality-gates.md`: `make check` for Go work, `make check-web` for the frontend, plus `make verify`/`make formal` where applicable. CI does not run `make check` as a single command: the `backend` job runs `go vet`, `go build` and `make test` (which includes the `tools/quality` and `tools/codemod` module tests), and the `quality` job runs `make fmt-check`, `make lint-go`, `make codemod-check`, `make test-tools`, `make staticcheck-check`, `make verify` and `make formal` (that job installs `z3` first).
 - Prefer a tool, test, or proof over prose review. Changing a gate, a codemod rule, or a `staticcheck.conf` exclusion requires running that gate locally first; never weaken a gate at a call site.
 - Repo-wide mechanical migrations go through `tools/codemod` (syntax-tree rewrites) and convention violations are enforced by the custom analyzers in `tools/quality`, so agents cannot copy a pattern the gate would reject.
 - No gate in this file authorizes production actions: never deploy, restart, migrate, or modify the production installation.

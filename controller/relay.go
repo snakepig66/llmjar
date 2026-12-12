@@ -125,6 +125,9 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 				newAPIError = marketplace.ConvergeOutwardError(newAPIError)
 			}
 			newAPIError.SetMessage(common.MessageWithRequestId(newAPIError.Error(), requestId))
+			// The upstream model id must never reach the buyer: neither in the
+			// message nor in the upstream error envelope the renderers below read.
+			service.MaskUpstreamModelInError(c, newAPIError)
 			upstreamURLs := common.UpstreamAddresses(c)
 			if relayFormat != types.RelayFormatOpenAIRealtime && c.Writer.Written() &&
 				strings.HasPrefix(c.Writer.Header().Get("Content-Type"), "text/event-stream") {
@@ -164,6 +167,9 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 	}
 
 	relayInfo, err := relaycommon.GenRelayInfo(c, relayFormat, request, ws)
+	if relayInfo != nil {
+		common.SetContextKey(c, constant.ContextKeyRelayInfo, relayInfo)
+	}
 	if err != nil {
 		newAPIError = types.NewError(err, types.ErrorCodeGenRelayInfoFailed)
 		return
@@ -325,6 +331,9 @@ func CountClaudeTokens(c *gin.Context) {
 	}
 
 	info := relaycommon.GenRelayInfoClaude(c, request)
+	if info != nil {
+		common.SetContextKey(c, constant.ContextKeyRelayInfo, info)
+	}
 	inputTokens, err := service.CountRequestToken(c, request.GetTokenCountMeta(), info)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{
@@ -397,6 +406,9 @@ func RelayMidjourney(c *gin.Context) {
 		}
 	}()
 	relayInfo, err := relaycommon.GenRelayInfo(c, types.RelayFormatMjProxy, nil, nil)
+	if relayInfo != nil {
+		common.SetContextKey(c, constant.ContextKeyRelayInfo, relayInfo)
+	}
 
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{
@@ -500,6 +512,9 @@ func RelayTaskPluginEndpoint(c *gin.Context, fallback gin.HandlerFunc) {
 
 func RelayTaskFetch(c *gin.Context) {
 	relayInfo, err := relaycommon.GenRelayInfo(c, types.RelayFormatTask, nil, nil)
+	if relayInfo != nil {
+		common.SetContextKey(c, constant.ContextKeyRelayInfo, relayInfo)
+	}
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, &taskdto.TaskError{
 			Code:       "gen_relay_info_failed",
@@ -521,6 +536,9 @@ type taskSubmissionOutcome struct {
 
 func RelayTask(c *gin.Context) {
 	relayInfo, err := relaycommon.GenRelayInfo(c, types.RelayFormatTask, nil, nil)
+	if relayInfo != nil {
+		common.SetContextKey(c, constant.ContextKeyRelayInfo, relayInfo)
+	}
 	if err != nil {
 		respondTaskSubmissionError(c, &taskdto.TaskError{
 			Code:       "gen_relay_info_failed",

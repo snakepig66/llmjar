@@ -1,18 +1,29 @@
 name: CI
 
 on:
+  # This repository commits directly to mp (and main); without a push trigger a
+  # direct commit runs no gate at all.
+  push:
+    branches: [mp, main]
   pull_request:
     types: [opened, synchronize, closed]
 
 permissions:
   contents: read
 
+# One group per event *and* ref, so a push run and a pull_request run can never
+# cancel each other: a push uses refs/heads/<branch> while a pull_request uses
+# refs/pull/<n>/merge, and the event name keeps the two namespaces disjoint even
+# if a ref is ever shared. Runs of the same kind on the same ref still cancel,
+# which is what supersedes an outdated commit.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
-# Checkout the event commit in both jobs. A PR merge ref can disappear while
-# queued runs start, and a base branch can advance after the merge event.
+# Checkout the event commit in every job. A PR merge ref can disappear while
+# queued runs start, and a base branch can advance after the merge event. On a
+# push event there is no pull_request payload, so the repository falls back to
+# the repository that triggered the run.
 jobs:
   backend:
     name: Backend vet, build, and test
@@ -26,7 +37,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
-          repository: ${{ github.event.pull_request.base.repo.full_name }}
+          repository: ${{ github.event.pull_request.base.repo.full_name || github.repository }}
           ref: ${{ github.sha }}
 
       - name: Set up Go
@@ -37,6 +48,8 @@ jobs:
             go.sum
             relaykit/go.sum
             tokenkit/go.sum
+            tools/quality/go.sum
+            tools/codemod/go.sum
 
       - name: Create frontend embed placeholder
         run: |
@@ -80,7 +93,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
-          repository: ${{ github.event.pull_request.base.repo.full_name }}
+          repository: ${{ github.event.pull_request.base.repo.full_name || github.repository }}
           ref: ${{ github.sha }}
 
       - name: Set up Go
@@ -107,8 +120,18 @@ jobs:
       - name: Build quality tools
         run: make quality-tools OFFLINE_ENV="GOWORK=off GOFLAGS=-mod=readonly"
 
-      - name: Run custom analyzers (layers, module boundaries, codemod rules)
+      - name: Run custom analyzers (layers, module boundaries, JSON and modernization rules)
         run: make lint-go OFFLINE_ENV="GOWORK=off GOFLAGS=-mod=readonly"
+
+      # The -check mode is the gate for the repo-wide codemod migrations; it
+      # fails when any rewrite is still pending.
+      - name: Check pending codemod rewrites
+        run: make codemod-check OFFLINE_ENV="GOWORK=off GOFLAGS=-mod=readonly"
+
+      # The analyzers and the codemod are themselves tested code; a broken
+      # analyzer fixture must fail CI, not silently disable a gate.
+      - name: Test quality tooling modules
+        run: make test-tools
 
       - name: Install pinned staticcheck
         run: |
@@ -120,6 +143,15 @@ jobs:
 
       - name: Verify hermetic builds and module checksums
         run: make verify
+
+      # The SMT proofs are a gate, so z3 has to be present on the runner.
+      - name: Install z3
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends z3
+
+      - name: Run formal proofs
+        run: make formal
 
   frontend:
     name: Frontend typecheck and test
@@ -134,7 +166,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
-          repository: ${{ github.event.pull_request.base.repo.full_name }}
+          repository: ${{ github.event.pull_request.base.repo.full_name || github.repository }}
           ref: ${{ github.sha }}
 
       - name: Set up Bun
@@ -164,7 +196,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
-          repository: ${{ github.event.pull_request.base.repo.full_name }}
+          repository: ${{ github.event.pull_request.base.repo.full_name || github.repository }}
           ref: ${{ github.sha }}
 
       - name: Set up Bun

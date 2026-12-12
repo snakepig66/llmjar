@@ -21,7 +21,7 @@ Z3 ?= z3
 DEADCODE ?= deadcode
 
 .PHONY: all build-web build-all-web start-api dev dev-api dev-api-rebuild dev-web reset-setup test \
-	fmt-check quality-tools lint-go staticcheck-check lint verify check check-web formal mutation deadcode
+	fmt-check quality-tools lint-go codemod-check staticcheck-check lint verify check check-web formal mutation deadcode test-tools
 
 all: build-all-web start-api
 
@@ -62,6 +62,17 @@ test:
 	@cd relaykit && GOWORK=off go test ./...
 	@echo "Testing tokenkit Go module..."
 	@cd tokenkit && GOWORK=off go test ./...
+	@$(MAKE) --no-print-directory test-tools
+
+# The tooling modules' own tests (analyzer fixtures, codemod rewrites) gate the
+# gates: a broken analyzer test must not ship, and nothing else runs them.
+# Deliberately not $(OFFLINE_ENV): like the module tests in `test`, this must be
+# able to fetch a tooling module's test-only dependencies on a cold cache.
+test-tools:
+	@echo "Testing quality tooling Go module..."
+	@cd $(QUALITY_DIR) && GOWORK=off go test ./...
+	@echo "Testing codemod Go module..."
+	@cd $(CODEMOD_DIR) && GOWORK=off go test ./...
 
 # Formatting gate for every tracked Go file in every module plus tooling.
 fmt-check:
@@ -81,6 +92,9 @@ quality-tools:
 
 # Custom analyzers: convention rewrites (any, reflect.Pointer, JSON wrappers),
 # architecture import boundaries, and relaykit/tokenkit module independence.
+# The tooling modules are analyzed too: only modernGo applies there (the other
+# three analyzers are host-module/kit-module scoped), so the tools cannot drift
+# from the convention they enforce.
 lint-go: quality-tools
 	@echo "Running custom analyzers: root module"
 	@$(OFFLINE_ENV) go vet -vettool=$(QUALITY_BIN) ./...
@@ -88,6 +102,19 @@ lint-go: quality-tools
 	@cd relaykit && $(OFFLINE_ENV) go vet -vettool=$(QUALITY_BIN) ./...
 	@echo "Running custom analyzers: tokenkit module"
 	@cd tokenkit && $(OFFLINE_ENV) go vet -vettool=$(QUALITY_BIN) ./...
+	@echo "Running custom analyzers: quality tooling module"
+	@cd $(QUALITY_DIR) && $(OFFLINE_ENV) go vet -vettool=$(QUALITY_BIN) ./...
+	@echo "Running custom analyzers: codemod module"
+	@cd $(CODEMOD_DIR) && $(OFFLINE_ENV) go vet -vettool=$(QUALITY_BIN) ./...
+
+# codemod -check fails the build when a pending rewrite exists, which is what
+# keeps the repo-wide migrations (interface{} -> any, reflect.Ptr -> Pointer,
+# app-layer encoding/json -> common.*) from regressing. It is the read-only
+# counterpart of the analyzer run: the analyzers report per-package, this
+# reports the mechanical rewrite that would be applied.
+codemod-check: quality-tools
+	@echo "Checking for pending codemod rewrites..."
+	@$(CODEMOD_BIN) -root . -check
 
 staticcheck-check:
 	@command -v $(STATICCHECK) >/dev/null 2>&1 || { \
@@ -99,7 +126,7 @@ staticcheck-check:
 	@echo "Running staticcheck: tokenkit module"
 	@cd tokenkit && GOWORK=off $(STATICCHECK) ./...
 
-lint: fmt-check lint-go staticcheck-check
+lint: fmt-check lint-go codemod-check staticcheck-check
 
 # Hermetic build gate: no workspace, read-only modules, verified module cache,
 # and reproducible build flags for all three Go modules.

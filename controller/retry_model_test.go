@@ -37,9 +37,23 @@ import (
 // liveness x retry index), implement a small reference transition model, and
 // assert that the production helpers agree with the model on every state. They
 // also replay the relay retry loop's budget/commit structure with the real
-// helpers and the real service.RetryParam counter to prove that the retry
-// budget is never exceeded and that a pre-content-only empty stream can never
-// be turned into a silently empty client body.
+// helpers, the real service.RetryParam counter and the real
+// service.DecideRelayRetry policy to prove that the retry budget is never
+// exceeded and that a pre-content-only empty stream can never be turned into a
+// silently empty client body.
+//
+// The replay mirrors two production details that a hand-written model easily
+// gets wrong:
+//
+//   - the retry decision is the production one. service.DecideRelayRetry is
+//     called with the same arguments relay.go:268 uses, so a change in the
+//     policy (for example "stop retrying 502") fails this test instead of
+//     passing silently against a modelled "always retry".
+//   - SendResponseCount is per attempt: relay/common/relay_info.go:275 resets it
+//     in InitChannelMeta, which every handler calls before forwarding. The
+//     model therefore resets it at the start of each attempt instead of
+//     accumulating it, so the budget test cannot explore states production
+//     never reaches.
 //
 // No production code is changed; this is a model-checking test over the
 // existing helpers.
@@ -359,21 +373,41 @@ type retryModelAttemptOutcome struct {
 
 // retryModelTrace records the observable decisions of a replayed relay loop.
 type retryModelTrace struct {
-	attempts       int
-	retries        int
-	blockedByGate  bool
-	blockedState   retryModelState // state observed at the gate that blocked retrying
-	retryAfterBody bool            // a retry decision survived the gate after a committed body
-	retryNoExempt  bool            // ... without the empty-stream exemption (must stay false)
+	attempts int
+	// retries is the production service.RetryParam counter observed at the last
+	// attempt, not a value derived from attempts: the assertion that it equals
+	// attempts-1 is therefore a statement about the production counter
+	// advancing exactly once per attempt.
+	retries       int
+	blockedByGate bool
+	blockedState  retryModelState // state observed at the gate that blocked retrying
+	// retryAfterBody records that another attempt was started after body bytes
+	// had already reached the client, together with the state the decision was
+	// taken in.
+	retryAfterBody      bool
+	retryAfterBodyState retryModelState
+	// decisions are the production policy decisions taken after each failed
+	// attempt, before the commit gate downgrades them.
+	decisions []retryModelDecision
+}
+
+// retryModelDecision is one service.DecideRelayRetry call made by the replay.
+type retryModelDecision struct {
+	retryIndex int
+	errKind    retryModelErrorKind
+	retryTimes int  // retryBudget - retryIndex, the third argument of the call
+	committed  bool // responseCommitted(c) at the decision point
+	exempt     bool // allowsEmptyStreamRetry(err, info) at the decision point
+	action     string
+	reason     string
 }
 
 // simulateRetryModel replays the relay run loop (controller/relay.go:212-285)
-// with the production helpers and the production service.RetryParam counter.
-// Only the retry-gate structure is modeled: every attempt failure is treated as
-// a DecideRelayRetry "retry" action, which is exactly the input the commit gate
-// has to veto after a committed body. The other loop bodies (channel selection,
-// body storage, marketplace checks) can only stop retries earlier; none of them
-// can bypass the gate or extend the budget, so they are intentionally omitted.
+// with the production helpers, the production service.RetryParam counter and
+// the production service.DecideRelayRetry policy. The other loop bodies (channel
+// selection, body storage, marketplace checks) can only stop retries earlier;
+// none of them can bypass the gate or extend the budget, so they are
+// intentionally omitted.
 func simulateRetryModel(t *testing.T, budget int, stream bool, outcomes []retryModelAttemptOutcome) retryModelTrace {
 	t.Helper()
 
@@ -402,26 +436,46 @@ func simulateRetryModel(t *testing.T, budget int, stream bool, outcomes []retryM
 			return trace
 		}
 
-		outcome := outcomes[retryParam.GetRetry()]
+		// The attempt starts here. Every handler calls InitChannelMeta, which
+		// resets SendResponseCount because it is per-attempt state
+		// (relay/common/relay_info.go:275).
+		info.SendResponseCount = 0
+
+		// The outcome sequence is indexed by attempt ordinal, not by the retry
+		// counter, so a production counter that advanced differently from the
+		// number of attempts shows up as a failed assertion instead of an
+		// out-of-range index.
+		require.Less(t, trace.attempts, len(outcomes), "the loop attempted more times than budget+1")
+		outcome := outcomes[trace.attempts]
 		for range outcome.frames {
 			_, err := c.Writer.Write([]byte("x"))
 			require.NoError(t, err)
 		}
 		info.SendResponseCount += outcome.frames
 		trace.attempts++
-		// Each attempt after the first is exactly one retry; the loop counter
-		// (service.RetryParam) never runs past `budget` retry indices.
-		trace.retries = trace.attempts - 1
+		trace.retries = retryParam.GetRetry()
 		lastErr = retryModelError(outcome.errKind)
 		if lastErr == nil {
 			// relay.go:259-263: success ends the run.
 			return trace
 		}
 
-		// Model DecideRelayRetry's action as "retry": the gate's job is to veto it
-		// after a committed body (relay.go:269-274). The decision logic itself is
-		// covered by the service package tests.
-		if responseCommitted(c) && !allowsEmptyStreamRetry(lastErr, info) {
+		// relay.go:268: the real policy, called exactly as production calls it.
+		decision := service.DecideRelayRetry(c, lastErr, budget-retryParam.GetRetry())
+		committed := responseCommitted(c)
+		exempt := allowsEmptyStreamRetry(lastErr, info)
+		trace.decisions = append(trace.decisions, retryModelDecision{
+			retryIndex: retryParam.GetRetry(),
+			errKind:    outcome.errKind,
+			retryTimes: budget - retryParam.GetRetry(),
+			committed:  committed,
+			exempt:     exempt,
+			action:     decision.Action,
+			reason:     decision.Reason,
+		})
+		// relay.go:269-274: the commit gate downgrades a "retry" to "stop".
+		if decision.Action == "retry" && committed && !exempt {
+			decision = service.PolicyDecision{Action: "stop", Reason: "response_already_committed", Source: "gateway"}
 			trace.blockedByGate = true
 			trace.blockedState = retryModelState{
 				retryIndex:  retryParam.GetRetry(),
@@ -431,12 +485,22 @@ func simulateRetryModel(t *testing.T, budget int, stream bool, outcomes []retryM
 				sent:        info.SendResponseCount,
 				clientAlive: true,
 			}
+		}
+		if decision.Action != "retry" {
 			return trace
 		}
-		if responseCommitted(c) {
+		if committed {
+			// Another attempt is about to start although the body is committed;
+			// record the state the decision was taken in so the test can assert
+			// the documented exemption on it.
 			trace.retryAfterBody = true
-			if !allowsEmptyStreamRetry(lastErr, info) {
-				trace.retryNoExempt = true
+			trace.retryAfterBodyState = retryModelState{
+				retryIndex:  retryParam.GetRetry(),
+				writer:      retryModelWriterModeFor(c.Writer.Size()),
+				stream:      stream,
+				errKind:     outcome.errKind,
+				sent:        info.SendResponseCount,
+				clientAlive: true,
 			}
 		}
 	}
@@ -469,8 +533,9 @@ func errorKindOf(err *types.NewAPIError) retryModelErrorKind {
 
 // TestRetryModelRetryBudgetNeverExceeded exhaustively replays the relay retry
 // loop for budgets 0..3 and every sequence of modeled attempt outcomes, using
-// the production helpers and the production service.RetryParam counter. It
-// proves the loop-level invariants:
+// the production helpers, the production service.RetryParam counter and the
+// production service.DecideRelayRetry policy. It proves the loop-level
+// invariants:
 //
 //	(iii) attempts <= budget+1 and retries <= budget, so the retry budget is
 //	      never exceeded and the gate cannot extend it;
@@ -480,6 +545,9 @@ func errorKindOf(err *types.NewAPIError) retryModelErrorKind {
 //	      role frame exhausts the budget through retries instead of being
 //	      blocked by the commit gate, so the client never receives a silently
 //	      empty body from that path.
+//
+// Because the replay calls the real policy, the assertions below also fail when
+// the retry policy itself changes (see the decision loop).
 func TestRetryModelRetryBudgetNeverExceeded(t *testing.T) {
 	// Attempt alphabet: payload sizes 0/1/2+ and error kinds that can occur on
 	// this path. 9 outcomes keep the exhaustive product small (9^4 = 6561).
@@ -512,13 +580,40 @@ func TestRetryModelRetryBudgetNeverExceeded(t *testing.T) {
 
 				assert.LessOrEqual(t, trace.attempts, budget+1, "attempts beyond budget, stream=%t budget=%d sequence=%v", stream, budget, sequence)
 				assert.LessOrEqual(t, trace.retries, budget, "retries beyond budget, stream=%t budget=%d sequence=%v", stream, budget, sequence)
-				// Every retry is preceded by one attempt.
+				// The production counter advanced exactly once per attempt. This
+				// compares two independently maintained quantities: the number of
+				// attempts the replay ran and the value service.RetryParam reported
+				// at the last one.
 				assert.Equal(t, trace.attempts-1, trace.retries, "retry/attempt accounting, stream=%t budget=%d sequence=%v", stream, budget, sequence)
 
-				// (i) a retry after a committed body always used the exemption.
-				assert.False(t, trace.retryNoExempt, "retry after commit without exemption, stream=%t budget=%d sequence=%v", stream, budget, sequence)
+				// The replay drives the real policy, so the policy is part of the
+				// contract pinned here: with attempt budget left and no committed
+				// body, every modeled failure (502 empty response, 502 bad response,
+				// 404 model-not-found) must come back as a "retry" action, and with
+				// no budget left it must stop. A policy change fails this test.
+				for _, decision := range trace.decisions {
+					switch {
+					case decision.retryTimes <= 0:
+						assert.Equal(t, "stop", decision.action,
+							"the policy must stop once the attempt budget is exhausted: %+v", decision)
+					case decision.committed:
+						// The commit gate, not the policy, decides whether a committed
+						// body is retried.
+					default:
+						assert.Equal(t, "retry", decision.action,
+							"the policy must retry a modeled failure while budget remains: %+v", decision)
+					}
+				}
+
+				// (i) a retry started after a committed body must be a state the
+				// documented exemption covers. The assertion is made on the state
+				// recorded at the decision point, so an exemption that becomes
+				// broader than documented (for example one that stops requiring a
+				// stream request) fails here.
 				if trace.retryAfterBody {
-					assert.True(t, stream, "a committed body can only be retried on a stream exemption, stream=%t budget=%d", stream, budget)
+					state := trace.retryAfterBodyState
+					assert.True(t, state.stream && state.errKind == retryModelEmptyResponse && state.sent <= 1,
+						"a retry after a committed body is only allowed for a stream empty-response attempt that forwarded at most one frame: %s", state)
 				}
 
 				// (iv) the commit gate never blocks a pre-content-only empty stream:
@@ -554,4 +649,18 @@ func retryModelPow(base, exp int) int {
 		result *= base
 	}
 	return result
+}
+
+// TestRetryModelSendResponseCountIsPerAttempt pins the production behaviour the
+// replay above models: InitChannelMeta resets SendResponseCount because it is
+// per-attempt state (relay/common/relay_info.go:275). If that reset
+// disappeared, the replay's per-attempt reset would no longer match production
+// and the budget test would be exploring the wrong state space.
+func TestRetryModelSendResponseCountIsPerAttempt(t *testing.T) {
+	c := newRetryModelContext(t, retryModelUnwritten)
+	info := &relaycommon.RelayInfo{IsStream: true, SendResponseCount: 2}
+
+	info.InitChannelMeta(c)
+
+	assert.Zero(t, info.SendResponseCount, "InitChannelMeta must reset the per-attempt frame counter")
 }

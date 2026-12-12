@@ -7,9 +7,11 @@ package marketplace
 // writer wrapper that replaces only JSON `"model": "<known upstream>"` values
 // with the standard name. Five properties matter:
 //
-//   - Only the upstream names selected for this request are replaced, so a
-//     `"model"` string inside message content is never touched. An upstream
-//     name followed by a pure date/version suffix (`-2024-01-01`, `-20251025`,
+//   - Only the response identity paths (`model`, `modelVersion`,
+//     `response.model`, `message.model`) are rewritten and observed, so a
+//     `"model"` string inside tool-call arguments or message content is never
+//     touched and never recorded as the upstream model. An upstream name
+//     followed by a pure date/version suffix (`-2024-01-01`, `-20251025`,
 //     `_20251025`, `.20251025`, `/20251025`, `@2026`) is also matched. Any
 //     other suffix is a different model id: it is left untouched and recorded
 //     as a model fingerprint anomaly.
@@ -32,7 +34,11 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/QuantumNous/new-api/common"
+
 	"github.com/gin-gonic/gin"
+	"github.com/tidwall/gjson"
+	"github.com/tidwall/sjson"
 )
 
 const modelRewriteContextKey = "mp_model_rewrite"
@@ -74,8 +80,11 @@ type modelRewriteWriter struct {
 
 func newModelRewriteWriter(w gin.ResponseWriter, standard string) *modelRewriteWriter {
 	// The rewrite may change the body length, so the upstream's Content-Length
-	// is never valid for the rewritten response.
+	// is never valid for the rewritten response. The validators describe the
+	// upstream bytes and are dropped for the same reason.
 	w.Header().Del("Content-Length")
+	w.Header().Del("Etag")
+	w.Header().Del("Last-Modified")
 	return &modelRewriteWriter{
 		ResponseWriter: w,
 		standard:       standard,
@@ -106,23 +115,103 @@ func (w *modelRewriteWriter) setUpstream(names ...string) {
 }
 
 func (w *modelRewriteWriter) rewrite(data []byte) []byte {
-	out := modelValuePattern.ReplaceAllFunc(data, func(match []byte) []byte {
+	out := w.rewriteIdentityModels(data)
+	if bytes.Contains(out, []byte("system_fingerprint")) {
+		// The upstream value identifies the supplier's deployment. It is
+		// replaced by a stable per-model value so a client that compares
+		// fingerprints still gets a signal, and nothing upstream survives.
+		value := []byte(`"system_fingerprint":"` + common.StableClientFingerprint(w.standard) + `"`)
+		out = systemFingerprintPattern.ReplaceAllFunc(out, func(match []byte) []byte {
+			if len(match) > 0 && match[0] == ',' {
+				return append([]byte{','}, value...)
+			}
+			return append(append([]byte{}, value...), ',')
+		})
+	}
+	return out
+}
+
+// identityModelPaths are the only paths whose model value is the identity of
+// the response. A "model" key anywhere else (tool-call arguments, message
+// content, vendor-specific envelopes) is the buyer's own data: rewriting it
+// corrupts the payload and recording it as the upstream model raises a false
+// fingerprint anomaly.
+var identityModelPaths = []string{"model", "modelVersion", "response.model", "message.model", "session.model"}
+
+// rewriteIdentityModels rewrites the response identity model fields and records
+// the raw upstream declaration. A chunk that is not a complete JSON object (a
+// body split across writes) is handed to rewriteSelectedNames, which only
+// touches values that are one of the upstream names selected for this request.
+func (w *modelRewriteWriter) rewriteIdentityModels(data []byte) []byte {
+	prefix, body, suffix, ok := splitJSONPayload(data)
+	if !ok {
+		return w.rewriteEveryModelValue(data)
+	}
+	out := body
+	changed := false
+	for _, path := range identityModelPaths {
+		value := gjson.GetBytes(out, path)
+		if !value.Exists() || value.Type != gjson.String {
+			continue
+		}
+		raw := value.String()
+		w.observeModel(raw)
+		if w.standard == "" || raw == w.standard {
+			continue
+		}
+		patched, err := sjson.SetBytes(out, path, w.standard)
+		if err == nil {
+			out = patched
+			changed = true
+		}
+	}
+	if !changed {
+		return data
+	}
+	return append(append(append([]byte{}, prefix...), out...), suffix...)
+}
+
+// rewriteEveryModelValue is the chunk-level behaviour kept for a chunk that is
+// not one complete JSON object (a body split across writes, or several objects
+// in one write). Such a chunk cannot be attributed to an identity path, so the
+// previous semantics apply: every model value is rewritten and the last one is
+// recorded.
+func (w *modelRewriteWriter) rewriteEveryModelValue(data []byte) []byte {
+	return modelValuePattern.ReplaceAllFunc(data, func(match []byte) []byte {
 		sub := modelValuePattern.FindSubmatch(match)
 		if len(sub) < 3 {
 			return match
 		}
-		key := string(sub[1])
-		val := string(sub[2])
-		w.observeModel(val)
+		w.observeModel(string(sub[2]))
 		if w.standard != "" {
-			return []byte(`"` + key + `":"` + w.standard + `"`)
+			return []byte(`"` + string(sub[1]) + `":"` + w.standard + `"`)
 		}
 		return match
 	})
-	if bytes.Contains(out, []byte("system_fingerprint")) {
-		out = systemFingerprintPattern.ReplaceAllLiteral(out, nil)
+}
+
+// splitJSONPayload separates an optional SSE "data:" prefix and the trailing
+// newline from a JSON object body. ok is false when the payload is not one
+// complete JSON object.
+func splitJSONPayload(data []byte) (prefix, body, suffix []byte, ok bool) {
+	rest := data
+	lead := len(rest) - len(bytes.TrimLeft(rest, " \t"))
+	prefix = append(prefix, rest[:lead]...)
+	rest = rest[lead:]
+	if bytes.HasPrefix(rest, []byte("data:")) {
+		prefix = append(prefix, rest[:len("data:")]...)
+		rest = rest[len("data:"):]
+		spaces := len(rest) - len(bytes.TrimLeft(rest, " \t"))
+		prefix = append(prefix, rest[:spaces]...)
+		rest = rest[spaces:]
 	}
-	return out
+	trailing := len(rest) - len(bytes.TrimRight(rest, "\r\n \t"))
+	suffix = append(suffix, rest[len(rest)-trailing:]...)
+	body = rest[:len(rest)-trailing]
+	if len(body) == 0 || body[0] != '{' || !gjson.ValidBytes(body) {
+		return nil, nil, nil, false
+	}
+	return prefix, body, suffix, true
 }
 
 // observeModel records the raw upstream model of the response and flags a

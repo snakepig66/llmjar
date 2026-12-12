@@ -15,7 +15,12 @@ web/dist
 web/node_modules
 .env
 one-api
-new-api
+# Anchored: only the repository-root binary. An unanchored "new-api" also
+# matched the "new-api" path segment inside
+# tools/quality/analyzers/testdata/src/github.com/QuantumNous/new-api/...,
+# which silently untracked the analyzer fixtures and broke every analyzer test
+# on a clean checkout.
+/new-api
 /__debug_bin*
 .DS_Store
 tiktoken_cache

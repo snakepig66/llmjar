@@ -8,6 +8,18 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// writeBillingError renders a billing lookup failure in the OpenAI-compatible
+// error envelope used by the billing endpoints.
+func writeBillingError(c *gin.Context, err error) {
+	openAIError := types.OpenAIError{
+		Message: err.Error(),
+		Type:    "upstream_error",
+	}
+	c.JSON(200, gin.H{
+		"error": openAIError,
+	})
+}
+
 func GetSubscription(c *gin.Context) {
 	var remainQuota int
 	var usedQuota int
@@ -17,25 +29,31 @@ func GetSubscription(c *gin.Context) {
 	if common.DisplayTokenStatEnabled {
 		tokenId := c.GetInt("token_id")
 		token, err = model.GetTokenById(tokenId)
+		if err != nil {
+			// The old code dereferenced the token and then assigned the next
+			// fields, so a missing token panicked and the error was lost.
+			writeBillingError(c, err)
+			return
+		}
 		expiredTime = token.ExpiredTime
 		remainQuota = token.RemainQuota
 		usedQuota = token.UsedQuota
 	} else {
 		userId := c.GetInt("id")
 		remainQuota, err = model.GetUserQuota(userId, false)
+		if err != nil {
+			// The second lookup used to overwrite this error, so a failed
+			// balance read was answered with a zero balance.
+			writeBillingError(c, err)
+			return
+		}
 		usedQuota, err = model.GetUserUsedQuota(userId)
 	}
 	if expiredTime <= 0 {
 		expiredTime = 0
 	}
 	if err != nil {
-		openAIError := types.OpenAIError{
-			Message: err.Error(),
-			Type:    "upstream_error",
-		}
-		c.JSON(200, gin.H{
-			"error": openAIError,
-		})
+		writeBillingError(c, err)
 		return
 	}
 	quota := remainQuota + usedQuota

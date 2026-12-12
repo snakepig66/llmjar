@@ -384,6 +384,12 @@ func ChatCompletionsRequestToResponsesRequest(ctx context.Context, req *dto.Gene
 		maxOutputTokens = *req.MaxCompletionTokens
 	}
 	// OpenAI Responses API rejects max_output_tokens < 16 when explicitly provided.
+	// The clamp stays commented out on purpose: an explicit client zero is
+	// forwarded as-is so the "explicit zero is not replaced by a default"
+	// contract holds, and relayconvert/testdata/golden/request/
+	// openai_zero_scalars_to_openai_responses.golden.json pins that zero. Do not
+	// re-enable the clamp (or "fix" that golden) without deciding that the
+	// contract may change.
 	//if maxOutputTokens > 0 && maxOutputTokens < 16 {
 	//	maxOutputTokens = 16
 	//}

@@ -86,6 +86,13 @@ type Properties struct {
 	OriginModelName   string `json:"origin_model_name,omitempty"`
 }
 
+// WithoutUpstreamModel returns a copy with the upstream model id cleared, for
+// the views that serve the task's owner.
+func (m Properties) WithoutUpstreamModel() Properties {
+	m.UpstreamModelName = ""
+	return m
+}
+
 func (m *Properties) Scan(val any) error {
 	bytesValue := jsonScanBytes(val)
 	if len(bytesValue) == 0 {

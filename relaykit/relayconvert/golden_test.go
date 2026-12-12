@@ -322,6 +322,16 @@ func TestGoldenRequestConversionMatrix(t *testing.T) {
 // have those values forwarded upstream, never replaced by a provider default.
 // The full presence matrix across sources and targets lives in
 // optional_scalar_contract_test.go; this snapshot pins the exact wire shape.
+//
+// Provenance of "max_output_tokens": 0 in
+// testdata/golden/request/openai_zero_scalars_to_openai_responses.golden.json:
+// the OpenAI Responses API rejects an explicitly provided max_output_tokens
+// below 16, and internal/oai_chat/to_oai_responses_req.go keeps the clamp that
+// would raise it to 16 commented out. The zero is therefore preserved on
+// purpose - it is the proof that an explicit zero is forwarded rather than
+// replaced by a default - even though upstream would reject the request. Do
+// not "fix" the golden by clamping; re-enabling the clamp is a converter
+// behaviour change that has to be decided separately.
 func TestGoldenRequestExplicitZeroScalars(t *testing.T) {
 	request := &dto.GeneralOpenAIRequest{}
 	mustUnmarshalFixture(`{

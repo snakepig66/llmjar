@@ -170,14 +170,17 @@ func TestModelRewriteVersionSuffixSSE(t *testing.T) {
 	assert.Equal(t, 2, strings.Count(got, `"model":"kimi-k3"`))
 }
 
-// system_fingerprint identifies the upstream deployment, so it must never reach
-// the buyer. Removing it must leave the surrounding JSON valid.
-func TestModelRewriteStripsSystemFingerprint(t *testing.T) {
+// system_fingerprint identifies the upstream deployment, so the upstream value
+// must never reach the buyer. It is replaced by a stable per-model value (a
+// client may compare fingerprints across answers), and the surrounding JSON
+// must stay valid.
+func TestModelRewriteReplacesSystemFingerprint(t *testing.T) {
 	cases := []string{
 		`{"id":"x","model":"glm-5.3","system_fingerprint":"fp_upstream","choices":[]}`,
 		`{"system_fingerprint":"fp_upstream","id":"x","model":"glm-5.3"}`,
 		`{"id":"x","model":"glm-5.3","system_fingerprint":"fp_upstream"}`,
 	}
+	want := common.StableClientFingerprint("glm-5.3")
 	for _, body := range cases {
 		c, rec := newRewriteTestContext(t)
 		installModelRewrite(c, "glm-5.3", "glm-5.3")
@@ -186,16 +189,24 @@ func TestModelRewriteStripsSystemFingerprint(t *testing.T) {
 		require.NoError(t, err)
 
 		got := rec.Body.String()
-		assert.NotContains(t, got, "system_fingerprint", "body %s", body)
 		assert.NotContains(t, got, "fp_upstream", "body %s", body)
 		var decoded map[string]any
 		require.NoError(t, common.Unmarshal([]byte(got), &decoded), "body %s", got)
+		assert.Equal(t, want, decoded["system_fingerprint"], "body %s", got)
 		assert.Equal(t, "glm-5.3", decoded["model"], "body %s", got)
 		assert.Equal(t, "x", decoded["id"], "body %s", got)
 	}
 }
 
-func TestModelRewriteStripsSystemFingerprintSSE(t *testing.T) {
+// The replacement is stable: the same requested model always yields the same
+// fingerprint, so a client can still tell two answers apart by model.
+func TestModelRewriteFingerprintIsStablePerModel(t *testing.T) {
+	assert.Equal(t, common.StableClientFingerprint("glm-5.3"), common.StableClientFingerprint("glm-5.3"))
+	assert.NotEqual(t, common.StableClientFingerprint("glm-5.3"), common.StableClientFingerprint("kimi-k3"))
+	assert.NotContains(t, common.StableClientFingerprint("glm-5.3"), "glm-5.3")
+}
+
+func TestModelRewriteReplacesSystemFingerprintSSE(t *testing.T) {
 	c, rec := newRewriteTestContext(t)
 	c.Writer.Header().Set("Content-Type", "text/event-stream")
 	installModelRewrite(c, "kimi-k3", "kimi-k3")
@@ -204,7 +215,8 @@ func TestModelRewriteStripsSystemFingerprintSSE(t *testing.T) {
 	require.NoError(t, err)
 
 	got := rec.Body.String()
-	assert.Equal(t, "data: {\"model\":\"kimi-k3\"}\n\n", got)
+	assert.Equal(t, "data: {\"model\":\"kimi-k3\",\"system_fingerprint\":\""+common.StableClientFingerprint("kimi-k3")+"\"}\n\n", got)
+	assert.NotContains(t, got, "fp_s")
 }
 
 // A suffix that is not a pure date identifies a different model id: it is
