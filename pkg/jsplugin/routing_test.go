@@ -805,11 +805,6 @@ func TestDeclarativeRouteValidationProtectsNamespacesAndCanonicalSyntax(t *testi
 		expectedError string
 	}{
 		{
-			name:          "core API",
-			route:         Route{Method: "POST", Path: "/api/plugin", Type: RouteTypeSubmit},
-			expectedError: "reserved namespace /api",
-		},
-		{
 			name:          "generic task management",
 			route:         Route{Method: "GET", Path: "/v1/tasks/:task_id", Type: RouteTypeQuery, Render: "native"},
 			expectedError: "reserved namespace /v1/tasks",
@@ -896,6 +891,26 @@ func TestDeclarativeRouteValidationProtectsNamespacesAndCanonicalSyntax(t *testi
 			meta := Meta{APIVersion: 1, Key: "validation", Name: "Validation", Version: "1.0.0", Author: AuthorMeta{Name: "Test"}, Models: []string{"model"}, FetchMode: "per_task", Routes: []Route{testCase.route}}
 			require.ErrorContains(t, ValidateV1Meta(meta), testCase.expectedError)
 		})
+	}
+}
+
+func TestPluginRoutesMayUseAPINamespace(t *testing.T) {
+	// Upstream lets plugins serve vendor-native routes under /api (for example
+	// Alibaba's /api/v1/services/aigc/...); namespace admission is decided when
+	// the host registers them, not when the manifest is validated. The reserved
+	// list therefore only holds /assets, /v1/tasks and the site's own pages.
+	for _, routePath := range []string{"/api/plugin", "/api/:version/jobs", "/api/v3/contents/generations/tasks", "/api/common/v3/submit_task_v2"} {
+		meta := Meta{
+			APIVersion: 1,
+			Key:        "apiary",
+			Name:       "Apiary",
+			Version:    "1.0.0",
+			Author:     AuthorMeta{Name: "Test"},
+			Models:     []string{"model"},
+			FetchMode:  "per_task",
+			Routes:     []Route{{Method: "POST", Path: routePath, Type: RouteTypeSubmit, Decode: "decode", Render: "render"}},
+		}
+		require.NoError(t, ValidateV1Meta(meta), routePath)
 	}
 }
 

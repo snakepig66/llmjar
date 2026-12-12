@@ -399,7 +399,10 @@ var (
 )
 
 var reservedRouteNamespaces = []string{
-	"/api",
+	// Upstream reserves only /assets and /v1/tasks for plugin routes, and
+	// marketplace plugins now ship vendor-native paths under /api (for example
+	// Alibaba's /api/v1/services/aigc/...). Reserving /api here rejected those
+	// installs, so it is intentionally absent.
 	"/assets",
 	"/setup",
 	"/v1/tasks",
