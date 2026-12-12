@@ -13,7 +13,7 @@ import {
 } from '@/features/console/types'
 import { ApiError } from '@/lib/api'
 import { ensureAuth, useAuth } from '@/lib/auth'
-import { Button, Empty, Tag, useToast } from '@/ui'
+import { Button, Empty, Skeleton, Tag, useToast } from '@/ui'
 
 const page = copy.pages.models.addToKey
 
@@ -260,7 +260,7 @@ export function AddToKeyMenu({
                 bottom: position.bottom,
                 zIndex: 50,
               }}
-              className="flex min-h-0 flex-col overflow-hidden glass rounded-lg shadow-xl"
+              className="flex min-h-0 flex-col overflow-hidden glass shadow-xl"
             >
               <div className="shrink-0 border-b border-line px-4 py-3">
                 <p className="text-body font-semibold text-ink">{page.title}</p>
@@ -270,9 +270,9 @@ export function AddToKeyMenu({
               <div className="min-h-0 flex-1 overflow-y-auto">
                 {keysQuery.isPending ? (
                   <div className="space-y-2 p-3" aria-label={page.loading}>
-                    <div className="h-8 animate-pulse rounded-sm bg-line" />
-                    <div className="h-8 animate-pulse rounded-sm bg-line" />
-                    <div className="h-8 animate-pulse rounded-sm bg-line" />
+                    <Skeleton className="h-8" />
+                    <Skeleton className="h-8" />
+                    <Skeleton className="h-8" />
                   </div>
                 ) : keysQuery.isError ? (
                   <div className="p-3">
@@ -296,7 +296,7 @@ export function AddToKeyMenu({
                 ) : (
                   <>
                     {!hasSupply ? (
-                      <p className="border-b border-line bg-warn/10 px-4 py-2 text-caption leading-5 text-warn">
+                      <p className="border-b border-line bg-warn/10 px-4 py-2 text-caption leading-5 text-warn-ink">
                         {page.noSupply}
                       </p>
                     ) : null}

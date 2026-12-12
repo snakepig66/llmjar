@@ -10,7 +10,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
 
-import { PageHeader, Switch, useToast } from '@/ui'
+import { Button, PageHeader, Switch, useToast } from '@/ui'
 
 import {
   ErrorBlock,
@@ -365,14 +365,15 @@ function SettingsContent() {
           title="站点"
           hint="显示在控制台与分享页的基础信息"
           action={
-            <button
+            <Button
               type="button"
-              className="inline-flex h-9 items-center rounded-md bg-brand px-3.5 text-body font-medium text-white disabled:opacity-60"
-              disabled={saving('site')}
+              variant="brand"
+              size="sm"
+              loading={saving('site')}
               onClick={() => void handleSave('site')}
-            >
-              {saving('site') ? '保存中…' : '保存'}
-            </button>
+              >
+                保存
+              </Button>
           }
         >
           <div className="grid gap-4 sm:grid-cols-2">
@@ -413,14 +414,15 @@ function SettingsContent() {
           title="注册登录"
           hint="注册开关、邮箱验证与人机验证"
           action={
-            <button
+            <Button
               type="button"
-              className="inline-flex h-9 items-center rounded-md bg-brand px-3.5 text-body font-medium text-white disabled:opacity-60"
-              disabled={saving('auth')}
+              variant="brand"
+              size="sm"
+              loading={saving('auth')}
               onClick={() => void handleSave('auth')}
-            >
-              {saving('auth') ? '保存中…' : '保存'}
-            </button>
+              >
+                保存
+              </Button>
           }
         >
           <div className="space-y-4">
@@ -478,14 +480,15 @@ function SettingsContent() {
           title="邮件 SMTP"
           hint="用于邮箱验证与通知邮件"
           action={
-            <button
+            <Button
               type="button"
-              className="inline-flex h-9 items-center rounded-md bg-brand px-3.5 text-body font-medium text-white disabled:opacity-60"
-              disabled={saving('smtp')}
+              variant="brand"
+              size="sm"
+              loading={saving('smtp')}
               onClick={() => void handleSave('smtp')}
-            >
-              {saving('smtp') ? '保存中…' : '保存'}
-            </button>
+              >
+                保存
+              </Button>
           }
         >
           <div className="grid gap-4 sm:grid-cols-2">
@@ -536,14 +539,15 @@ function SettingsContent() {
           title="支付"
           hint="易支付/epusdt 与充值入口"
           action={
-            <button
+            <Button
               type="button"
-              className="inline-flex h-9 items-center rounded-md bg-brand px-3.5 text-body font-medium text-white disabled:opacity-60"
-              disabled={saving('payment')}
+              variant="brand"
+              size="sm"
+              loading={saving('payment')}
               onClick={() => void handleSave('payment')}
-            >
-              {saving('payment') ? '保存中…' : '保存'}
-            </button>
+              >
+                保存
+              </Button>
           }
         >
           <div className="space-y-4">
@@ -661,14 +665,15 @@ function SettingsContent() {
           title="新用户"
           hint={`按金额填写，1 元 = ${quotaPerUnit.toLocaleString()} 额度`}
           action={
-            <button
+            <Button
               type="button"
-              className="inline-flex h-9 items-center rounded-md bg-brand px-3.5 text-body font-medium text-white disabled:opacity-60"
-              disabled={saving('newUser')}
+              variant="brand"
+              size="sm"
+              loading={saving('newUser')}
               onClick={() => void handleSave('newUser')}
-            >
-              {saving('newUser') ? '保存中…' : '保存'}
-            </button>
+              >
+                保存
+              </Button>
           }
         >
           <div className="grid gap-4 sm:grid-cols-3">
@@ -697,14 +702,15 @@ function SettingsContent() {
           title="缓存削减"
           hint="上游自报虚高缓存命中时，按比例压回计费与统计口径的缓存 tokens；只减不增"
           action={
-            <button
+            <Button
               type="button"
-              className="inline-flex h-9 items-center rounded-md bg-brand px-3.5 text-body font-medium text-white disabled:opacity-60"
-              disabled={saving('cacheShave')}
+              variant="brand"
+              size="sm"
+              loading={saving('cacheShave')}
               onClick={() => void handleSave('cacheShave')}
-            >
-              {saving('cacheShave') ? '保存中…' : '保存'}
-            </button>
+              >
+                保存
+              </Button>
           }
         >
           <div className="space-y-4">

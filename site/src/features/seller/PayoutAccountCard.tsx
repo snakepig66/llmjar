@@ -175,34 +175,26 @@ export function PayoutAccountCard({
       </div>
 
       {/* 渠道切换选项卡 */}
-      <div className="mt-5 flex gap-2 border-b border-line pb-3">
+      <div className="tab-strip mt-5">
         <button
           type="button"
+          aria-pressed={channel === 'wechat'}
           onClick={() => {
             setChannel('wechat')
             setValidationError(null)
           }}
-          className={cn(
-            'flex items-center gap-2 rounded-md px-3.5 py-1.5 text-meta font-medium transition-colors',
-            channel === 'wechat'
-              ? 'bg-brand text-white shadow-sm'
-              : 'text-ink-2 hover:bg-white/70 hover:text-ink',
-          )}
+          className="tab-item"
         >
           <span>{page.accountCard.channelWechat}</span>
         </button>
         <button
           type="button"
+          aria-pressed={channel === 'alipay'}
           onClick={() => {
             setChannel('alipay')
             setValidationError(null)
           }}
-          className={cn(
-            'flex items-center gap-2 rounded-md px-3.5 py-1.5 text-meta font-medium transition-colors',
-            channel === 'alipay'
-              ? 'bg-brand text-white shadow-sm'
-              : 'text-ink-2 hover:bg-white/70 hover:text-ink',
-          )}
+          className="tab-item"
         >
           <span>{page.accountCard.channelAlipay}</span>
         </button>

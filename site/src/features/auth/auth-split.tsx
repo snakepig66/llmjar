@@ -33,9 +33,9 @@ export function AuthSplit({ headline, body, points, children, contentAs = 'div' 
       <div className="relative overflow-hidden bg-[linear-gradient(150deg,#0b0f19_0%,#172554_48%,#3b5bff_100%)] px-6 py-8 text-white sm:px-10 lg:flex lg:flex-col lg:justify-between lg:px-16 lg:py-16">
         <div>
           <Logo markSize={20} mono className="text-white" />
-          <h1 className="mt-3 max-w-[460px] text-h2 font-semibold leading-[1.2] tracking-[-0.02em] sm:text-h1 lg:mt-10 lg:text-h1">
+          <p className="mt-3 max-w-[460px] text-h2 font-semibold leading-[1.2] tracking-[-0.02em] sm:text-h1 lg:mt-10 lg:text-h1">
             {headline}
-          </h1>
+          </p>
           <p className="mt-3 hidden max-w-[420px] text-body leading-7 text-white/70 lg:mt-5 lg:block">
             {body}
           </p>

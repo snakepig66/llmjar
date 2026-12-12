@@ -116,13 +116,13 @@ export function CopyModelButton({ model }: { model: string }) {
     <button
       type="button"
       onClick={handleCopy}
-      className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-ink-3 transition-colors hover:bg-surface-raised hover:text-ink focus:outline-none"
+      className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-ink-3 transition-colors hover:bg-bg-soft hover:text-ink"
       title="复制模型名"
       aria-label="复制模型名"
     >
       {copied ? (
         <svg
-          className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400"
+          className="h-3.5 w-3.5 text-[var(--color-ok-ink)]"
           viewBox="0 0 24 24"
           fill="none"
           stroke="currentColor"
@@ -312,7 +312,7 @@ export function SlaBar({ model, metrics }: { model: string; metrics?: SquareMetr
   return (
     <div className="flex items-center justify-between gap-2">
       <div className="flex items-center gap-1 text-[12px] font-medium tabular-nums text-ink">
-        <span className="inline-block h-2 w-2 rounded-full bg-emerald-500" />
+        <span className="inline-block h-2 w-2 rounded-full bg-ok" />
         <span>{successRate}</span>
       </div>
       <div className="flex items-center gap-[2.5px]" aria-hidden="true">
@@ -321,9 +321,9 @@ export function SlaBar({ model, metrics }: { model: string; metrics?: SquareMetr
             key={idx}
             className={cn(
               'h-3 w-[3.5px] rounded-full transition-colors',
-              color === 'green' && 'bg-emerald-500 dark:bg-emerald-400',
-              color === 'red' && 'bg-rose-500',
-              color === 'gray' && 'bg-neutral-200 dark:bg-neutral-700',
+              color === 'green' && 'bg-ok',
+              color === 'red' && 'bg-danger',
+              color === 'gray' && 'bg-line-strong',
             )}
           />
         ))}

@@ -1,7 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router'
 
 import { copy } from '@/copy'
-import { PageHeader } from '@/ui'
+import { PageContainer, PageHeader } from '@/ui'
 
 export const Route = createFileRoute('/privacy')({
   component: PrivacyPage,
@@ -11,7 +11,7 @@ function PrivacyPage() {
   const page = copy.pages.privacy
 
   return (
-    <div className="mx-auto max-w-[1200px] px-5 py-10">
+    <PageContainer className="py-10">
       <PageHeader title={page.title} />
       <article className="mt-8 max-w-2xl space-y-4 text-body leading-7 text-ink-2">
         <p>{page.placeholder}</p>
@@ -19,6 +19,6 @@ function PrivacyPage() {
           {page.contactLabel}：{page.contact}
         </p>
       </article>
-    </div>
+    </PageContainer>
   )
 }

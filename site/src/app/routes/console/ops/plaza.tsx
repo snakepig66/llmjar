@@ -277,7 +277,7 @@ function PlazaListingPage() {
                           <span>输出 {formatYuan(p.output_micro_per_mtok)}</span>
                         </div>
                       ) : (
-                        <span className="text-caption text-ink-4">无基价</span>
+                        <span className="text-caption text-ink-3">无基价</span>
                       )}
                     </TableCell>
 
@@ -286,7 +286,7 @@ function PlazaListingPage() {
                         <input
                           aria-label="广场倍率"
                           data-testid="plaza-multiplier-input"
-                          className="w-16 rounded-md border border-line bg-card px-1.5 py-0.5 text-center font-mono text-meta text-ink focus:border-brand focus:outline-none"
+                          className="w-16 rounded-md border border-line bg-card px-1.5 py-0.5 text-center font-mono text-meta text-ink focus:border-brand focus:outline-none focus:ring-[3px] focus:ring-brand/15"
                           value={multiplierDraft}
                           inputMode="decimal"
                           autoFocus
@@ -320,7 +320,7 @@ function PlazaListingPage() {
                           </span>
                         </div>
                       ) : (
-                        <span className="text-caption text-ink-4">—</span>
+                        <span className="text-caption text-ink-3">—</span>
                       )}
                     </TableCell>
 
@@ -337,14 +337,14 @@ function PlazaListingPage() {
                             <span
                               className={cn(
                                 'text-caption font-medium',
-                                listed ? 'text-brand-ink' : 'text-ink-4',
+                                listed ? 'text-brand-ink' : 'text-ink-3',
                               )}
                             >
                               {listed ? '已上架' : '未上架'}
                             </span>
                           </>
                         ) : (
-                          <span className="text-caption text-ink-4" title="无基价，不可上架">
+                          <span className="text-caption text-ink-3" title="无基价，不可上架">
                             无基价，不可上架
                           </span>
                         )}
@@ -362,7 +362,7 @@ function PlazaListingPage() {
                         <span
                           className={cn(
                             'text-caption font-medium',
-                            row.status === 'active' ? 'text-brand-ink' : 'text-ink-4',
+                            row.status === 'active' ? 'text-brand-ink' : 'text-ink-3',
                           )}
                         >
                           {row.status === 'active' ? '在售' : '停用'}

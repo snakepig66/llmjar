@@ -12,7 +12,7 @@ const toneClass: Record<StatTone, string> = {
   default: 'text-ink',
   brand: 'text-brand-ink',
   success: 'text-brand-ink',
-  warning: 'text-warn',
+  warning: 'text-warn-ink',
   danger: 'text-danger',
 }
 

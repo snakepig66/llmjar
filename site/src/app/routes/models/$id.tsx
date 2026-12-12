@@ -23,8 +23,11 @@ import { formatYuan } from '@/lib/money'
 import {
   Button,
   Empty,
+  Icon,
   ModelName,
+  PageContainer,
   Price,
+  Skeleton,
   Table,
   TableBody,
   TableCell,
@@ -105,10 +108,10 @@ function ChannelKindTag({ channel }: { channel: SquareChannel }) {
 function DetailSkeleton() {
   return (
     <div className="space-y-6" aria-busy="true">
-      <div className="h-8 w-64 animate-pulse rounded-sm bg-line" />
-      <div className="h-4 w-full max-w-xl animate-pulse rounded-sm bg-line" />
-      <div className="h-64 animate-pulse rounded-lg bg-white/80" />
-      <div className="h-40 animate-pulse rounded-lg bg-white/80" />
+      <Skeleton className="h-8 w-64" />
+      <Skeleton className="h-4 w-full max-w-xl" />
+      <Skeleton className="h-64 rounded-lg" />
+      <Skeleton className="h-40 rounded-lg" />
     </div>
   )
 }
@@ -144,19 +147,19 @@ export function ModelDetailPage() {
 
   if (detail.isPending) {
     return (
-      <div className="mx-auto w-full max-w-[1200px] px-5 py-12 sm:px-6 sm:py-16">
+      <PageContainer className="py-12 sm:py-16">
         <p className="text-meta text-ink-3">{page.loading}</p>
         <div className="mt-8">
           <DetailSkeleton />
         </div>
-      </div>
+      </PageContainer>
     )
   }
 
   if (detail.isError) {
     const notFound = detail.error instanceof ApiError && detail.error.status === 404
     return (
-      <div className="mx-auto w-full max-w-[1200px] px-5 py-12 sm:px-6 sm:py-16">
+      <PageContainer className="py-12 sm:py-16">
         <h1 className="text-h1 font-semibold tracking-tight text-ink">{id}</h1>
         <div className="mt-8">
           {notFound ? (
@@ -179,7 +182,7 @@ export function ModelDetailPage() {
             />
           )}
         </div>
-      </div>
+      </PageContainer>
     )
   }
 
@@ -205,7 +208,7 @@ export function ModelDetailPage() {
   }))
 
   return (
-    <div className="mx-auto w-full max-w-[1200px] px-5 py-12 sm:px-6 sm:py-16">
+    <PageContainer className="py-12 sm:py-16">
       <header>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <h1 className="text-h1 font-semibold leading-tight tracking-tight text-ink">
@@ -229,7 +232,7 @@ export function ModelDetailPage() {
 
       <div className="mt-10 grid gap-8 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start">
         <div className="min-w-0 space-y-8">
-          <section className="glass glass-lift rounded-lg p-6 sm:p-8">
+          <section className="card p-6 sm:p-8">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div className="min-w-0">
                 <div className="text-meta text-ink-3">
@@ -251,9 +254,11 @@ export function ModelDetailPage() {
             <details className="group/official mt-8 border-t border-line pt-6" open>
               <summary className="flex cursor-pointer select-none items-center justify-between text-title font-semibold tracking-tight text-ink">
                 <span>{page.sections.official}</span>
-                <span className="text-caption text-ink-3 transition-transform group-open/official:rotate-180">
-                  ▼
-                </span>
+                <Icon
+                  name="chevron"
+                  size={16}
+                  className="text-ink-3 transition-transform group-open/official:rotate-180"
+                />
               </summary>
               <p className="mt-1 text-meta text-ink-3">{page.tierNote}</p>
 
@@ -290,15 +295,17 @@ export function ModelDetailPage() {
             </details>
           </section>
 
-          <details className="group/channels glass glass-lift rounded-lg p-6 sm:p-8" open>
+          <details className="group/channels card p-6 sm:p-8" open>
             <summary className="flex cursor-pointer select-none flex-wrap items-baseline justify-between gap-2">
               <div className="flex items-center gap-2">
                 <span className="text-h2 font-semibold tracking-tight text-ink">
                   {page.sections.channels}
                 </span>
-                <span className="text-caption text-ink-3 transition-transform group-open/channels:rotate-180">
-                  ▼
-                </span>
+                <Icon
+                  name="chevron"
+                  size={16}
+                  className="text-ink-3 transition-transform group-open/channels:rotate-180"
+                />
               </div>
               <span className="text-meta text-ink-3">
                 {page.channels.count(channels.length, data.listing_count)}
@@ -373,7 +380,7 @@ export function ModelDetailPage() {
         </div>
 
         <aside className="lg:sticky lg:top-24">
-          <div className="glass glass-lift rounded-lg p-6">
+          <div className="card p-6">
             <h2 className="text-title font-semibold tracking-tight text-ink">
               {page.access.title}
             </h2>
@@ -410,6 +417,6 @@ export function ModelDetailPage() {
           </div>
         </aside>
       </div>
-    </div>
+    </PageContainer>
   )
 }

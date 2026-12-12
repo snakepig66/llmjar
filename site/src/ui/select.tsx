@@ -21,7 +21,7 @@ export interface SelectProps
 }
 
 /* Same bed, focus ring and disabled treatment as Input. */
-const selectBase = cn(
+export const selectFieldClass = cn(
   'h-12 w-full cursor-pointer appearance-none rounded-md border border-line bg-white px-4 pr-10 text-body text-ink shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-[color,background-color,border-color,box-shadow]',
   'hover:border-line-strong',
   'focus:border-brand focus:bg-white focus:outline-none focus:ring-[3px] focus:ring-brand/15',
@@ -69,7 +69,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select
           disabled={disabled}
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? errorId : hint ? hintId : undefined}
-          className={cn(selectBase, className)}
+          className={cn(selectFieldClass, className)}
         >
           {placeholder ? (
             <option value="" disabled>

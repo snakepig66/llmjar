@@ -9,6 +9,8 @@ import {
 
 import { cn } from '@/lib/cn'
 
+import { Icon } from './icon'
+
 export interface SwitchProps
   extends Omit<
     ButtonHTMLAttributes<HTMLButtonElement>,
@@ -82,7 +84,7 @@ export const Switch = forwardRef<HTMLButtonElement, SwitchProps>(function Switch
         onClick={handleClick}
         className={cn(
           'relative inline-flex h-6 w-10 shrink-0 items-center rounded-full border transition-colors',
-          'focus-visible:border-brand focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-brand-soft',
+          'focus-visible:border-brand focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-brand/30',
           value ? 'border-brand bg-brand' : 'border-line-strong bg-white/80',
           locked && 'cursor-not-allowed opacity-50',
           switchClassName,
@@ -95,27 +97,7 @@ export const Switch = forwardRef<HTMLButtonElement, SwitchProps>(function Switch
           )}
         >
           {loading ? (
-            <svg
-              className="h-3 w-3 animate-spin text-ink-3"
-              viewBox="0 0 16 16"
-              fill="none"
-              aria-hidden="true"
-            >
-              <circle
-                cx="8"
-                cy="8"
-                r="6"
-                stroke="currentColor"
-                strokeOpacity="0.25"
-                strokeWidth="2"
-              />
-              <path
-                d="M14 8a6 6 0 0 0-6-6"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-              />
-            </svg>
+            <Icon name="spinner" size={12} className="text-ink-3" />
           ) : null}
         </span>
       </button>

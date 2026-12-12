@@ -203,7 +203,7 @@ function UsersPanel({ perUnit }: { perUnit: number }) {
                           {row.display_name ? ` · ${row.display_name}` : ''}
                         </span>
                         {row.email ? (
-                          <span className="max-w-[150px] truncate text-caption text-ink-4">
+                          <span className="max-w-[150px] truncate text-caption text-ink-3">
                             {row.email}
                           </span>
                         ) : null}
@@ -229,7 +229,7 @@ function UsersPanel({ perUnit }: { perUnit: number }) {
                         <span
                           className={cn(
                             'text-caption font-medium',
-                            enabled ? 'text-brand-ink' : 'text-ink-4',
+                            enabled ? 'text-brand-ink' : 'text-ink-3',
                           )}
                         >
                           {enabled ? '正常' : row.deleted_at ? '已删除' : '已封禁'}
@@ -554,7 +554,7 @@ function TopUpsPanel({ userNames }: { userNames: Map<number, string> }) {
                   <TableCell>
                     <div className="flex flex-col">
                       <span className="text-ink">{userNames.get(row.user_id) ?? `#${row.user_id}`}</span>
-                      <span className="text-caption text-ink-4">ID {row.user_id}</span>
+                      <span className="text-caption text-ink-3">ID {row.user_id}</span>
                     </div>
                   </TableCell>
                   <TableCell numeric className="tabular-nums">
@@ -580,7 +580,7 @@ function TopUpsPanel({ userNames }: { userNames: Map<number, string> }) {
                           补单
                         </Button>
                       ) : (
-                        <span className="text-ink-4">—</span>
+                        <span className="text-ink-3">—</span>
                       )}
                     </div>
                   </TableCell>
@@ -651,7 +651,7 @@ export function UsersPage() {
       />
 
       <div className="mt-6 space-y-6">
-        <div className="flex flex-wrap items-center gap-1.5 border-b border-line pb-3">
+        <div className="tab-strip">
           {(
             [
               { value: 'users', label: '用户' },
@@ -665,12 +665,7 @@ export function UsersPage() {
                 type="button"
                 aria-pressed={active}
                 onClick={() => setTab(item.value)}
-                className={cn(
-                  'inline-flex h-9 items-center rounded-[10px] px-3.5 text-body font-medium transition-colors',
-                  active
-                    ? 'bg-brand-soft text-brand-ink'
-                    : 'text-ink-2 hover:bg-brand/[0.06] hover:text-ink',
-                )}
+                className="tab-item"
               >
                 {item.label}
               </button>

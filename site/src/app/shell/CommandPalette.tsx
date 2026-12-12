@@ -43,7 +43,7 @@ export interface CommandPaletteProps {
  * from the modern-web-guidance dialog specification.
  */
 export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
-  const { isLoggedIn, isAdmin } = useAuth()
+  const { isLoggedIn, isAdmin, isRoot } = useAuth()
   const navigate = useNavigate()
   const dialogRef = useRef<HTMLDialogElement | null>(null)
   const inputRef = useRef<HTMLInputElement | null>(null)
@@ -58,7 +58,7 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
     const list: PaletteItem[] = [...PUBLIC_ITEMS]
 
     if (isLoggedIn) {
-      for (const group of consoleGroups({ sellerActive: true, isAdmin })) {
+      for (const group of consoleGroups({ sellerActive: true, isAdmin, isRoot })) {
         for (const item of group.items) {
           list.push({
             id: `con-${item.to}-${item.label}`,

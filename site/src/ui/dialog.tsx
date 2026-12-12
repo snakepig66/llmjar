@@ -4,6 +4,8 @@ import type { ReactNode } from 'react'
 import { copy } from '@/copy'
 import { cn } from '@/lib/cn'
 
+import { Icon } from './icon'
+
 export interface DialogProps {
   open?: boolean
   onOpenChange?: (open: boolean) => void
@@ -62,9 +64,7 @@ export function Dialog({
             className="absolute right-3 top-3 grid h-8 w-8 place-items-center rounded-full text-ink-3 transition-colors hover:bg-white/70 hover:text-ink"
             aria-label={copy.actions.close}
           >
-            <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
-              <path d="M2 2l10 10M12 2L2 12" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-            </svg>
+            <Icon name="close" size={14} />
           </DialogPrimitive.Close>
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>

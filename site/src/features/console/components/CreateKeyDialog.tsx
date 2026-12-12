@@ -414,7 +414,7 @@ export function CreateKeyDialog({
                     ) : null}
                   </span>
                 </div>
-                <div className="mt-1.5 inline-flex items-center px-2 py-0.5 rounded text-caption font-medium bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
+                <div className="mt-1.5 inline-flex items-center px-2 py-0.5 rounded text-caption font-medium tint-ok">
                   {dialogCopy.keyType?.sharedSubtitle ?? '用市场模型，便宜'}
                 </div>
                 <p className="mt-2 text-caption text-ink-3 leading-relaxed">
@@ -755,12 +755,12 @@ function CreatedKey({
             {copied ? shared.copied : dialogCopy.copyKey}
           </Button>
         </div>
-        <code className="mt-3 block break-all glass-inset rounded-sm px-3 py-2 font-mono text-meta text-ink">
+        <code className="mt-3 block break-all glass-inset px-3 py-2 font-mono text-meta text-ink">
           {result.key}
         </code>
         <div className="mt-2 flex flex-wrap items-center gap-2 text-meta text-ink-3">
           <span>{dialogCopy.baseUrlLabel}</span>
-          <code className="glass-inset rounded-sm px-2 py-0.5 font-mono text-meta text-ink">
+          <code className="glass-inset px-2 py-0.5 font-mono text-meta text-ink">
             {baseUrl}
           </code>
           <span>{dialogCopy.baseUrlHint}</span>
@@ -770,7 +770,7 @@ function CreatedKey({
       {walletZero ? (
         <div
           role="status"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-warn/25 bg-warn/10 px-4 py-3 text-meta text-warn"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-warn/25 bg-warn/10 px-4 py-3 text-meta text-warn-ink"
         >
           <div>
             <div className="font-medium">{dialogCopy.balanceWarning.title}</div>
@@ -820,7 +820,7 @@ function CreatedKey({
               id="config-model-select"
               value={activeModel}
               onChange={(e) => setActiveModel(e.target.value)}
-              className="rounded border border-line bg-white/70 px-2 py-1 font-mono text-meta text-ink focus:border-brand/60 focus:outline-none"
+              className="rounded border border-line bg-white/70 px-2 py-1 font-mono text-meta text-ink focus:border-brand/60 focus:outline-none focus:ring-[3px] focus:ring-brand/15"
             >
               {availableModels.map((m) => (
                 <option key={m} value={m}>

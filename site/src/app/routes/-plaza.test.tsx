@@ -166,11 +166,11 @@ describe('PlazaPage', () => {
 
     await screen.findByText('claude-3-7-sonnet-20250219')
 
-    fireEvent.click(screen.getByRole('button', { name: 'anthropic' }))
+    fireEvent.click(screen.getByRole('button', { name: /Anthropic/ }))
     expect(screen.queryByText('deepseek-chat')).toBeNull()
     expect(screen.getByText('claude-3-7-sonnet-20250219')).toBeTruthy()
 
-    fireEvent.click(screen.getByRole('button', { name: '全部' }))
+    fireEvent.click(screen.getByRole('button', { name: /^全部/ }))
     expect(screen.getByText('deepseek-chat')).toBeTruthy()
 
     const searchInput = screen.getByPlaceholderText('搜索模型名称或厂商')

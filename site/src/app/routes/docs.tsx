@@ -8,7 +8,9 @@ import { copyText } from '@/features/market/clipboard'
 import { CodeBlock, type CodeTabItem } from '@/features/market/code-block'
 import { cn } from '@/lib/cn'
 import {
+  Icon,
   Input,
+  PageContainer,
   Table,
   TableBody,
   TableCell,
@@ -66,7 +68,7 @@ function BaseUrl({
   }
 
   return (
-    <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 glass-inset rounded-lg px-4 py-3">
+    <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 glass-inset px-4 py-3">
       <span className="text-caption font-medium tracking-wide text-ink-3">{label}</span>
       <code className="min-w-0 break-all font-mono text-h2 font-medium leading-7 tracking-tight text-ink sm:text-h2">
         {value}
@@ -351,7 +353,7 @@ export function DocsPage() {
   }, [])
 
   return (
-    <div className="mx-auto w-full max-w-[1200px] px-5 py-12 sm:px-6 sm:py-16">
+    <PageContainer className="py-12 sm:py-16">
       <header>
         <h1 className="text-h1 font-semibold leading-tight tracking-tight text-ink">
           {docs.title}
@@ -359,17 +361,10 @@ export function DocsPage() {
         <p className="mt-2 max-w-2xl text-body leading-6 text-ink-2">{docs.lead}</p>
 
         <div className="relative mt-6 max-w-[420px]">
-          <svg
-            width="16"
-            height="16"
-            viewBox="0 0 16 16"
-            fill="none"
-            aria-hidden="true"
+          <Icon
+            name="search"
             className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-3"
-          >
-            <circle cx="7" cy="7" r="4.5" stroke="currentColor" strokeWidth="1.5" />
-            <path d="m10.5 10.5 3 3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-          </svg>
+          />
           <Input
             ref={searchRef}
             type="search"
@@ -379,7 +374,7 @@ export function DocsPage() {
             aria-label={docs.searchAria}
             className="h-10 rounded-[10px] pl-10 pr-14 text-body"
           />
-          <kbd className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 glass-inset rounded-sm px-1.5 py-0.5 text-caption text-ink-3">
+          <kbd className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 glass-inset px-1.5 py-0.5 text-caption text-ink-3">
             ⌘K
           </kbd>
         </div>
@@ -450,7 +445,7 @@ export function DocsPage() {
 
               <ol className="grid gap-3 sm:grid-cols-3">
                 {docs.quickstart.steps.map((step, index) => (
-                  <li key={step.title} className="glass rounded-lg p-3">
+                  <li key={step.title} className="glass p-3">
                     <span className="grid h-6 w-6 place-items-center rounded-full bg-brand-soft text-caption font-medium tabular-nums text-brand-ink">
                       {index + 1}
                     </span>
@@ -587,7 +582,7 @@ export function DocsPage() {
               <h3 className="mt-6 text-h3 font-semibold text-ink">{docs.billing.flatTitle}</h3>
               <p>{docs.billing.flatBody}</p>
 
-              <div className="glass-inset rounded-lg px-4 py-3">
+              <div className="glass-inset px-4 py-3">
                 <div className="text-body font-medium text-ink">
                   {docs.billing.sellerFeeTitle}
                 </div>
@@ -605,7 +600,7 @@ export function DocsPage() {
               <p>{docs.clients.body}</p>
               <div className="space-y-4">
                 {docs.clients.items.map((item) => (
-                  <div key={item.name} className="glass rounded-lg p-4">
+                  <div key={item.name} className="glass p-4">
                     <h3 className="text-title font-semibold text-ink">{item.name}</h3>
                     <p className="mt-1 text-body leading-6 text-ink-2">{item.body}</p>
                     <CodeBlock className="mt-3" code={item.code} label={item.name} />
@@ -680,6 +675,6 @@ export function DocsPage() {
           </nav>
         </aside>
       </div>
-    </div>
+    </PageContainer>
   )
 }

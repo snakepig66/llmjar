@@ -69,6 +69,7 @@ import { Route as ConsoleOpsRequestPoliciesRouteImport } from './routes/console/
 import { Route as ConsoleOpsReviewRouteImport } from './routes/console/ops/review'
 import { Route as ConsoleOpsRiskRouteImport } from './routes/console/ops/risk'
 import { Route as ConsoleOpsSettingsRouteImport } from './routes/console/ops/settings'
+import { Route as ConsoleOpsTaskPluginsRouteImport } from './routes/console/ops/task-plugins'
 import { Route as ConsoleOpsToolsRouteImport } from './routes/console/ops/tools'
 import { Route as ConsoleOpsTraceRouteImport } from './routes/console/ops/trace'
 import { Route as ConsoleOpsTrustPoolRouteImport } from './routes/console/ops/trust-pool'
@@ -383,6 +384,11 @@ const ConsoleOpsSettingsRoute = ConsoleOpsSettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => ConsoleOpsRoute,
 } as any)
+const ConsoleOpsTaskPluginsRoute = ConsoleOpsTaskPluginsRouteImport.update({
+  id: '/task-plugins',
+  path: '/task-plugins',
+  getParentRoute: () => ConsoleOpsRoute,
+} as any)
 const ConsoleOpsToolsRoute = ConsoleOpsToolsRouteImport.update({
   id: '/tools',
   path: '/tools',
@@ -503,6 +509,7 @@ export interface FileRoutesByFullPath {
   '/console/ops/review': typeof ConsoleOpsReviewRouteWithChildren
   '/console/ops/risk': typeof ConsoleOpsRiskRoute
   '/console/ops/settings': typeof ConsoleOpsSettingsRoute
+  '/console/ops/task-plugins': typeof ConsoleOpsTaskPluginsRoute
   '/console/ops/tools': typeof ConsoleOpsToolsRouteWithChildren
   '/console/ops/trace': typeof ConsoleOpsTraceRoute
   '/console/ops/trust-pool': typeof ConsoleOpsTrustPoolRoute
@@ -570,6 +577,7 @@ export interface FileRoutesByTo {
   '/console/ops/request-policies': typeof ConsoleOpsRequestPoliciesRoute
   '/console/ops/risk': typeof ConsoleOpsRiskRoute
   '/console/ops/settings': typeof ConsoleOpsSettingsRoute
+  '/console/ops/task-plugins': typeof ConsoleOpsTaskPluginsRoute
   '/console/ops/trace': typeof ConsoleOpsTraceRoute
   '/console/ops/trust-pool': typeof ConsoleOpsTrustPoolRoute
   '/console/ops/users': typeof ConsoleOpsUsersRoute
@@ -644,6 +652,7 @@ export interface FileRoutesById {
   '/console/ops/review': typeof ConsoleOpsReviewRouteWithChildren
   '/console/ops/risk': typeof ConsoleOpsRiskRoute
   '/console/ops/settings': typeof ConsoleOpsSettingsRoute
+  '/console/ops/task-plugins': typeof ConsoleOpsTaskPluginsRoute
   '/console/ops/tools': typeof ConsoleOpsToolsRouteWithChildren
   '/console/ops/trace': typeof ConsoleOpsTraceRoute
   '/console/ops/trust-pool': typeof ConsoleOpsTrustPoolRoute
@@ -720,6 +729,7 @@ export interface FileRouteTypes {
     | '/console/ops/review'
     | '/console/ops/risk'
     | '/console/ops/settings'
+    | '/console/ops/task-plugins'
     | '/console/ops/tools'
     | '/console/ops/trace'
     | '/console/ops/trust-pool'
@@ -787,6 +797,7 @@ export interface FileRouteTypes {
     | '/console/ops/request-policies'
     | '/console/ops/risk'
     | '/console/ops/settings'
+    | '/console/ops/task-plugins'
     | '/console/ops/trace'
     | '/console/ops/trust-pool'
     | '/console/ops/users'
@@ -860,6 +871,7 @@ export interface FileRouteTypes {
     | '/console/ops/review'
     | '/console/ops/risk'
     | '/console/ops/settings'
+    | '/console/ops/task-plugins'
     | '/console/ops/tools'
     | '/console/ops/trace'
     | '/console/ops/trust-pool'
@@ -1321,6 +1333,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ConsoleOpsSettingsRouteImport
       parentRoute: typeof ConsoleOpsRoute
     }
+    '/console/ops/task-plugins': {
+      id: '/console/ops/task-plugins'
+      path: '/task-plugins'
+      fullPath: '/console/ops/task-plugins'
+      preLoaderRoute: typeof ConsoleOpsTaskPluginsRouteImport
+      parentRoute: typeof ConsoleOpsRoute
+    }
     '/console/ops/tools': {
       id: '/console/ops/tools'
       path: '/tools'
@@ -1522,6 +1541,7 @@ interface ConsoleOpsRouteChildren {
   ConsoleOpsReviewRoute: typeof ConsoleOpsReviewRouteWithChildren
   ConsoleOpsRiskRoute: typeof ConsoleOpsRiskRoute
   ConsoleOpsSettingsRoute: typeof ConsoleOpsSettingsRoute
+  ConsoleOpsTaskPluginsRoute: typeof ConsoleOpsTaskPluginsRoute
   ConsoleOpsToolsRoute: typeof ConsoleOpsToolsRouteWithChildren
   ConsoleOpsTraceRoute: typeof ConsoleOpsTraceRoute
   ConsoleOpsTrustPoolRoute: typeof ConsoleOpsTrustPoolRoute
@@ -1543,6 +1563,7 @@ const ConsoleOpsRouteChildren: ConsoleOpsRouteChildren = {
   ConsoleOpsReviewRoute: ConsoleOpsReviewRouteWithChildren,
   ConsoleOpsRiskRoute: ConsoleOpsRiskRoute,
   ConsoleOpsSettingsRoute: ConsoleOpsSettingsRoute,
+  ConsoleOpsTaskPluginsRoute: ConsoleOpsTaskPluginsRoute,
   ConsoleOpsToolsRoute: ConsoleOpsToolsRouteWithChildren,
   ConsoleOpsTraceRoute: ConsoleOpsTraceRoute,
   ConsoleOpsTrustPoolRoute: ConsoleOpsTrustPoolRoute,

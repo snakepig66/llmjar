@@ -3,7 +3,7 @@ import { Link } from '@tanstack/react-router'
 import { copy } from '@/copy'
 import { cn } from '@/lib/cn'
 
-import type { SquareModel, SquareModelDetail, SquareTierPrices } from './api'
+import type { PlazaModel, SquareModel, SquareModelDetail } from './api'
 import { AddToKeyMenu } from './AddToKeyMenu'
 import {
   CapabilityBadges,
@@ -12,45 +12,69 @@ import {
   ModelLogoMark,
   PriceRows,
   SlaBar,
+  type PriceRowsPrice,
 } from './ModelCardParts'
 import { modelLogo } from './model-logo'
 import { vendorLabel, vendorLogo, type VendorLookup } from './vendors'
 
 export { formatCompactYuan } from './ModelCardParts'
 
+export interface ModelCardSelect {
+  selected: boolean
+  /** The comparison is full; the card cannot be added until one is removed. */
+  disabled?: boolean
+  onToggle: () => void
+}
+
 export interface ModelCardProps {
-  model: SquareModel
+  /**
+   * A market-square row (supply counts, buyer price) or a plaza row (flat
+   * price plus the official base price). Both render through the same card.
+   */
+  model: SquareModel | PlazaModel
   detail?: SquareModelDetail
   vendorMeta?: VendorLookup
   showAddToKey?: boolean
+  /** Present only while the page is in compare mode. */
+  select?: ModelCardSelect
   className?: string
 }
 
-function currentPrices(model: SquareModel): SquareTierPrices | undefined {
-  return model.prices.flat
+/** Share of the input price saved against the official base price, or null. */
+function discountPercent(prices: PriceRowsPrice, basePrices?: PriceRowsPrice): number | null {
+  const base = Number(basePrices?.input_micro_per_mtok ?? 0)
+  const price = Number(prices.input_micro_per_mtok)
+  if (!(base > 0) || !(price > 0) || price >= base) return null
+  return Math.round((1 - price / base) * 100)
 }
 
-function originVendorOf(model: SquareModel): string {
-  return model.origin_vendor || model.vendor
-}
+const compare = copy.pages.models.compare
 
 export function ModelCard({
   model,
   vendorMeta,
   showAddToKey = false,
+  select,
   className,
 }: ModelCardProps) {
-  const origin = originVendorOf(model)
-  const row = currentPrices(model)
+  const origin = model.origin_vendor || model.vendor
   const logo = modelLogo(model.model) || vendorLogo(origin, vendorMeta)
 
-  const isOnSale = model.listing_count > 0 && model.buyer_price_source !== 'official'
+  // The square reports supply; the plaza is platform-operated and always on sale.
+  const isSquare = 'listing_count' in model
+  const prices = isSquare ? model.prices.flat : model.prices
+  const basePrices = isSquare ? undefined : model.base_prices
+  const onSale = isSquare
+    ? model.listing_count > 0 && model.buyer_price_source !== 'official'
+    : true
+  const channelCount = isSquare ? model.channel_count : undefined
+  const discount = prices ? discountPercent(prices, basePrices) : null
 
   return (
     <div
       className={cn(
-        'group relative flex flex-col justify-between rounded-2xl border border-line bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-[transform,box-shadow,border-color] duration-200',
-        'hover:-translate-y-0.5 hover:border-brand/35 hover:shadow-[0_14px_34px_-14px_rgba(59,91,255,0.18)]',
+        'card-interactive group relative flex flex-col justify-between p-5',
+        select?.selected && 'border-brand ring-2 ring-brand/25',
         className,
       )}
     >
@@ -79,10 +103,19 @@ export function ModelCard({
 
         {/* Pricing Rows */}
         <div className="mt-4">
-          {!isOnSale ? (
+          {!onSale ? (
             <p className="text-meta text-ink-3">暂未开售</p>
-          ) : row ? (
-            <PriceRows prices={row} />
+          ) : prices ? (
+            <>
+              <PriceRows prices={prices} basePrices={discount ? basePrices : undefined} />
+              {discount ? (
+                <div className="mt-2">
+                  <span className="inline-flex items-center rounded-full tint-brand px-2 py-0.5 text-caption font-medium ring-1 ring-inset ring-[var(--tint-ring)]">
+                    省 {discount}%
+                  </span>
+                </div>
+              ) : null}
+            </>
           ) : (
             <p className="text-meta text-ink-3">{copy.common.none}</p>
           )}
@@ -98,14 +131,34 @@ export function ModelCard({
           <LatencyThroughput
             metrics={model.metrics}
             contextLength={model.context_length}
-            channelCount={model.channel_count}
+            channelCount={channelCount}
           />
 
-          {showAddToKey && (
-            <div onClick={(e) => e.stopPropagation()} className="shrink-0 ml-2">
-              <AddToKeyMenu model={model.model} hasSupply={model.listing_count > 0} />
-            </div>
-          )}
+          <div className="ml-2 flex shrink-0 items-center gap-1.5">
+            {select ? (
+              <button
+                type="button"
+                aria-pressed={select.selected}
+                aria-label={select.selected ? compare.remove : compare.add}
+                disabled={select.disabled && !select.selected}
+                onClick={select.onToggle}
+                className={cn(
+                  'inline-flex h-7 items-center rounded-md border px-2 text-caption font-medium transition-colors',
+                  select.selected
+                    ? 'border-brand bg-brand-soft text-brand-ink'
+                    : 'border-line bg-white text-ink-2 hover:border-line-strong hover:text-ink',
+                  select.disabled && !select.selected && 'cursor-not-allowed opacity-50',
+                )}
+              >
+                {select.selected ? compare.selectedLabel : compare.toggle}
+              </button>
+            ) : null}
+            {showAddToKey && isSquare && (
+              <div onClick={(e) => e.stopPropagation()}>
+                <AddToKeyMenu model={model.model} hasSupply={model.listing_count > 0} />
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </div>

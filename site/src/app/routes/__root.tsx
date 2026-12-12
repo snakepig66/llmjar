@@ -9,7 +9,7 @@ import { useEffect } from 'react'
 
 import { copy } from '@/copy'
 import { errorMessage, isChunkLoadError, shouldAutoReload } from '@/lib/route-error'
-import { Button, buttonClasses, Empty } from '@/ui'
+import { Button, buttonClasses, Empty, PageContainer } from '@/ui'
 
 import { AppShell } from '../shell/AppShell'
 
@@ -106,7 +106,7 @@ export function RouteErrorComponent({ error }: ErrorComponentProps) {
 
 function NotFoundPage() {
   return (
-    <div className="mx-auto max-w-[1200px] px-5 py-16">
+    <PageContainer className="py-16">
       <Empty
         title={copy.pages.notFound.title}
         reason={copy.pages.notFound.reason}
@@ -117,6 +117,6 @@ function NotFoundPage() {
           </Link>
         }
       />
-    </div>
+    </PageContainer>
   )
 }

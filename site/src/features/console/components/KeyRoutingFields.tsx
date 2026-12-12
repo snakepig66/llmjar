@@ -200,7 +200,7 @@ function SellerChips({ ids, onRemove }: { ids: number[]; onRemove: (id: number) 
           key={id}
           type="button"
           onClick={() => onRemove(id)}
-          className="glass-inset rounded-sm px-2 py-0.5 text-meta text-ink-2 hover:border-line-strong"
+          className="glass-inset px-2 py-0.5 text-meta text-ink-2 hover:border-line-strong"
         >
           #{id} ×
         </button>

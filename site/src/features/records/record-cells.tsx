@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 
 import { formatYuan } from '@/lib/money'
 import { formatDateTime } from '@/lib/time'
+import { Icon } from '@/ui/icon'
 import { ModelName } from '@/ui/model-name'
 import { cn } from '@/lib/cn'
 
@@ -46,7 +47,7 @@ export function TableSortHeader({
   return (
     <span className={cn('inline-flex items-center gap-1 select-none', numeric && 'justify-end')}>
       <span>{title}</span>
-      {sortable ? <span className="text-[11px] text-ink-3/40 font-mono font-normal">⇅</span> : null}
+      {sortable ? <Icon name="sort" size={12} className="text-ink-3/40" /> : null}
     </span>
   )
 }
@@ -74,7 +75,7 @@ export function ModelPillBadge({
       {source ? (
         <span
           className={cn(
-            'inline-flex shrink-0 items-center px-1.5 py-0.5 rounded text-[11px] font-medium border whitespace-nowrap',
+            'inline-flex shrink-0 items-center px-1.5 py-0.5 rounded text-caption font-medium border whitespace-nowrap',
             source === 'plaza'
               ? 'bg-brand/10 text-brand-ink border-brand/40'
               : 'bg-surface text-ink-3 border-line',
@@ -128,7 +129,7 @@ export function ChannelPillBadge({
   if (isInProgress) {
     return (
       <div className="inline-flex w-fit items-center whitespace-nowrap">
-        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-caption font-medium border shadow-2xs bg-blue-50 text-brand border-brand/40 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800/50 whitespace-nowrap">
+        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-caption font-medium border shadow-2xs tint-brand border-[var(--tint-ring)] whitespace-nowrap">
           进行中
         </span>
       </div>
@@ -143,14 +144,14 @@ export function ChannelPillBadge({
           className={cn(
             'inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-caption font-medium border shadow-2xs whitespace-nowrap',
             isBlue
-              ? 'bg-blue-50 text-brand border-brand/40 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800/50'
-              : 'bg-amber-50 text-amber-700 border-amber-200/80 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/50'
+              ? 'tint-brand border-[var(--tint-ring)]'
+              : 'tint-warn border-[var(--tint-ring)]'
           )}
         >
           <span>#{id}</span>
           {cacheHit && (
           <svg
-            className="h-2.5 w-2.5 fill-amber-400 text-amber-500 shrink-0"
+            className="h-2.5 w-2.5 fill-warn text-warn-ink shrink-0"
             viewBox="0 0 24 24"
             fill="currentColor"
             aria-hidden="true"
@@ -204,7 +205,7 @@ export function TokensMetricCell({
         {formatNum(promptTotal)} / {formatNum(output)}
       </span>
       {(cacheRead > 0 || cacheWrite > 0) && (
-        <div className="flex items-center gap-1.5 text-[11px] text-ink-3/70 font-mono tabular-nums leading-tight whitespace-nowrap">
+        <div className="flex items-center gap-1.5 text-caption text-ink-3/70 font-mono tabular-nums leading-tight whitespace-nowrap">
           {cacheRead > 0 && <span className="whitespace-nowrap">缓存命中 {formatNum(cacheRead)}</span>}
           {cacheWrite > 0 && <span className="whitespace-nowrap">写入 {formatNum(cacheWrite)}</span>}
         </div>
@@ -242,7 +243,7 @@ export function TimingMetricCell({
         <div className="flex min-w-0 flex-col justify-center gap-0.5 text-xs leading-tight tabular-nums whitespace-nowrap">
           <div className="flex items-baseline gap-1.5 whitespace-nowrap">
             <span className="text-ink-3 shrink-0 whitespace-nowrap">耗时</span>
-            <span className="font-medium text-warn whitespace-nowrap">
+            <span className="font-medium text-warn-ink whitespace-nowrap">
               {durationText}
             </span>
           </div>
@@ -376,17 +377,17 @@ export function IncomePillBadge({
     <div className={cn('flex flex-col gap-0.5 whitespace-nowrap', className)}>
       <div className="inline-flex w-fit items-center whitespace-nowrap">
         {isZero ? (
-          <span className="font-mono font-medium text-meta tabular-nums text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
+          <span className="font-mono font-medium text-meta tabular-nums text-[var(--color-ok-ink)] whitespace-nowrap">
             ¥0
           </span>
         ) : (
-          <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-cyan-50 text-cyan-700 border border-cyan-200/80 dark:bg-cyan-950/40 dark:text-cyan-300 dark:border-cyan-800/50 font-mono font-medium text-meta tabular-nums shadow-2xs whitespace-nowrap">
+          <span className="inline-flex items-center px-2 py-0.5 rounded-md tint-brand border border-[var(--tint-ring)] font-mono font-medium text-meta tabular-nums shadow-2xs whitespace-nowrap">
             {formatted}
           </span>
         )}
       </div>
       {!isZero && buyerPaidMicro != null && platformFeeMicro != null && (
-        <span className="text-[11px] text-ink-3 tabular-nums truncate max-w-[180px] whitespace-nowrap block" title={`实付 ${formatYuan(buyerPaidMicro)} · 平台费 ${formatYuan(platformFeeMicro)}`}>
+        <span className="text-caption text-ink-3 tabular-nums truncate max-w-[180px] whitespace-nowrap block" title={`实付 ${formatYuan(buyerPaidMicro)} · 平台费 ${formatYuan(platformFeeMicro)}`}>
           实付 {formatYuan(buyerPaidMicro)} · 平台费 {formatYuan(platformFeeMicro)}
         </span>
       )}
@@ -415,11 +416,11 @@ export function TimeAndStatusCell({
       </span>
       <div className="inline-flex w-fit items-center whitespace-nowrap">
         {isFailed ? (
-          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-rose-50 text-rose-700 border border-rose-200/80 dark:bg-rose-950/40 dark:text-rose-300 whitespace-nowrap">
+          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-caption font-medium tint-danger border border-[var(--tint-ring)] whitespace-nowrap">
             失败
           </span>
         ) : (
-          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200/80 dark:bg-emerald-950/40 dark:text-emerald-300 whitespace-nowrap">
+          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-caption font-medium tint-ok border border-[var(--tint-ring)] whitespace-nowrap">
             {isSeller ? '成交' : '消耗'}
             <span className="sr-only">成功</span>
           </span>

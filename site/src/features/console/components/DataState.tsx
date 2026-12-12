@@ -3,41 +3,11 @@ import type { ReactNode } from 'react'
 import { copy } from '@/copy'
 import { cn } from '@/lib/cn'
 import { ApiError } from '@/lib/api'
-import { Button } from '@/ui'
+import { Button, Skeleton, StatSkeleton, TableSkeleton } from '@/ui'
 
-/** Pulsing neutral block used while a panel loads. */
-export function Skeleton({ className }: { className?: string }) {
-  return (
-    <div
-      aria-hidden="true"
-      className={cn('animate-pulse rounded-sm bg-white/80 motion-reduce:animate-none', className)}
-    />
-  )
-}
-
-export function StatSkeleton() {
-  return (
-    <div>
-      <Skeleton className="h-3.5 w-16" />
-      <Skeleton className="mt-2 h-6 w-28" />
-      <Skeleton className="mt-2 h-3 w-20" />
-    </div>
-  )
-}
-
-export function TableSkeleton({ rows = 5, columns = 5 }: { rows?: number; columns?: number }) {
-  return (
-    <div className="space-y-2 border-t border-line pt-3" aria-hidden="true">
-      {Array.from({ length: rows }, (_, row) => (
-        <div key={row} className="grid gap-3" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
-          {Array.from({ length: columns }, (_, column) => (
-            <Skeleton key={column} className="h-4" />
-          ))}
-        </div>
-      ))}
-    </div>
-  )
-}
+// The placeholder primitives live in ui/skeleton.tsx; this module keeps the
+// console's page-level composition and re-exports them for its callers.
+export { Skeleton, StatSkeleton, TableSkeleton }
 
 export function PageSkeleton() {
   return (
@@ -73,7 +43,7 @@ export function ErrorBlock({ error, onRetry, className }: ErrorBlockProps) {
   return (
     <div
       role="alert"
-      className={cn('border border-danger/25 bg-danger/10 px-4 py-3.5', className)}
+      className={cn('rounded-md border border-danger/25 bg-danger/10 px-4 py-3.5', className)}
     >
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">

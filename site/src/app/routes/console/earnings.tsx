@@ -2,7 +2,6 @@ import { Link, Outlet, createFileRoute, useRouterState } from '@tanstack/react-r
 
 import { copy } from '@/copy'
 import { SellerOnly } from '@/features/seller/SellerOnly'
-import { cn } from '@/lib/cn'
 
 export const Route = createFileRoute('/console/earnings')({
   component: EarningsLayout,
@@ -20,10 +19,7 @@ function EarningsLayout() {
 
   return (
     <SellerOnly>
-      <nav
-        aria-label={page.title}
-        className="mb-6 flex items-center gap-1.5 overflow-x-auto"
-      >
+      <nav aria-label={page.title} className="tab-strip mb-6">
         {tabs.map((tab) => {
           const active = tab.exact
             ? pathname === tab.to || pathname === `${tab.to}/`
@@ -33,12 +29,7 @@ function EarningsLayout() {
               key={tab.to}
               to={tab.to}
               aria-current={active ? 'page' : undefined}
-              className={cn(
-                'inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-[10px] px-3.5 text-body font-medium transition-colors',
-                active
-                  ? 'bg-brand-soft text-brand-ink'
-                  : 'text-ink-2 hover:bg-brand/[0.06] hover:text-ink',
-              )}
+              className="tab-item"
             >
               {tab.label}
             </Link>

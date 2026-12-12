@@ -6,15 +6,18 @@ import { cn } from '@/lib/cn'
  * Muted semantic tones: saturation stays low to fit the palette, but
  * warning/success/danger keep enough hue to signal state at a glance.
  * Pair with `dot` for a status marker.
+ *
+ * The tones are the shared `.tint-*` classes from styles.css, so a status
+ * label looks the same here, in the record badges and in notices.
  */
 export type TagTone = 'neutral' | 'brand' | 'success' | 'warning' | 'danger'
 
 const tones: Record<TagTone, string> = {
-  neutral: 'bg-bg-soft text-ink-2 ring-1 ring-inset ring-line',
-  brand: 'bg-brand-soft text-brand-ink ring-1 ring-inset ring-brand/15',
-  success: 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200/70',
-  warning: 'bg-amber-50 text-amber-700 ring-1 ring-inset ring-amber-200/70',
-  danger: 'bg-rose-50 text-rose-700 ring-1 ring-inset ring-rose-200/70',
+  neutral: 'tint-neutral',
+  brand: 'tint-brand',
+  success: 'tint-ok',
+  warning: 'tint-warn',
+  danger: 'tint-danger',
 }
 
 export interface TagProps {
@@ -28,7 +31,7 @@ export function Tag({ children, tone = 'neutral', dot = false, className }: TagP
   return (
     <span
       className={cn(
-        'inline-flex h-[22px] items-center gap-1.5 rounded-full px-2.5 text-caption leading-none',
+        'inline-flex h-[22px] items-center gap-1.5 rounded-full px-2.5 text-caption leading-none ring-1 ring-inset ring-[var(--tint-ring)]',
         tones[tone],
         className,
       )}

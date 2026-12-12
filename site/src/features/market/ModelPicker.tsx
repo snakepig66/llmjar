@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { copy } from '@/copy'
 import { formatYuan } from '@/lib/money'
 import { cn } from '@/lib/cn'
-import { Button, Empty, Input, ModelName } from '@/ui'
+import { Button, Empty, Input, ModelName, Skeleton } from '@/ui'
 
 import { parseMultiplierToMilli } from '@/features/console/format'
 import { squareModelsQuery, type SquareModel, type SquareTierPrices } from './api'
@@ -197,9 +197,9 @@ export function ModelPicker({
       <div className="mt-2 max-h-[320px] overflow-y-auto glass-inset">
         {isPending ? (
           <div className="space-y-2 p-3" aria-label={pickerCopy.loading}>
-            <div className="h-5 animate-pulse rounded-sm bg-line" />
-            <div className="h-5 animate-pulse rounded-sm bg-line" />
-            <div className="h-5 animate-pulse rounded-sm bg-line" />
+            <Skeleton className="h-5" />
+            <Skeleton className="h-5" />
+            <Skeleton className="h-5" />
           </div>
         ) : loadError ? (
           <div className="p-4 text-meta text-ink-2">

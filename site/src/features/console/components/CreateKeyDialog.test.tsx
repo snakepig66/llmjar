@@ -320,7 +320,9 @@ describe('CreateKeyDialog', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '创建 Key' }))
 
-    expect((await screen.findByRole('alert')).textContent).toContain('有填写项不正确')
+    // The summary and the field's own message are both announced.
+    const alerts = await screen.findAllByRole('alert')
+    expect(alerts.some((alert) => alert.textContent?.includes('有填写项不正确'))).toBe(true)
     expect(rpm.getAttribute('aria-invalid')).toBe('true')
     await waitFor(() => expect(document.activeElement?.id).toBe('create-key-rpm'))
     expect(createdBody).toBeNull()

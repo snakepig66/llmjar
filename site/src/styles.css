@@ -24,7 +24,8 @@
   --color-surface: #ffffff;
   --color-ink: #0b0f19;
   --color-ink-2: #475569;
-  --color-ink-3: #64748b;
+  /* Muted text; darkened from #64748b so it also passes AA on bg-soft/glass-inset. */
+  --color-ink-3: #616e80;
   --color-line: #e2e8f0;
   --color-line-strong: #cbd5e1;
   --color-brand: #3b5bff;
@@ -34,10 +35,20 @@
   --color-cta: #0b0f19;
   --color-cta-hover: #1e293b;
   --color-brand-2: #637dff;
-  --color-danger: #e5484d;
+  /* Deep enough to read as text on white and on its own 10% tint (4.7:1). */
+  --color-danger: #d9303a;
   --color-warn: #f59e0b;
   /* Status-only green: appears in health dots and live SLA pills. */
   --color-ok: #16a34a;
+  /*
+   * Text versions of the status hues. The fill colours above are tuned for
+   * dots and bars; as 12–13px text they only reach 2–3.9:1 on white, so
+   * every status label uses these instead.
+   */
+  --color-ok-ink: #15803d;
+  --color-warn-ink: #b45309;
+  /* Loading placeholders: a hair lighter than --color-line so they read on white cards. */
+  --color-skeleton: #e6ecf4;
 
   /* Continuous scale: controls sit at md, cards at lg, dialogs at xl. */
   --radius-sm: 8px;
@@ -61,6 +72,8 @@
   --text-h2--line-height: 30px;
   --text-h1: 28px;
   --text-h1--line-height: 36px;
+  --text-display-sm: 40px;
+  --text-display-sm--line-height: 48px;
   --text-display: 48px;
   --text-display--line-height: 56px;
 }
@@ -172,12 +185,12 @@
   .glass-strong,
   .glass-bar,
   .glass-inset,
-  .pill-nav-shell {
+  .nav-capsule {
     -webkit-backdrop-filter: blur(18px) saturate(160%);
     backdrop-filter: blur(18px) saturate(160%);
   }
 
-  .pill-nav-shell {
+  .nav-capsule {
     border: 1px solid rgb(226 232 240 / 0.92);
     background-color: rgb(255 255 255 / 0.88);
     box-shadow:
@@ -272,6 +285,109 @@
       0 6px 18px -8px rgb(15 23 42 / 0.06);
   }
 
+  /*
+   * In-page tab rows: one look for every tab strip on the site. The active
+   * item is driven by aria-selected / aria-current / aria-pressed, so call
+   * sites never branch on state just to style a tab.
+   */
+  .tab-strip {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px;
+    border-radius: var(--radius-md);
+    border: 1px solid #e6ebf3;
+    background-color: #f6f8fc;
+    padding: 2px;
+  }
+
+  .tab-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    height: 2rem;
+    padding-inline: 0.75rem;
+    border-radius: var(--radius-sm);
+    font-size: var(--text-meta);
+    line-height: var(--text-meta--line-height);
+    color: var(--color-ink-2);
+    white-space: nowrap;
+    transition:
+      color 150ms ease,
+      background-color 150ms ease,
+      box-shadow 150ms ease;
+  }
+
+  .tab-item:hover {
+    color: var(--color-ink);
+  }
+
+  .tab-item[aria-selected='true'],
+  .tab-item[aria-current='page'],
+  .tab-item[aria-pressed='true'] {
+    background-color: #ffffff;
+    color: var(--color-brand-ink);
+    font-weight: 500;
+    box-shadow: 0 1px 3px rgb(15 23 42 / 0.08);
+  }
+
+  /*
+   * Interactive card: the one recipe for anything the pointer can press.
+   * Same surface as `.card`, plus the lift and the brand-tinted hover border.
+   * Used by model cards, record rows, listing cards and every home tile.
+   */
+  .card-interactive {
+    border-radius: var(--radius-lg);
+    border: 1px solid var(--color-line);
+    background-color: #ffffff;
+    box-shadow: 0 1px 2px rgb(15 23 42 / 0.03);
+    transition:
+      transform 220ms ease,
+      box-shadow 220ms ease,
+      border-color 220ms ease;
+  }
+
+  .card-interactive:hover {
+    transform: translateY(-2px);
+    border-color: rgb(59 91 255 / 0.35);
+    box-shadow: 0 14px 34px -14px rgb(59 91 255 / 0.18);
+  }
+
+  /*
+   * Semantic tints for status labels. One hue per state across Tag, the
+   * record badges and notices, and text always uses the `-ink` variants so
+   * 12–13px labels stay above 4.5:1.
+   */
+  .tint-ok {
+    background-color: color-mix(in oklab, var(--color-ok) 10%, white);
+    color: var(--color-ok-ink);
+    --tint-ring: color-mix(in oklab, var(--color-ok) 30%, white);
+  }
+
+  .tint-warn {
+    background-color: color-mix(in oklab, var(--color-warn) 12%, white);
+    color: var(--color-warn-ink);
+    --tint-ring: color-mix(in oklab, var(--color-warn) 32%, white);
+  }
+
+  .tint-danger {
+    background-color: color-mix(in oklab, var(--color-danger) 10%, white);
+    color: var(--color-danger);
+    --tint-ring: color-mix(in oklab, var(--color-danger) 30%, white);
+  }
+
+  .tint-brand {
+    background-color: var(--color-brand-soft);
+    color: var(--color-brand-ink);
+    --tint-ring: rgb(59 91 255 / 0.18);
+  }
+
+  .tint-neutral {
+    background-color: var(--color-bg-soft);
+    color: var(--color-ink-2);
+    --tint-ring: var(--color-line);
+  }
+
   /* Sculptural obsidian primary CTA with delicate inner specular rim. */
   .btn-primary {
     color: #fff;
@@ -329,22 +445,6 @@
     box-shadow:
       0 2px 6px rgb(15 23 42 / 0.06),
       0 8px 18px -6px rgb(15 23 42 / 0.08);
-  }
-
-  /* Cards that respond to the pointer: a subtle lift and refined border. */
-  .glass-lift {
-    transition:
-      transform 220ms ease,
-      box-shadow 220ms ease,
-      border-color 220ms ease;
-  }
-
-  .glass-lift:hover {
-    transform: translateY(-2px);
-    border-color: rgb(59 91 255 / 0.28);
-    box-shadow:
-      0 2px 6px rgb(15 23 42 / 0.04),
-      0 18px 38px -14px rgb(59 91 255 / 0.16);
   }
 
   /* Seller listing cards: keep a roomy ~420px+ track on multi-card grids, and
@@ -443,6 +543,24 @@
   }
 }
 
+/*
+ * FAQ answer: mounted on expand, so it fades and settles instead of popping.
+ */
+@keyframes faq-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.faq-answer {
+  animation: faq-in 160ms ease-out;
+}
+
 @keyframes toast-in {
   from {
     opacity: 0;
@@ -486,7 +604,7 @@
   .glass,
   .glass-strong,
   .glass-bar,
-  .pill-nav-shell,
+  .nav-capsule,
   .btn-glass {
     background-color: #ffffff;
   }
@@ -501,7 +619,7 @@
   .btn-primary:active,
   .btn-brand:hover,
   .btn-brand:active,
-  .glass-lift:hover {
+  .card-interactive:hover {
     transform: none;
   }
 
@@ -562,11 +680,14 @@
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
 
+  /*
+   * Only the shadcn-only `xs` step comes from the legacy `--radius` base.
+   * `xl`/`2xl`/`3xl`/`4xl` must NOT be redefined here: this block wins over
+   * the site scale above, and it used to turn `rounded-xl` into 16.8px and
+   * `rounded-2xl` into 21.6px, so `.stage-card` could never reach 24px and
+   * lg/xl/2xl were indistinguishable.
+   */
   --radius-xs: calc(var(--radius) * 0.4);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6);
 }
 
 :root {
@@ -638,6 +759,9 @@
   .stage-card,
   .console-stage,
   .card,
+  .card-interactive,
+  .tab-strip,
+  .tab-item,
   [class*='rounded-']:not(.rounded-full) {
     corner-shape: superellipse(1.6);
   }

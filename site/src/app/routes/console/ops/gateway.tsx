@@ -431,7 +431,7 @@ function QuotaMeter({
         <span
           className={cn(
             'text-title font-semibold tabular-nums',
-            value !== undefined && value <= 30 ? 'text-warn' : 'text-ink',
+            value !== undefined && value <= 30 ? 'text-warn-ink' : 'text-ink',
           )}
         >
           {value !== undefined ? `${value}%` : copy.common.none}

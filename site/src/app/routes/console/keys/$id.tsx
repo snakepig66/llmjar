@@ -232,7 +232,7 @@ function KeyDetailContent({ tokenId, detail }: { tokenId: number; detail: KeyDet
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-2 text-meta text-ink-3">
             <span>{page.maskedKey}</span>
-            <code className="glass-inset rounded-sm px-2 py-0.5 text-meta tabular-nums text-ink">
+            <code className="glass-inset px-2 py-0.5 text-meta tabular-nums text-ink">
               {token.key}
             </code>
             <span>{page.copyKeyHint}</span>
@@ -657,7 +657,7 @@ function ModelsSection({
         <>
           {models.length > 0 ? (
             <div className="mt-4 overflow-hidden rounded-lg border border-line bg-surface">
-              <div className="border-b border-line bg-surface-raised px-4 py-2.5 text-meta font-medium text-ink">
+              <div className="border-b border-line bg-bg-soft px-4 py-2.5 text-meta font-medium text-ink">
                 已添加的模型 ({models.length})
               </div>
               <ul className="divide-y divide-line">

@@ -86,7 +86,7 @@ function ResetPasswordPage() {
             <p className="text-meta font-medium text-brand-ink">{page.successTitle}</p>
             <p className="mt-1 text-meta leading-6 text-brand-ink">{page.successBody}</p>
             <p className="mt-3 text-caption text-ink-3">{page.generatedLabel}</p>
-            <code className="mt-1 block break-all glass-inset rounded-sm px-3 py-2 font-mono text-body text-ink">
+            <code className="mt-1 block break-all glass-inset px-3 py-2 font-mono text-body text-ink">
               {password}
             </code>
           </div>

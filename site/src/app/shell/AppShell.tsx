@@ -8,7 +8,7 @@ import { AnnouncementBanner } from '@/features/notifications/AnnouncementBanner'
 import { NotificationBell } from '@/features/notifications/NotificationBell'
 import { logout, useAuth } from '@/lib/auth'
 import { cn } from '@/lib/cn'
-import { Button, Logo, buttonClasses } from '@/ui'
+import { Button, Icon, Logo, PageContainer, buttonClasses } from '@/ui'
 
 import { CommandPalette, useCommandPaletteShortcut } from './CommandPalette'
 
@@ -36,7 +36,7 @@ function NavItem({ to, label, exact = false }: { to: NavTo; label: string; exact
       to={to}
       aria-current={active ? 'page' : undefined}
       className={cn(
-        'inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-full px-3.5 text-meta font-medium transition-[color,background-color,box-shadow]',
+        'inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-md px-3.5 text-meta font-medium transition-[color,background-color,box-shadow]',
         active
           ? 'bg-white text-ink shadow-[0_1px_3px_rgba(15,23,42,0.08)] ring-1 ring-line/90'
           : 'text-ink-2 hover:text-ink',
@@ -67,7 +67,7 @@ function MobileNavItem({
       aria-current={active ? 'page' : undefined}
       onClick={onNavigate}
       className={cn(
-        'flex h-11 items-center rounded-full px-4 text-body font-medium transition-colors',
+        'flex h-11 items-center rounded-lg px-4 text-body font-medium transition-colors',
         active ? 'bg-brand-soft text-brand-ink' : 'text-ink-2 hover:bg-bg-soft hover:text-ink',
       )}
     >
@@ -100,14 +100,11 @@ function SearchTrigger({
       onClick={onClick}
       aria-label="打开全局搜索 (⌘K)"
       className={cn(
-        'inline-flex items-center gap-2 rounded-full border border-line bg-bg-soft/80 text-meta text-ink-3 transition-colors hover:border-line-strong hover:bg-white hover:text-ink',
+        'inline-flex items-center gap-2 rounded-md border border-line bg-bg-soft/80 text-meta text-ink-3 transition-colors hover:border-line-strong hover:bg-white hover:text-ink',
         compact ? 'h-9 px-3' : 'h-8 px-3',
       )}
     >
-      <svg width="14" height="14" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-        <circle cx="9" cy="9" r="6" stroke="currentColor" strokeWidth="1.6" />
-        <path d="m13.5 13.5 3.5 3.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-      </svg>
+      <Icon name="search" size={14} />
       <span className="hidden xl:inline whitespace-nowrap">快速搜索</span>
       <kbd className="rounded bg-white px-1.5 py-0.5 font-sans text-[11px] font-medium leading-none text-ink-3 ring-1 ring-line">
         ⌘K
@@ -171,17 +168,17 @@ export function AppShell({ children }: { children: ReactNode }) {
       <CommandPalette open={palette.open} onOpenChange={palette.setOpen} />
 
       <header className="sticky top-0 z-30 pt-3 sm:pt-4">
-        <div className="mx-auto flex max-w-[1240px] items-center justify-between gap-4 px-4 sm:px-6">
+        <PageContainer className="flex items-center justify-between gap-4">
           <Link
             to="/"
             aria-label={copy.brand.name}
-            className="shrink-0 rounded-full px-1 py-1 transition-opacity hover:opacity-90"
+            className="shrink-0 rounded-md px-1 py-1 transition-opacity hover:opacity-90"
           >
             <Logo />
           </Link>
 
           {/* Desktop unified floating frosted capsule */}
-          <div className="pill-nav-shell hidden items-center gap-1.5 rounded-full p-1.5 lg:flex">
+          <div className="nav-capsule hidden items-center gap-1.5 rounded-lg p-1.5 lg:flex">
             <nav className="flex items-center gap-0.5" aria-label={copy.nav.ariaMain}>
               {navItems.map((item) => (
                 <NavItem key={item.to} {...item} />
@@ -192,7 +189,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
             {slaPercent ? (
               <span
-                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-bg-soft px-2.5 text-caption font-medium tabular-nums text-ink-2 ring-1 ring-line/70"
+                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md bg-bg-soft px-2.5 text-caption font-medium tabular-nums text-ink-2 ring-1 ring-line/70"
                 title="平台实时请求可用率"
               >
                 <span className="h-1.5 w-1.5 rounded-full bg-[var(--color-ok)]" aria-hidden="true" />
@@ -207,14 +204,14 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <NotificationBell />
                 <Link
                   to="/console"
-                  className={buttonClasses('primary', 'sm', 'rounded-full px-4')}
+                  className={buttonClasses('primary', 'sm', 'px-4')}
                 >
                   进入{copy.nav.console} →
                 </Link>
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="rounded-full px-2.5 text-ink-3"
+                  className="px-2.5 text-ink-3"
                   loading={signingOut}
                   onClick={() => void handleLogout()}
                   title={user?.display_name || user?.username}
@@ -232,7 +229,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 </Link>
                 <Link
                   to="/register"
-                  className={buttonClasses('primary', 'sm', 'rounded-full px-4')}
+                  className={buttonClasses('primary', 'sm', 'px-4')}
                 >
                   {copy.nav.register} →
                 </Link>
@@ -241,7 +238,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
 
           {/* Mobile / Tablet compact bar */}
-          <div className="pill-nav-shell flex items-center gap-1.5 rounded-full p-1 lg:hidden">
+          <div className="nav-capsule flex items-center gap-1.5 rounded-lg p-1 lg:hidden">
             <SearchTrigger compact onClick={() => palette.setOpen(true)} />
             {isLoggedIn ? <NotificationBell /> : null}
             <button
@@ -250,7 +247,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               aria-expanded={menuOpen}
               aria-controls="mobile-nav"
               onClick={() => setMenuOpen((open) => !open)}
-              className="grid h-9 w-9 place-items-center rounded-full text-ink-2 transition-colors hover:bg-bg-soft hover:text-ink"
+              className="grid h-9 w-9 place-items-center rounded-md text-ink-2 transition-colors hover:bg-bg-soft hover:text-ink"
             >
               <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true">
                 {menuOpen ? (
@@ -261,12 +258,12 @@ export function AppShell({ children }: { children: ReactNode }) {
               </svg>
             </button>
           </div>
-        </div>
+        </PageContainer>
 
         {menuOpen ? (
-          <div id="mobile-nav" className="mx-auto mt-2 max-w-[1240px] px-4 sm:px-6 lg:hidden">
+          <PageContainer id="mobile-nav" className="mt-2 lg:hidden">
             <nav
-              className="glass-strong flex flex-col gap-1 rounded-2xl p-3"
+              className="glass-strong flex flex-col gap-1 rounded-xl p-3"
               aria-label={copy.nav.ariaMobile}
             >
               {navItems.map((item) => (
@@ -300,14 +297,14 @@ export function AppShell({ children }: { children: ReactNode }) {
                     <Link
                       to="/login"
                       onClick={() => setMenuOpen(false)}
-                      className="inline-flex h-9 flex-1 items-center justify-center rounded-full border border-line bg-white px-3 text-body font-medium text-ink-2 transition-colors hover:text-ink"
+                      className="inline-flex h-9 flex-1 items-center justify-center rounded-md border border-line bg-white px-3 text-body font-medium text-ink-2 transition-colors hover:text-ink"
                     >
                       {copy.nav.login}
                     </Link>
                     <Link
                       to="/register"
                       onClick={() => setMenuOpen(false)}
-                      className={buttonClasses('primary', 'sm', 'flex-1 rounded-full')}
+                      className={buttonClasses('primary', 'sm', 'flex-1')}
                     >
                       {copy.nav.register}
                     </Link>
@@ -315,7 +312,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 )}
               </div>
             </nav>
-          </div>
+          </PageContainer>
         ) : null}
       </header>
 
@@ -324,7 +321,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <main className="flex-1 overflow-x-clip">{children}</main>
 
       <footer className="border-t border-line bg-white/70">
-        <div className="mx-auto flex max-w-[1240px] flex-col gap-3 px-5 py-8 text-meta text-ink-3 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+        <PageContainer className="flex flex-col gap-3 py-8 text-meta text-ink-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
             <span>{copy.footer.copyright}</span>
             {company ? <span>{copy.footer.company}</span> : null}
@@ -338,7 +335,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               {copy.footer.privacy}
             </Link>
           </div>
-        </div>
+        </PageContainer>
       </footer>
     </div>
   )

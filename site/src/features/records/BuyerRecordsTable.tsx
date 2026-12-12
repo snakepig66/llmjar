@@ -203,7 +203,7 @@ function BuyerRecordCard({
     <button
       type="button"
       onClick={() => onOpen(record.request_id)}
-      className="w-full glass-inset rounded-xl p-3.5 text-left transition-all hover:bg-brand/[0.06] active:scale-[0.99] border border-line"
+      className="card-interactive w-full p-3.5 text-left"
     >
       {/* Top row: Model + Status */}
       <div className="flex items-center justify-between gap-2">
@@ -211,11 +211,11 @@ function BuyerRecordCard({
           <ModelPillBadge model={record.model} converted={record.converted} source={record.source} className="max-w-full" />
         </div>
         {isFailed ? (
-          <span className="inline-flex shrink-0 items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-rose-50 text-rose-700 border border-rose-200/80 dark:bg-rose-950/40 dark:text-rose-300 whitespace-nowrap">
+          <span className="inline-flex shrink-0 items-center px-2 py-0.5 rounded-full text-caption font-medium tint-danger border border-[var(--tint-ring)] whitespace-nowrap">
             失败
           </span>
         ) : (
-          <span className="inline-flex shrink-0 items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200/80 dark:bg-emerald-950/40 dark:text-emerald-300 whitespace-nowrap">
+          <span className="inline-flex shrink-0 items-center px-2 py-0.5 rounded-full text-caption font-medium tint-ok border border-[var(--tint-ring)] whitespace-nowrap">
             消耗
             <span className="sr-only">成功</span>
           </span>

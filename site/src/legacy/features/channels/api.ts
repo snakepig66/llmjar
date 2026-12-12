@@ -16,8 +16,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import type {
+  RequestPluginConfigSchema,
+  RequestPluginSample,
+} from '@/legacy/features/task-plugins/types'
 import { getGroups as getUserGroups } from '@/legacy/features/users/api'
 import { api, type ApiRequestConfig } from '@/legacy/lib/api'
+import type { LocalizedTextValue } from '@/legacy/lib/localized-text'
 import { requireServerSuccess } from '@/legacy/lib/server-error-message'
 
 import type { PriorityMove, PriorityOrder } from './lib/channel-priority-order'
@@ -86,6 +91,8 @@ export type TaskPluginOption = {
   website?: string
   key: string
   name: string
+  /** The name in other languages; `name` is the fallback. */
+  name_i18n?: LocalizedTextValue | null
   description?: Record<string, string> | null
   icon?: string
   hasIcon?: boolean
@@ -93,6 +100,50 @@ export type TaskPluginOption = {
   models: string[]
   channelTypes?: number[] | null
   upstreams?: string[] | null
+  /** The plugin can submit tasks. */
+  task?: boolean
+  /** The plugin serves relay routes. */
+  provider?: boolean
+  /** The plugin logs in to get its credentials; task-only plugins can too. */
+  login?: boolean
+  refresh?: boolean
+  /** The plugin processes requests; a plugin with only this part has no channel. */
+  transform?: boolean
+  /** A failure of the plugin is skipped instead of refusing the request. */
+  optional?: boolean
+  /** The request processing stages the plugin runs at. */
+  transform_hooks?: string[] | null
+  /** The models and channel types the plugin is made for, if it names them. */
+  scope?: { models?: string[] | null; channelTypes?: number[] | null } | null
+  configSchema?: RequestPluginConfigSchema
+  /** Requests the plugin offers for trying it out. */
+  samples?: RequestPluginSample[] | null
+  /** The settings a channel of the plugin takes, kept in its settings. */
+  channelConfig?: RequestPluginConfigSchema | null
+  /** The format of a channel key line, shown on the key field. */
+  keyHint?: LocalizedTextValue | null
+  /** The plugin checks typed-in keys when the channel is saved. */
+  checkKey?: boolean
+  /** The plugin can query the channel balance. */
+  balance?: boolean
+  /** The client paths of the plugin's relay routes. */
+  relayPaths?: string[] | null
+  /** The relay routes a channel of the plugin can switch on or off. */
+  relayRoutes?: PluginRelayRoute[] | null
+  /** A channel of the plugin can serve the Responses WebSocket. */
+  responsesWebsocket?: boolean
+}
+
+/** A relay route of a plugin, as a channel switches it. */
+export type PluginRelayRoute = {
+  /** Its name in the channel's plugin_routes. */
+  key: string
+  incoming_path: string
+  upstream_path: string
+  converter?: string
+  models?: string[] | null
+  /** Whether a channel that has not switched it serves it. */
+  default_enabled: boolean
 }
 
 export async function getTaskPluginOptions(): Promise<TaskPluginOption[]> {

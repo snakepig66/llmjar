@@ -82,7 +82,7 @@ export function NotificationBell() {
         aria-label={t.aria}
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
-        className="relative grid h-10 w-10 place-items-center rounded-full text-ink-2 transition-colors hover:bg-brand/[0.06] hover:text-ink"
+        className="relative grid h-10 w-10 place-items-center rounded-lg text-ink-2 transition-colors hover:bg-brand/[0.06] hover:text-ink"
       >
         <svg width="19" height="19" viewBox="0 0 20 20" fill="none" aria-hidden="true">
           <path

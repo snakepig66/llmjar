@@ -994,7 +994,7 @@ export function NewListingPage() {
                     <div className="mt-4 border-t border-brand/15 pt-4">
                     {wbSession ? (
                       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                        <span className="flex items-center gap-2 text-meta font-medium text-emerald-600">
+                        <span className="flex items-center gap-2 text-meta font-medium text-[var(--color-ok-ink)]">
                           <span aria-hidden="true">✓</span>
                           {page.wb.connected(wbSession.account || page.wb.accountFallback)}
                         </span>
@@ -1100,7 +1100,7 @@ export function NewListingPage() {
                               {isProbing ? (
                                 <span className="text-caption text-ink-3">测试中…</span>
                               ) : isOk ? (
-                                <span className="flex items-center gap-1 font-medium text-emerald-600">
+                                <span className="flex items-center gap-1 font-medium text-[var(--color-ok-ink)]">
                                   <span aria-hidden="true">✓</span>
                                   <span>连通正常</span>
                                   {probe.latency_ms > 0 ? (
@@ -1108,7 +1108,7 @@ export function NewListingPage() {
                                   ) : null}
                                 </span>
                               ) : probe ? (
-                                <span className="flex items-center gap-1 font-medium text-rose-600">
+                                <span className="flex items-center gap-1 font-medium text-danger">
                                   <span aria-hidden="true">✕</span>
                                   <span>{simplifyProbeError(probe.fail_reason)}</span>
                                 </span>
@@ -1129,7 +1129,7 @@ export function NewListingPage() {
                       })}
                     </div>
                     {!hasPassedKey && !probingKeys ? (
-                      <p className="text-caption text-warn">至少一个 Key 连通后才能上架。</p>
+                      <p className="text-caption text-warn-ink">至少一个 Key 连通后才能上架。</p>
                     ) : null}
                   </div>
                 ) : null}
@@ -1138,7 +1138,7 @@ export function NewListingPage() {
                     {page.trust.blocked}
                   </p>
                 ) : trust?.trust === 'watch' || trust?.trust === 'unlisted' ? (
-                  <p className="text-meta leading-5 text-warn" role="status">
+                  <p className="text-meta leading-5 text-warn-ink" role="status">
                     {trust.trust === 'watch' ? page.trust.watch : page.trust.unlisted}
                   </p>
                 ) : null}
@@ -1274,7 +1274,7 @@ export function NewListingPage() {
                 </div>
               ) : (!probed && !isWB) ||
                 (upstreamOptions.length === 0 && poolOptions.length === 0) ? (
-                <p className="text-meta leading-5 text-warn" role="status">
+                <p className="text-meta leading-5 text-warn-ink" role="status">
                   {page.models.noModels}
                 </p>
               ) : (
@@ -1326,7 +1326,7 @@ export function NewListingPage() {
                 </Button>
               </div>
               {new Set(values.models.map((model) => multipliers[model])).size > 1 ? (
-                <p className="text-meta leading-5 text-warn" role="status">
+                <p className="text-meta leading-5 text-warn-ink" role="status">
                   {page.models.mixedMultiplier}
                 </p>
               ) : null}
@@ -1445,7 +1445,7 @@ export function NewListingPage() {
                         {page.plan.termsHint}
                       </p>
                       {!values.plan_terms_accepted ? (
-                        <p className="mt-1 pl-6 text-meta text-warn" role="status">
+                        <p className="mt-1 pl-6 text-meta text-warn-ink" role="status">
                           {page.plan.required}
                         </p>
                       ) : null}
@@ -1646,7 +1646,7 @@ export function NewListingPage() {
                 className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-warn/30 bg-warn/10 px-4 py-3"
                 role="alert"
               >
-                <p className="text-meta leading-5 text-warn">
+                <p className="text-meta leading-5 text-warn-ink">
                   {duplicate.listingId
                     ? page.duplicate.own(duplicate.listingId)
                     : copy.pages.sellerCommon.errors.duplicateKeyOwn}

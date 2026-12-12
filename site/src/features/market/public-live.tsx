@@ -8,8 +8,18 @@ import {
   type PublicLiveIncident,
   type PublicLivePoint,
 } from '@/features/market/api'
+import {
+  axisLabel,
+  bottomLegend,
+  categoryAxis,
+  chartColor,
+  lightTooltip,
+  valueAxis,
+} from '@/lib/chart-theme'
 import { formatTime } from '@/lib/time'
-import { Stat, Tag } from '@/ui'
+import { Skeleton, Stat, Tag } from '@/ui'
+
+import { QueryError } from './query-error'
 
 const compactFormatter = new Intl.NumberFormat('zh-CN', {
   notation: 'compact',
@@ -54,35 +64,19 @@ function LiveChart({ points }: { points: PublicLivePoint[] }) {
       chart.setOption({
         animationDuration: 180,
         grid: { left: 4, right: 8, top: 14, bottom: 30, containLabel: true },
-        legend: {
-          bottom: 0,
-          icon: 'roundRect',
-          itemWidth: 10,
-          itemHeight: 10,
-          textStyle: { color: '#8a909c', fontSize: 12 },
-        },
-        tooltip: {
-          trigger: 'axis',
-          backgroundColor: '#ffffff',
-          borderColor: '#eceef2',
-          borderWidth: 1,
-          padding: [8, 10],
-          extraCssText: 'border-radius:10px;box-shadow:none;',
-          textStyle: { color: '#4b5160', fontSize: 12 },
-          axisPointer: { type: 'shadow', shadowStyle: { color: 'rgba(77,107,254,0.06)' } },
-        },
+        legend: bottomLegend,
+        tooltip: { trigger: 'axis', ...lightTooltip },
         xAxis: {
           type: 'category',
           data: points.map((point) => minuteLabel(point.minute)),
-          axisTick: { show: false },
-          axisLine: { lineStyle: { color: '#eceef2' } },
-          axisLabel: { color: '#8a909c', fontSize: 11, interval: 9 },
+          ...categoryAxis,
+          axisLabel: { ...axisLabel(11), interval: 9 },
         },
         yAxis: {
           type: 'value',
           minInterval: 1,
-          splitLine: { lineStyle: { color: '#eceef2' } },
-          axisLabel: { color: '#8a909c', fontSize: 11 },
+          ...valueAxis,
+          axisLabel: axisLabel(11),
         },
         series: [
           {
@@ -91,7 +85,7 @@ function LiveChart({ points }: { points: PublicLivePoint[] }) {
             stack: 'requests',
             data: points.map((point) => Math.max(0, point.requests - point.abnormal)),
             barMaxWidth: 12,
-            itemStyle: { color: '#4d6bfe' },
+            itemStyle: { color: chartColor.brand },
           },
           {
             name: liveCopy.abnormalSeries,
@@ -99,7 +93,7 @@ function LiveChart({ points }: { points: PublicLivePoint[] }) {
             stack: 'requests',
             data: points.map((point) => point.abnormal),
             barMaxWidth: 12,
-            itemStyle: { color: '#f27272', borderRadius: [3, 3, 0, 0] },
+            itemStyle: { color: chartColor.danger, borderRadius: [3, 3, 0, 0] },
           },
         ],
       })
@@ -128,14 +122,23 @@ export function PublicLivePanel() {
     refetchIntervalInBackground: true,
   })
 
-  if (live.isError) return null
+  if (live.isError) {
+    return (
+      <section className="py-10 sm:py-12">
+        <QueryError
+          title={liveCopy.error.title}
+          reason={liveCopy.error.reason}
+          onRetry={() => void live.refetch()}
+          retrying={live.isFetching}
+        />
+      </section>
+    )
+  }
 
   if (live.isPending || !live.data) {
     return (
       <section className="py-10" aria-busy="true">
-        <div className="mx-auto w-full max-w-[1200px] px-5 sm:px-6">
-          <div className="glass h-[330px] animate-pulse rounded-lg" />
-        </div>
+        <Skeleton className="h-[330px] w-full rounded-lg" />
       </section>
     )
   }
@@ -146,8 +149,7 @@ export function PublicLivePanel() {
 
   return (
     <section className="py-10 sm:py-12">
-      <div className="mx-auto w-full max-w-[1240px] px-5 sm:px-6">
-        <div className="card rounded-2xl p-5 sm:p-7">
+      <div className="card p-5 sm:p-7">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
             <div>
               <div className="flex items-center gap-2">
@@ -181,7 +183,7 @@ export function PublicLivePanel() {
             <div className="flex min-w-0 flex-col">
               <h3 className="text-body font-semibold text-ink">{liveCopy.incidentsTitle}</h3>
               {data.incidents.length === 0 ? (
-                <div className="mt-3 rounded-md border border-emerald-200/70 bg-emerald-50 px-4 py-5 text-meta text-emerald-700">
+                <div className="mt-3 rounded-md tint-ok border border-[var(--tint-ring)] px-4 py-5 text-meta">
                   {liveCopy.noIncidents}
                 </div>
               ) : (
@@ -189,7 +191,6 @@ export function PublicLivePanel() {
               )}
             </div>
           </div>
-        </div>
       </div>
     </section>
   )

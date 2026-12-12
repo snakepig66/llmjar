@@ -2,6 +2,7 @@ import { Link, useRouterState } from '@tanstack/react-router'
 import { useEffect, useState, type ReactNode } from 'react'
 
 import { cn } from '@/lib/cn'
+import { Icon } from '@/ui'
 
 export interface ConsoleNavItem {
   to: string
@@ -418,9 +419,11 @@ function CollapsibleNavGroup({
     >
       <summary className="flex cursor-pointer select-none items-center justify-between px-3 text-caption font-medium uppercase tracking-[0.12em] text-ink-3 hover:text-ink">
         <span>{group.label}</span>
-        <span className="text-caption text-ink-3 transition-transform group-open/details:rotate-180">
-          ▼
-        </span>
+        <Icon
+          name="chevron"
+          size={14}
+          className="text-ink-3 transition-transform group-open/details:rotate-180"
+        />
       </summary>
       <div className="mt-2 flex flex-col gap-0.5">
         {group.items.map((item) => (

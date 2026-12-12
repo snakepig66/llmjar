@@ -330,8 +330,8 @@ function ModelPriceTable({
   })
 
   return (
-    <div className="mt-3 overflow-hidden rounded-lg border border-line/60 bg-surface-1/40">
-      <div className="grid grid-cols-4 items-center bg-surface-2/60 px-3.5 py-2 text-caption font-medium text-ink-3 border-b border-line/40">
+    <div className="mt-3 overflow-hidden rounded-lg border border-line/60 bg-bg-soft/40">
+      <div className="grid grid-cols-4 items-center bg-bg-subtle/60 px-3.5 py-2 text-caption font-medium text-ink-3 border-b border-line/40">
         <div>{page.models.priceColumns.dimension}</div>
         <div className="text-right">{page.models.priceColumns.official}</div>
         <div className="text-right text-brand-ink">{page.models.priceColumns.buyer}</div>
@@ -351,7 +351,7 @@ function ModelPriceTable({
           return (
             <div
               key={dimension.key}
-              className="grid grid-cols-4 items-center px-3.5 py-2 hover:bg-surface-2/30 transition-colors"
+              className="grid grid-cols-4 items-center px-3.5 py-2 hover:bg-bg-subtle/30 transition-colors"
             >
               <div className="font-medium text-ink">{dimension.label}</div>
               <div className="text-right font-mono text-ink-3">
@@ -367,7 +367,7 @@ function ModelPriceTable({
           )
         })}
       </div>
-      <div className="flex items-center justify-between border-t border-line/30 bg-surface-2/30 px-3.5 py-1.5 text-caption text-ink-3">
+      <div className="flex items-center justify-between border-t border-line/30 bg-bg-subtle/30 px-3.5 py-1.5 text-caption text-ink-3">
         <span>价格单位：元 / 1M tokens</span>
         <span>{feePercent > 0 ? `预计实收已扣除 ${feePercent}% 平台费` : '平台服务费 0%'}</span>
       </div>
@@ -1427,7 +1427,7 @@ export function ListingEditDrawer({
                             </div>
                           </div>
 
-                          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line/60 bg-surface-2/40 px-3.5 py-2.5">
+                          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line/60 bg-bg-subtle/40 px-3.5 py-2.5">
                             <div className="flex items-center gap-2">
                               <span className="text-meta font-medium text-ink">倍率设置</span>
                               <span className="text-caption text-ink-3">（滑块 / 滚轮 0.01 精度调节）</span>
@@ -1461,7 +1461,7 @@ export function ListingEditDrawer({
                           ) : null}
 
                           {row.pending_multiplier_milli > 0 && row.pending_effective_at ? (
-                            <p className="mt-2 text-meta text-warn" role="status">
+                            <p className="mt-2 text-meta text-warn-ink" role="status">
                               {page.models.pendingLine(
                                 formatTime(row.pending_effective_at),
                                 milliText(row.pending_multiplier_milli),
@@ -1610,7 +1610,7 @@ export function ListingEditDrawer({
               {listing.status === 'paused' ? (
                 <dl className="grid gap-3 sm:grid-cols-2">
                   <InfoField label={page.verify.pauseReason}>
-                    <span className="text-warn">
+                    <span className="text-warn-ink">
                       {pauseReasonView(listing.pause_reason || 'manual')}
                     </span>
                   </InfoField>

@@ -10,7 +10,7 @@ import {
 import { completeOAuthBind, takeOAuthBindCallback } from '@/features/auth/bindings'
 import { ApiError } from '@/lib/api'
 import { safeRedirect } from '@/lib/navigation'
-import { Empty, PageHeader, buttonClasses } from '@/ui'
+import { Empty, PageHeader, Skeleton, buttonClasses } from '@/ui'
 
 export const Route = createFileRoute('/oauth/$provider')({
   component: OAuthCallbackPage,
@@ -102,9 +102,9 @@ function OAuthCallbackPage() {
 
       {state === 'working' ? (
         <div className="mt-8 space-y-4" aria-busy="true">
-          <div className="h-4 w-56 animate-pulse rounded-sm bg-line" />
-          <div className="h-4 w-full animate-pulse rounded-sm bg-line" />
-          <div className="h-4 w-3/4 animate-pulse rounded-sm bg-line" />
+          <Skeleton className="h-4 w-56" />
+          <Skeleton className="h-4 w-full" />
+          <Skeleton className="h-4 w-3/4" />
         </div>
       ) : (
         <div className="mt-6">

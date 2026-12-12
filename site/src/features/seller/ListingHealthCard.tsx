@@ -44,7 +44,7 @@ const dotClass: Record<ListingHealthLevel, string> = {
 
 const labelClass: Record<ListingHealthLevel, string> = {
   healthy: 'text-[var(--color-ok)]',
-  degraded: 'text-warn',
+  degraded: 'text-warn-ink',
   offline: 'text-danger',
   unknown: 'text-ink-3',
 }
@@ -147,7 +147,7 @@ export function ListingHealthCard({ listing, health, actions }: ListingHealthCar
   return (
     <article
       aria-label={`${healthCopy.ariaLabel} ${vendorDisplay} #${listing.id}`}
-      className="listing-card flex h-full flex-col rounded-xl border border-line bg-surface p-5 shadow-xs transition-[border-color,box-shadow] duration-200 hover:border-line-strong hover:shadow-sm"
+      className="listing-card card-interactive flex h-full flex-col p-5"
     >
       <header className="flex items-start justify-between gap-4">
         <div className="flex min-w-0 flex-1 items-start gap-3">
@@ -257,12 +257,12 @@ export function ListingHealthCard({ listing, health, actions }: ListingHealthCar
         {probeFailReason || isPaused ? (
           <div className="mt-auto space-y-1.5">
             {probeFailReason ? (
-              <p className="rounded-md border border-rose-200/70 bg-rose-50/75 px-3 py-1.5 text-caption leading-5 text-danger">
+              <p className="rounded-md tint-danger border border-[var(--tint-ring)] px-3 py-1.5 text-caption leading-5">
                 {healthCopy.failReason}：{probeFailReasonLabel(probeFailReason)}
               </p>
             ) : null}
             {isPaused ? (
-              <p className="rounded-md border border-amber-200/70 bg-amber-50/75 px-3 py-1.5 text-caption leading-5 text-amber-800">
+              <p className="rounded-md tint-warn border border-[var(--tint-ring)] px-3 py-1.5 text-caption leading-5">
                 {pauseReasonView(listing.pause_reason || 'manual')}
                 {listing.resume_at ? ` · ${page.resumeAt(formatDateTime(listing.resume_at))}` : ''}
               </p>

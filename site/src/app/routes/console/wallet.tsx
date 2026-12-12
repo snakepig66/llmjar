@@ -272,11 +272,7 @@ export function WalletPage() {
 
       <Section className="mt-9" title={tx.title} hint={tx.hint}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <div
-            role="tablist"
-            aria-label={tx.title}
-            className="inline-flex flex-wrap glass-inset p-1"
-          >
+          <div role="tablist" aria-label={tx.title} className="tab-strip">
             {WALLET_TABS.map((tab) => (
               <button
                 key={tab}
@@ -284,11 +280,7 @@ export function WalletPage() {
                 role="tab"
                 aria-selected={kind === tab}
                 onClick={() => selectKind(tab)}
-                className={
-                  kind === tab
-                    ? 'rounded-md bg-white/90 px-3 py-1.5 text-meta font-medium text-brand-ink shadow-2xs dark:bg-slate-800 dark:text-white'
-                    : 'rounded-md px-3 py-1.5 text-meta text-ink-2 transition-colors hover:text-ink'
-                }
+                className="tab-item"
               >
                 {tx.tabs[tab]}
               </button>

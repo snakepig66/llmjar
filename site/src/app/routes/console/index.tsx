@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, createFileRoute } from '@tanstack/react-router'
-import { Suspense, lazy, type ReactNode } from 'react'
+import { Suspense, lazy, useMemo, useState, type ReactNode } from 'react'
 
 import { copy } from '@/copy'
 import { formatYuan } from '@/lib/money'
@@ -9,6 +9,7 @@ import {
   Empty,
   ModelName,
   PageHeader,
+  Segmented,
   SellerId,
   Stat,
   Table,
@@ -24,6 +25,7 @@ import {
   consoleKeysQuery,
   usageRecordsQuery,
   usageStatsQuery,
+  usageSummaryQuery,
   walletQuery,
 } from '@/features/console/api'
 import {
@@ -45,26 +47,49 @@ const UsageChart = lazy(async () => {
   return { default: module.UsageChart }
 })
 
+
 export const Route = createFileRoute('/console/')({
   component: ConsoleOverviewPage,
 })
 
 const page = copy.pages.console
 
+type UsageMetric = 'requests' | 'spend' | 'tokens'
+
+const RANGE_DAYS = [7, 30, 90] as const
+const RANGE_OPTIONS = RANGE_DAYS.map((days) => ({ value: String(days), label: `${days} 天` }))
+const METRIC_OPTIONS: { value: UsageMetric; label: string }[] = [
+  { value: 'requests', label: page.chart.requests },
+  { value: 'spend', label: page.chart.spend },
+  { value: 'tokens', label: page.chart.tokens },
+]
+
 function ConsoleOverviewPage() {
+  const [rangeDays, setRangeDays] = useState<(typeof RANGE_DAYS)[number]>(7)
+  const [metric, setMetric] = useState<UsageMetric>('requests')
   const wallet = useQuery(walletQuery())
-  const stats = useQuery(usageStatsQuery(7))
+  const stats = useQuery(usageStatsQuery(rangeDays))
+  // The summary endpoint takes the same rolling window the chart shows.
+  const summaryWindow = useMemo(() => {
+    const end = Math.floor(Date.now() / 1000)
+    return { start: end - rangeDays * 24 * 60 * 60, end }
+  }, [rangeDays])
+  const summary = useQuery(usageSummaryQuery(summaryWindow))
   const recent = useQuery(usageRecordsQuery(1, 10))
   const keys = useQuery(consoleKeysQuery())
   const me = useQuery(meQuery())
   const requestsTotal = stats.data?.items.reduce((sum, item) => sum + item.requests, 0) ?? 0
+  const successRate =
+    summary.data && summary.data.success_rate_milli >= 0
+      ? `${(summary.data.success_rate_milli / 10).toFixed(1)}%`
+      : copy.common.none
   const expiring = keys.data ? soonestExpiringKey(keys.data) : null
   const sellerActive = me.data ? isSellerActive(me.data.seller) : false
 
   return (
     <>
       <PageHeader
-        title={page.title}
+        title={page.nav.overview}
         lead={page.lead}
         actions={
           <Link to="/console/keys" className={buttonClasses('primary', 'sm')}>
@@ -155,10 +180,32 @@ function ConsoleOverviewPage() {
                 </StatCard>
                 <StatCard>
                   <Stat
-                    label={page.stats.requests7d}
-                    value={stats.data ? formatCount(requestsTotal) : copy.common.none}
-                    hint={page.stats.requests7dHint}
+                    label={page.stats.savedThisMonth}
+                    value={formatYuan(wallet.data.month_saved_micro, 2)}
+                    hint={page.stats.savedHint}
                   />
+                </StatCard>
+                <StatCard>
+                  {stats.isPending ? (
+                    <StatSkeleton />
+                  ) : (
+                    <Stat
+                      label={page.stats.requestsRange(rangeDays)}
+                      value={stats.data ? formatCount(requestsTotal) : copy.common.none}
+                      hint={page.stats.requestsHint}
+                    />
+                  )}
+                </StatCard>
+                <StatCard>
+                  {summary.isPending ? (
+                    <StatSkeleton />
+                  ) : (
+                    <Stat
+                      label={page.stats.successRate(rangeDays)}
+                      value={successRate}
+                      hint={page.stats.successRateHint}
+                    />
+                  )}
                 </StatCard>
               </div>
             </>
@@ -190,7 +237,25 @@ function ConsoleOverviewPage() {
       <Section
         className="mt-8"
         title={page.chart.title}
-        hint={page.chart.hint}
+        hint={page.chart.hint(rangeDays)}
+        action={
+          <div className="flex flex-wrap items-center gap-2">
+            <Segmented
+              size="sm"
+              ariaLabel={page.chart.rangeAria}
+              value={String(rangeDays)}
+              onChange={(value) => setRangeDays(Number(value) as (typeof RANGE_DAYS)[number])}
+              options={RANGE_OPTIONS}
+            />
+            <Segmented
+              size="sm"
+              ariaLabel={page.chart.metricAria}
+              value={metric}
+              onChange={(value) => setMetric(value as UsageMetric)}
+              options={METRIC_OPTIONS}
+            />
+          </div>
+        }
       >
         {stats.isPending ? (
           <Skeleton className="h-[220px] w-full" />
@@ -209,7 +274,7 @@ function ConsoleOverviewPage() {
           />
         ) : (
           <Suspense fallback={<Skeleton className="h-[220px] w-full" />}>
-            <UsageChart items={stats.data.items} />
+            <UsageChart items={stats.data.items} metric={metric} />
           </Suspense>
         )}
       </Section>

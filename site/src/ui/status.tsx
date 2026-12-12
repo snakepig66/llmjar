@@ -19,7 +19,7 @@ const LABELS: Record<StatusLevel, string> = {
  * A small filled dot for channel/model health, with an optional label.
  *
  * The dot is the only place these colours appear: success green is a status
- * signal, not a second brand accent (the brand stays #4d6bfe). `unknown`
+ * signal, not a second brand accent (the brand stays #3b5bff). `unknown`
  * renders the neutral dot without a label so a missing sample never reads as
  * "offline".
  */

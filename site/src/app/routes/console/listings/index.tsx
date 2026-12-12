@@ -238,7 +238,7 @@ function MultiplierDialog({
         </Field>
 
         {locked ? (
-          <p className="text-meta text-warn" role="status">
+          <p className="text-meta text-warn-ink" role="status">
             {page.multiplierDialog.cooldown(formatCountdown(cooldown.remaining))}
           </p>
         ) : null}

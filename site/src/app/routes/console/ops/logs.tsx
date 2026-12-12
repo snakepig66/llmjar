@@ -71,41 +71,41 @@ function logStatus(row: AdminLog): { label: string; title: string; className: st
     return {
       label: '取消',
       title: '客户端提前取消，不是上游报错；输入 tokens 可能已计费',
-      className: 'border-amber-200/80 bg-amber-50 text-amber-700',
+      className: 'tint-neutral',
     }
   }
   if (row.stream_error_kind === 'context_length_exceeded') {
     return {
       label: '超限',
       title: '输入超过模型上下文限制，应压缩会话或缩短历史',
-      className: 'border-orange-200/80 bg-orange-50 text-orange-700',
+      className: 'tint-warn',
     }
   }
   if (row.stream_error_kind === 'reasoning_output_exhausted') {
     return {
       label: '空输出',
       title: 'max_tokens 被 reasoning 用完，模型没有返回正文',
-      className: 'border-violet-200/80 bg-violet-50 text-violet-700',
+      className: 'tint-warn',
     }
   }
   if (row.stream_end_reason === 'eof' || row.stream_end_reason === 'scanner_error') {
     return {
       label: '断流',
       title: '上游连接提前结束或响应不完整',
-      className: 'border-rose-200/80 bg-rose-50 text-rose-700',
+      className: 'tint-danger',
     }
   }
   if (row.stream_status === 'error' || row.marketplace_status === 'failed') {
     return {
       label: '失败',
       title: '请求失败，打开详情查看明文或上游响应',
-      className: 'border-rose-200/80 bg-rose-50 text-rose-700',
+      className: 'tint-danger',
     }
   }
   return {
     label: '消耗',
     title: '正常消耗',
-    className: 'border-emerald-200/80 bg-emerald-50 text-emerald-700',
+    className: 'tint-ok',
   }
 }
 
@@ -344,7 +344,7 @@ function LogsPage() {
                       />
                     </TableCell>
                     <TableCell className="whitespace-nowrap">
-                      <span className="font-mono text-meta font-medium tabular-nums text-emerald-600 dark:text-emerald-400">
+                      <span className="font-mono text-meta font-medium tabular-nums text-[var(--color-ok-ink)]">
                         {formatYuan(costMicro)}
                       </span>
                     </TableCell>
@@ -373,7 +373,7 @@ function LogsPage() {
                             event.stopPropagation()
                             setSelectedLog(row)
                           }}
-                          className="inline-flex items-center justify-center rounded-md px-1.5 py-0.5 text-caption font-medium text-emerald-600 transition-colors hover:bg-emerald-500/10"
+                          className="inline-flex items-center justify-center rounded-md px-1.5 py-0.5 text-caption font-medium text-[var(--color-ok-ink)] transition-colors hover:bg-ok/10"
                         >
                           明文
                         </button>
@@ -389,7 +389,7 @@ function LogsPage() {
                           return (
                             <span
                               title={status.title}
-                              className={`inline-flex w-fit items-center rounded-full border px-2 py-0.5 text-[11px] font-medium ${status.className}`}
+                              className={`inline-flex w-fit items-center rounded-full border border-[var(--tint-ring)] px-2 py-0.5 text-caption font-medium ${status.className}`}
                             >
                               {status.label}
                             </span>

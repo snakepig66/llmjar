@@ -363,11 +363,30 @@ describe('models page', () => {
     expect(screen.getByText('glm-4-plus')).toBeTruthy()
 
     // Toggle to table view
-    const tableBtn = screen.getByRole('button', { name: '表格视图' })
+    const tableBtn = screen.getByRole('radio', { name: '表格' })
     fireEvent.click(tableBtn)
 
     await waitFor(() => {
       expect(router.state.location.search).toEqual({ view: 'table' })
     })
+  })
+
+  it('compares up to three models and opens the estimate table', async () => {
+    renderPage('/models')
+    await screen.findByText('deepseek-chat')
+
+    fireEvent.click(screen.getByRole('button', { name: '进入或退出模型对比' }))
+
+    const add = screen.getAllByRole('button', { name: '加入对比' })
+    fireEvent.click(add[0])
+    fireEvent.click(add[1])
+    fireEvent.click(add[2])
+
+    expect(screen.getByText('已选 3/3')).toBeTruthy()
+    // The comparison is full: the remaining cards can no longer be added.
+    expect(screen.getAllByRole('button', { name: '加入对比' })[0].hasAttribute('disabled')).toBe(true)
+
+    fireEvent.click(screen.getByRole('button', { name: '开始对比' }))
+    expect(await screen.findByText('预估月成本')).toBeTruthy()
   })
 })

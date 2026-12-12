@@ -6,6 +6,13 @@
 import { useEffect, useRef } from 'react'
 
 import { copy } from '@/copy'
+import {
+  axisLabel,
+  categoryAxis,
+  chartColor,
+  lightTooltip,
+  valueAxis,
+} from '@/lib/chart-theme'
 import { formatYuan } from '@/lib/money'
 
 import type { SellerDailyIncome } from './api'
@@ -42,13 +49,7 @@ export function IncomeChart({ daily }: { daily: SellerDailyIncome[] }) {
         grid: { left: 6, right: 10, top: 14, bottom: 6, containLabel: true },
         tooltip: {
           trigger: 'axis',
-          backgroundColor: '#ffffff',
-          borderColor: '#eceef2',
-          borderWidth: 1,
-          padding: [10, 12],
-          extraCssText: 'border-radius:12px;box-shadow:none;',
-          textStyle: { color: '#4b5160', fontSize: 12 },
-          axisPointer: { type: 'shadow', shadowStyle: { color: 'rgba(77,107,254,0.06)' } },
+          ...lightTooltip,
           formatter: (params: unknown) => {
             const list = Array.isArray(params) ? params : [params]
             const first = list[0] as { axisValue?: string; value?: number | string } | undefined
@@ -61,16 +62,14 @@ export function IncomeChart({ daily }: { daily: SellerDailyIncome[] }) {
         xAxis: {
           type: 'category',
           data: labels,
-          axisLine: { lineStyle: { color: '#eceef2' } },
-          axisTick: { show: false },
-          axisLabel: { color: '#8a909c', fontSize: 12, interval: 4 },
+          ...categoryAxis,
+          axisLabel: { ...axisLabel(), interval: 4 },
         },
         yAxis: {
           type: 'value',
-          splitLine: { lineStyle: { color: '#eceef2' } },
+          ...valueAxis,
           axisLabel: {
-            color: '#8a909c',
-            fontSize: 12,
+            ...axisLabel(),
             formatter: (value: number) => formatYuan(Math.round(value)),
           },
         },
@@ -80,8 +79,8 @@ export function IncomeChart({ daily }: { daily: SellerDailyIncome[] }) {
             type: 'bar',
             data: values,
             barMaxWidth: 16,
-            itemStyle: { color: '#4d6bfe', borderRadius: [4, 4, 0, 0] },
-            emphasis: { itemStyle: { color: '#3b58f0' } },
+            itemStyle: { color: chartColor.brand, borderRadius: [4, 4, 0, 0] },
+            emphasis: { itemStyle: { color: chartColor.brandHover } },
           },
         ],
       })

@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { copy } from '@/copy'
 import { squareModelsQuery, useSquareModelDetails } from '@/features/market/api'
 import { ModelCard } from '@/features/market/ModelCard'
+import { COMPARE_MAX, ModelCompareDialog } from '@/features/market/ModelCompare'
 import { filterPickerModels } from '@/features/market/ModelPicker'
 import { ModelTable, originVendorOf } from '@/features/market/model-table'
 import { QueryError } from '@/features/market/query-error'
@@ -13,7 +14,17 @@ import { toVendorLookup, vendorLogo, vendorOptions } from '@/features/market/ven
 import { vendorsQuery } from '@/features/seller/api'
 import { cn } from '@/lib/cn'
 import { formatYuan } from '@/lib/money'
-import { Button, Empty, Input, PageHeader, buttonClasses } from '@/ui'
+import {
+  Button,
+  Empty,
+  Icon,
+  Input,
+  PageContainer,
+  PageHeader,
+  Segmented,
+  Skeleton,
+  buttonClasses,
+} from '@/ui'
 import type { SquareModel, SquareTierPrices } from '@/features/market/api'
 
 type SortKey = 'price' | 'success' | 'latency'
@@ -123,6 +134,9 @@ export function ModelsPage() {
   const models = useQuery(squareModelsQuery())
   const vendors = useQuery(vendorsQuery())
   const [searchInput, setSearchInput] = useState(search.q ?? '')
+  const [compareMode, setCompareMode] = useState(false)
+  const [compareIds, setCompareIds] = useState<string[]>([])
+  const [compareOpen, setCompareOpen] = useState(false)
 
   useEffect(() => {
     setSearchInput(search.q ?? '')
@@ -190,6 +204,33 @@ export function ModelsPage() {
     return lowest
   }, [rows])
 
+  // Comparison keeps its own list, independent of the current filter: a model
+  // picked before a filter change stays selected until it is removed.
+  const compareModels = useMemo(
+    () =>
+      compareIds.flatMap((id) => {
+        const row = rows.find((candidate) => candidate.model === id)
+        return row ? [row] : []
+      }),
+    [compareIds, rows],
+  )
+
+  function toggleCompare(model: string) {
+    setCompareIds((current) =>
+      current.includes(model)
+        ? current.filter((id) => id !== model)
+        : current.length < COMPARE_MAX
+          ? [...current, model]
+          : current,
+    )
+  }
+
+  function leaveCompareMode() {
+    setCompareMode(false)
+    setCompareIds([])
+    setCompareOpen(false)
+  }
+
   const hasFilters = vendor !== null || query.length > 0 || officialOnly || freeOnly
   const hasSort = sort !== 'price'
 
@@ -225,7 +266,7 @@ export function ModelsPage() {
   }
 
   return (
-    <div className="mx-auto w-full max-w-[1200px] px-5 py-12 sm:px-6 sm:py-16">
+    <PageContainer className="py-12 sm:py-16">
       <PageHeader
         title={modelsCopy.title}
         lead={
@@ -285,62 +326,39 @@ export function ModelsPage() {
             The view toggle is hidden because cards are the only usable layout
             at this width. */}
         <div className="order-first flex w-full flex-col gap-3 shrink-0 sm:flex-row sm:items-center lg:order-none lg:w-auto">
-          <div className="hidden items-center rounded-[10px] border border-line bg-surface p-1 sm:flex">
-            <button
-              type="button"
-              onClick={() => patchSearch({ view: undefined })}
-              className={cn(
-                'flex items-center gap-1.5 rounded-md px-3 py-1 text-meta font-medium transition-colors',
-                view === 'cards'
-                  ? 'bg-brand-soft text-brand-ink'
-                  : 'text-ink-3 hover:text-ink',
-              )}
-              title="卡片视图"
-              aria-label="卡片视图"
-              aria-pressed={view === 'cards'}
-            >
-              <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <rect width="7" height="7" x="3" y="3" rx="1" />
-                <rect width="7" height="7" x="14" y="14" rx="1" />
-                <rect width="7" height="7" x="14" y="3" rx="1" />
-                <rect width="7" height="7" x="3" y="14" rx="1" />
-              </svg>
-              <span>卡片</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => patchSearch({ view: 'table' })}
-              className={cn(
-                'flex items-center gap-1.5 rounded-md px-3 py-1 text-meta font-medium transition-colors',
-                view === 'table'
-                  ? 'bg-brand-soft text-brand-ink'
-                  : 'text-ink-3 hover:text-ink',
-              )}
-              title="表格视图"
-              aria-label="表格视图"
-              aria-pressed={view === 'table'}
-            >
-              <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <line x1="3" x2="21" y1="6" y2="6" />
-                <line x1="3" x2="21" y1="12" y2="12" />
-                <line x1="3" x2="21" y1="18" y2="18" />
-              </svg>
-              <span>表格</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            aria-pressed={compareMode}
+            aria-label={modelsCopy.compare.toggleAria}
+            onClick={() => (compareMode ? leaveCompareMode() : setCompareMode(true))}
+            className={cn(
+              'inline-flex h-10 items-center justify-center gap-1.5 rounded-md border px-3 text-meta font-medium transition-colors sm:h-9',
+              compareMode
+                ? 'border-brand bg-brand-soft text-brand-ink'
+                : 'border-line bg-white text-ink-2 hover:border-line-strong hover:text-ink',
+            )}
+          >
+            <Icon name="sort" size={14} />
+            {modelsCopy.compare.toggle}
+          </button>
+          <Segmented
+            size="sm"
+            ariaLabel={modelsCopy.view.aria}
+            value={view}
+            disabled={compareMode}
+            onChange={(next) => patchSearch({ view: next === 'cards' ? undefined : 'table' })}
+            options={[
+              { value: 'cards', label: modelsCopy.view.cards },
+              { value: 'table', label: modelsCopy.view.table },
+            ]}
+            className="hidden sm:inline-flex"
+          />
 
           <div className="relative w-full sm:w-[240px]">
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 16 16"
-              fill="none"
-              aria-hidden="true"
+            <Icon
+              name="search"
               className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-3"
-            >
-              <circle cx="7" cy="7" r="4.5" stroke="currentColor" strokeWidth="1.5" />
-              <path d="m10.5 10.5 3 3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-            </svg>
+            />
             <Input
               type="search"
               value={searchInput}
@@ -367,22 +385,22 @@ export function ModelsPage() {
               {Array.from({ length: 8 }, (_, idx) => (
                 <div
                   key={idx}
-                  className="flex flex-col justify-between rounded-2xl border border-line bg-surface p-5 h-64 animate-pulse"
+                  className="flex h-64 flex-col justify-between rounded-lg border border-line p-5"
                   aria-hidden="true"
                 >
                   <div className="space-y-3">
                     <div className="flex items-center gap-2.5">
-                      <div className="h-5.5 w-5.5 rounded bg-line" />
-                      <div className="h-4 w-32 rounded bg-line" />
+                      <Skeleton className="h-5.5 w-5.5 rounded" />
+                      <Skeleton className="h-4 w-32 rounded" />
                     </div>
-                    <div className="h-3 w-16 rounded bg-line" />
+                    <Skeleton className="h-3 w-16 rounded" />
                     <div className="mt-4 space-y-2">
-                      <div className="h-4 w-44 rounded bg-line" />
-                      <div className="h-4 w-40 rounded bg-line" />
-                      <div className="h-4 w-32 rounded bg-line" />
+                      <Skeleton className="h-4 w-44 rounded" />
+                      <Skeleton className="h-4 w-40 rounded" />
+                      <Skeleton className="h-4 w-32 rounded" />
                     </div>
                   </div>
-                  <div className="h-3.5 w-full rounded bg-line" />
+                  <Skeleton className="h-3.5 w-full rounded" />
                 </div>
               ))}
             </div>
@@ -423,7 +441,7 @@ export function ModelsPage() {
                 {modelsCopy.filteredCount(sorted.length, rows.length)}
               </p>
             ) : null}
-            {view === 'cards' ? (
+            {view === 'cards' || compareMode ? (
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                 {sorted.map((model) => (
                   <ModelCard
@@ -432,6 +450,15 @@ export function ModelsPage() {
                     detail={details.get(model.model)}
                     vendorMeta={vendorMeta}
                     showAddToKey
+                    select={
+                      compareMode
+                        ? {
+                            selected: compareIds.includes(model.model),
+                            disabled: compareIds.length >= COMPARE_MAX,
+                            onToggle: () => toggleCompare(model.model),
+                          }
+                        : undefined
+                    }
                   />
                 ))}
               </div>
@@ -450,6 +477,48 @@ export function ModelsPage() {
       </div>
 
       <p className="mt-4 text-meta text-ink-3">{modelsCopy.priceNote}</p>
-    </div>
+
+      {compareMode ? (
+        <div className="pointer-events-none fixed inset-x-0 bottom-4 z-30 flex justify-center px-4">
+          <div className="pointer-events-auto nav-capsule flex w-full max-w-[680px] flex-wrap items-center gap-2 rounded-lg p-2">
+            <span className="px-2 text-meta font-medium text-ink">
+              {modelsCopy.compare.selected(compareIds.length, COMPARE_MAX)}
+            </span>
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+              {compareModels.map((model) => (
+                <button
+                  key={model.model}
+                  type="button"
+                  onClick={() => toggleCompare(model.model)}
+                  aria-label={`${modelsCopy.compare.remove} ${model.model}`}
+                  className="inline-flex max-w-[180px] items-center gap-1 rounded-md bg-bg-soft px-2 py-1 text-caption text-ink-2 transition-colors hover:text-ink"
+                >
+                  <span className="truncate">{model.model}</span>
+                  <Icon name="close" size={12} />
+                </button>
+              ))}
+            </div>
+            <Button
+              size="sm"
+              disabled={compareModels.length < 2}
+              title={compareModels.length < 2 ? modelsCopy.compare.startHint : undefined}
+              onClick={() => setCompareOpen(true)}
+            >
+              {modelsCopy.compare.start}
+            </Button>
+            <Button variant="ghost" size="sm" onClick={leaveCompareMode}>
+              {modelsCopy.compare.clear}
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
+      <ModelCompareDialog
+        open={compareOpen}
+        onOpenChange={setCompareOpen}
+        models={compareModels}
+        vendorMeta={vendorMeta}
+      />
+    </PageContainer>
   )
 }

@@ -155,7 +155,7 @@ export function RoutingTopologyDiagram() {
                   'flex items-center gap-2 rounded-xl border px-3 py-1.5 text-caption font-medium shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-[border-color,box-shadow,background-color,color] duration-300',
                   state
                     ? state.ok
-                      ? 'border-brand/60 bg-brand-soft/70 text-brand-ink shadow-[0_0_0_3px_rgba(77,107,254,0.14),0_2px_10px_-2px_rgba(59,91,255,0.45)]'
+                      ? 'border-brand/60 bg-brand-soft/70 text-brand-ink shadow-[0_0_0_3px_rgba(59,91,255,0.14),0_2px_10px_-2px_rgba(59,91,255,0.45)]'
                       : 'border-danger/60 bg-danger/5 text-danger shadow-[0_0_0_3px_rgba(229,72,77,0.12)]'
                     : 'border-line bg-white text-ink',
                 )}

@@ -17,16 +17,16 @@ export type LatencyColor = {
 
 const NEUTRAL: LatencyColor = {
   text: 'text-ink-3',
-  bar: 'bg-slate-300 dark:bg-slate-700',
+  bar: 'bg-line-strong',
 }
 
 const OK: LatencyColor = {
-  text: 'text-ok',
+  text: 'text-ok-ink',
   bar: 'bg-ok/90',
 }
 
 const WARN: LatencyColor = {
-  text: 'text-warn',
+  text: 'text-warn-ink',
   bar: 'bg-warn/80',
 }
 

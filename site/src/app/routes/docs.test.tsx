@@ -48,6 +48,11 @@ describe('docs navigation and scroll behavior', () => {
   beforeEach(() => {
     fetchMock.mockClear()
     vi.stubGlobal('fetch', fetchMock)
+    // jsdom has no layout, so the scroll spy's frame callback would activate the
+    // last section a tick after mount and race the assertions below. Holding
+    // the frame back keeps the initial state deterministic.
+    vi.stubGlobal('requestAnimationFrame', () => 0)
+    vi.stubGlobal('cancelAnimationFrame', () => {})
     window.scrollTo = vi.fn()
     window.history.replaceState = vi.fn()
   })

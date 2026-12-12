@@ -11,6 +11,13 @@ use(CanvasRenderer)
 import { useEffect, useRef } from 'react'
 
 import { copy } from '@/copy'
+import {
+  axisLabel,
+  categoryAxis,
+  chartColor,
+  darkTooltip,
+  valueAxis,
+} from '@/lib/chart-theme'
 import { formatYuan } from '@/lib/money'
 
 import type { UsageDayStat } from '../types'
@@ -19,16 +26,34 @@ interface TooltipParam {
   dataIndex: number
 }
 
+/** Which daily series the curve plots. */
+export type UsageMetric = 'requests' | 'spend' | 'tokens'
+
+const compact = new Intl.NumberFormat('zh-CN', { notation: 'compact', maximumFractionDigits: 1 })
+
+function metricValue(item: UsageDayStat, metric: UsageMetric): number {
+  if (metric === 'spend') return Number(item.total_debit_micro) || 0
+  if (metric === 'tokens') return item.tokens
+  return item.requests
+}
+
+function axisText(value: number, metric: UsageMetric): string {
+  if (metric === 'spend') return `¥${compact.format(value / 1_000_000)}`
+  return compact.format(value)
+}
+
 function tooltipHtml(item: UsageDayStat): string {
+  const t = copy.pages.console.chart
   return [
     `<div style="font-weight:600;color:#fff;margin-bottom:4px">${item.date}</div>`,
-    `<div style="color:rgba(255,255,255,0.85)">${copy.pages.console.chart.requests} ${item.requests}</div>`,
-    `<div style="color:rgba(255,255,255,0.85)">${copy.pages.console.chart.spend} ${formatYuan(item.total_debit_micro, 2)}</div>`,
+    `<div style="color:rgba(255,255,255,0.85)">${t.requests} ${item.requests}</div>`,
+    `<div style="color:rgba(255,255,255,0.85)">${t.spend} ${formatYuan(item.total_debit_micro, 2)}</div>`,
+    `<div style="color:rgba(255,255,255,0.85)">${t.tokens} ${compact.format(item.tokens)}</div>`,
   ].join('')
 }
 
-/** Seven-day request trend area curve, rendered on demand. */
-export function UsageChart({ items }: { items: UsageDayStat[] }) {
+/** Daily trend area curve for one metric, rendered on demand. */
+export function UsageChart({ items, metric }: { items: UsageDayStat[]; metric: UsageMetric }) {
   const hostRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
@@ -45,14 +70,9 @@ export function UsageChart({ items }: { items: UsageDayStat[] }) {
           trigger: 'axis',
           axisPointer: {
             type: 'line',
-            lineStyle: { color: 'rgba(59, 91, 255, 0.35)', width: 1, type: 'dashed' },
+            lineStyle: { color: chartColor.brandPointer, width: 1, type: 'dashed' },
           },
-          backgroundColor: '#0b0f19',
-          borderColor: 'rgba(255,255,255,0.12)',
-          borderWidth: 1,
-          padding: [10, 12],
-          extraCssText: 'border-radius:12px;box-shadow:0 12px 28px rgba(15,23,42,0.28);',
-          textStyle: { color: '#f8fafc', fontSize: 12 },
+          ...darkTooltip,
           formatter: (params: unknown) => {
             const list = Array.isArray(params) ? (params as TooltipParam[]) : []
             const index = list[0]?.dataIndex ?? -1
@@ -64,27 +84,27 @@ export function UsageChart({ items }: { items: UsageDayStat[] }) {
           type: 'category',
           boundaryGap: false,
           data: items.map((item) => item.date.slice(5)),
-          axisTick: { show: false },
-          axisLine: { lineStyle: { color: '#e2e8f0' } },
-          axisLabel: { color: '#64748b', fontSize: 12 },
+          ...categoryAxis,
+          axisLabel: axisLabel(),
         },
         yAxis: {
           type: 'value',
           minInterval: 1,
-          axisLabel: { color: '#64748b', fontSize: 12 },
-          splitLine: { lineStyle: { color: '#eef2f8', type: [3, 3] } },
+          ...valueAxis,
+          splitLine: { lineStyle: { color: chartColor.lineSoft, type: [3, 3] } },
+          axisLabel: { ...axisLabel(), formatter: (value: number) => axisText(value, metric) },
         },
         series: [
           {
-            name: copy.pages.console.chart.requests,
+            name: copy.pages.console.chart[metric],
             type: 'line',
             smooth: 0.38,
             symbol: 'circle',
             symbolSize: 6,
             showSymbol: false,
-            data: items.map((item) => item.requests),
-            lineStyle: { width: 2.5, color: '#3b5bff' },
-            itemStyle: { color: '#3b5bff', borderColor: '#ffffff', borderWidth: 2 },
+            data: items.map((item) => metricValue(item, metric)),
+            lineStyle: { width: 2.5, color: chartColor.brand },
+            itemStyle: { color: chartColor.brand, borderColor: chartColor.surface, borderWidth: 2 },
             areaStyle: {
               color: {
                 type: 'linear',
@@ -93,8 +113,8 @@ export function UsageChart({ items }: { items: UsageDayStat[] }) {
                 x2: 0,
                 y2: 1,
                 colorStops: [
-                  { offset: 0, color: 'rgba(59, 91, 255, 0.24)' },
-                  { offset: 1, color: 'rgba(59, 91, 255, 0.01)' },
+                  { offset: 0, color: chartColor.brandAreaTop },
+                  { offset: 1, color: chartColor.brandAreaBottom },
                 ],
               },
             },
@@ -117,14 +137,14 @@ export function UsageChart({ items }: { items: UsageDayStat[] }) {
       chart?.dispose()
       chart = null
     }
-  }, [items])
+  }, [items, metric])
 
   return (
     <div
       ref={hostRef}
       className="h-[220px] w-full"
       role="img"
-      aria-label={copy.pages.console.chart.aria}
+      aria-label={copy.pages.console.chart.aria(copy.pages.console.chart[metric])}
     />
   )
 }

@@ -1,22 +1,15 @@
 import { useQuery } from '@tanstack/react-query'
-import { Link, createFileRoute } from '@tanstack/react-router'
+import { createFileRoute } from '@tanstack/react-router'
 import { useMemo, useState } from 'react'
 
 import { copy } from '@/copy'
-import { plazaModelsQuery, type PlazaModel } from '@/features/market/api'
-import {
-  CapabilityBadges,
-  CopyModelButton,
-  LatencyThroughput,
-  ModelLogoMark,
-  PriceRows,
-  SlaBar,
-} from '@/features/market/ModelCardParts'
-import { modelLogo } from '@/features/market/model-logo'
+import { plazaModelsQuery } from '@/features/market/api'
+import { ModelCard } from '@/features/market/ModelCard'
 import { QueryError } from '@/features/market/query-error'
-import { vendorLabel, vendorLogo } from '@/features/market/vendors'
-import { cn } from '@/lib/cn'
-import { Empty, Input, PageHeader } from '@/ui'
+import { toVendorLookup, vendorLogo, vendorOptions } from '@/features/market/vendors'
+import { VendorPills } from '@/features/market/VendorPills'
+import { vendorsQuery } from '@/features/seller/api'
+import { Empty, Input, PageContainer, PageHeader, Skeleton } from '@/ui'
 
 export const Route = createFileRoute('/plaza')({
   component: PlazaPage,
@@ -24,31 +17,44 @@ export const Route = createFileRoute('/plaza')({
 
 export function PlazaPage() {
   const plazaQuery = useQuery(plazaModelsQuery())
+  const vendors = useQuery(vendorsQuery())
   const [search, setSearch] = useState('')
-  const [selectedVendor, setSelectedVendor] = useState('all')
+  const [selectedVendor, setSelectedVendor] = useState<string | null>(null)
 
   const models = plazaQuery.data ?? []
+  const vendorMeta = useMemo(() => toVendorLookup(vendors.data ?? []), [vendors.data])
 
-  const vendors = useMemo(() => {
-    const set = new Set<string>()
-    for (const m of models) {
-      const v = m.origin_vendor || m.vendor
-      if (v) set.add(v)
+  const vendorCounts = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const model of models) {
+      const vendor = model.origin_vendor || model.vendor
+      if (vendor) counts.set(vendor, (counts.get(vendor) ?? 0) + 1)
     }
-    return Array.from(set).sort()
+    return counts
   }, [models])
+
+  const pillOptions = useMemo(
+    () =>
+      vendorOptions(
+        models.map((model) => model.origin_vendor || model.vendor),
+        vendorMeta,
+      ).map((option) => ({
+        ...option,
+        logoUrl: vendorLogo(option.value, vendorMeta),
+        count: vendorCounts.get(option.value) ?? 0,
+      })),
+    [models, vendorMeta, vendorCounts],
+  )
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
-    return models.filter((m) => {
-      const vendor = (m.origin_vendor || m.vendor || '').toLowerCase()
-      if (selectedVendor !== 'all' && vendor !== selectedVendor.toLowerCase()) {
-        return false
-      }
+    return models.filter((model) => {
+      const vendor = (model.origin_vendor || model.vendor || '').toLowerCase()
+      if (selectedVendor && vendor !== selectedVendor.toLowerCase()) return false
       if (q) {
-        const nameMatch = m.model.toLowerCase().includes(q)
+        const nameMatch = model.model.toLowerCase().includes(q)
         const vendorMatch = vendor.includes(q)
-        const aliasMatch = m.aliases?.some((a) => a.toLowerCase().includes(q)) ?? false
+        const aliasMatch = model.aliases?.some((alias) => alias.toLowerCase().includes(q)) ?? false
         if (!nameMatch && !vendorMatch && !aliasMatch) return false
       }
       return true
@@ -56,66 +62,46 @@ export function PlazaPage() {
   }, [models, search, selectedVendor])
 
   return (
-    <div className="container mx-auto max-w-6xl px-4 py-8">
+    <PageContainer className="py-12 sm:py-16">
       <PageHeader
         title={copy.pages.plaza.title}
         lead={copy.pages.plaza.lead}
+        className="border-b-0 pb-0"
       />
 
-      {/* Filters */}
-      <div className="mt-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="max-w-md flex-1">
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={copy.pages.plaza.searchPlaceholder}
-            aria-label={copy.pages.plaza.searchAria}
+      <div className="mt-6 flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+        <div className="min-w-0 flex-1">
+          <VendorPills
+            options={pillOptions}
+            active={selectedVendor}
+            onSelect={setSelectedVendor}
+            allLabel={copy.pages.plaza.allVendors}
+            allCount={models.length}
+            ariaLabel={copy.pages.plaza.vendorAria}
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 overflow-x-auto pb-1">
-          <button
-            type="button"
-            onClick={() => setSelectedVendor('all')}
-            className={cn(
-              'rounded-lg px-3 py-1 text-meta font-medium transition-colors cursor-pointer',
-              selectedVendor === 'all'
-                ? 'bg-brand text-white'
-                : 'bg-surface text-ink-2 hover:bg-surface-hover hover:text-ink border border-line',
-            )}
-          >
-            {copy.pages.plaza.allVendors}
-          </button>
-          {vendors.map((v) => (
-            <button
-              key={v}
-              type="button"
-              onClick={() => setSelectedVendor(v)}
-              className={cn(
-                'rounded-full px-3 py-1 text-meta font-medium capitalize transition-colors cursor-pointer',
-                selectedVendor === v
-                  ? 'bg-brand text-white'
-                  : 'bg-surface text-ink-2 hover:bg-surface-hover hover:text-ink border border-line',
-              )}
-            >
-              {v}
-            </button>
-          ))}
+        {/* On mobile the search box comes first; the vendor row follows. */}
+        <div className="order-first w-full shrink-0 lg:order-none lg:w-[240px]">
+          <Input
+            type="search"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder={copy.pages.plaza.searchPlaceholder}
+            aria-label={copy.pages.plaza.searchAria}
+            className="h-10 text-body"
+          />
         </div>
       </div>
 
-      {/* Content */}
-      {plazaQuery.isLoading ? (
-        <div className="mt-8 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {Array.from({ length: 6 }).map((_, i) => (
-            <div
-              key={i}
-              className="h-48 rounded-xl border border-line bg-surface/50 animate-pulse"
-            />
+      {plazaQuery.isPending ? (
+        <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          {Array.from({ length: 8 }, (_, index) => (
+            <Skeleton key={index} className="h-48 rounded-lg" />
           ))}
         </div>
       ) : plazaQuery.isError ? (
-        <div className="mt-12">
+        <div className="mt-8">
           <QueryError
             title={copy.pages.plaza.errorTitle}
             reason={copy.pages.plaza.errorReason}
@@ -124,89 +110,16 @@ export function PlazaPage() {
           />
         </div>
       ) : filtered.length === 0 ? (
-        <div className="mt-12">
-          <Empty
-            title={copy.pages.plaza.empty}
-            reason={copy.pages.plaza.emptyReason}
-          />
+        <div className="mt-8">
+          <Empty title={copy.pages.plaza.empty} reason={copy.pages.plaza.emptyReason} />
         </div>
       ) : (
-        <div className="mt-8 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+        <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {filtered.map((model) => (
-            <PlazaModelCard key={model.model} item={model} />
+            <ModelCard key={model.model} model={model} />
           ))}
         </div>
       )}
-    </div>
-  )
-}
-
-/** Discount percentage of the plaza price over the base price, or null. */
-function discountPercent(item: PlazaModel): number | null {
-  const base = Number(item.base_prices?.input_micro_per_mtok ?? 0)
-  const price = Number(item.prices?.input_micro_per_mtok ?? 0)
-  if (!(base > 0) || !(price > 0) || price >= base) return null
-  return Math.round((1 - price / base) * 100)
-}
-
-export function PlazaModelCard({ item }: { item: PlazaModel }) {
-  const origin = item.origin_vendor || item.vendor || ''
-  const logo = modelLogo(item.model) || vendorLogo(origin)
-  const discount = discountPercent(item)
-
-  return (
-    <div className="group relative flex flex-col justify-between rounded-2xl border border-line bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-[transform,box-shadow,border-color] duration-200 hover:-translate-y-0.5 hover:border-brand/35 hover:shadow-[0_14px_34px_-14px_rgba(59,91,255,0.18)]">
-      <div>
-        {/* Header: Logo, Model Name, Copy Icon, Capabilities */}
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <ModelLogoMark model={item.model} logo={logo} />
-            <Link
-              to="/models/$id"
-              params={{ id: item.model }}
-              className="truncate text-[15px] font-semibold text-ink transition-colors group-hover:text-brand-ink"
-              title={item.model}
-            >
-              {item.model}
-            </Link>
-            <CopyModelButton model={item.model} />
-          </div>
-          <CapabilityBadges model={item.model} capabilities={item.capabilities} />
-        </div>
-
-        {/* Subtitle: Vendor */}
-        <p className="mt-1 text-caption text-ink-3">{vendorLabel(origin)}</p>
-
-        {/* Pricing Rows */}
-        <div className="mt-4">
-          {item.prices ? (
-            <>
-              <PriceRows prices={item.prices} basePrices={discount ? item.base_prices : undefined} />
-              {discount ? (
-                <div className="mt-2">
-                  <span className="inline-flex items-center rounded-full bg-brand-soft px-2 py-0.5 text-caption font-medium text-brand-ink">
-                    省 {discount}%
-                  </span>
-                </div>
-              ) : null}
-            </>
-          ) : (
-            <p className="text-meta text-ink-3">{copy.common.none}</p>
-          )}
-        </div>
-      </div>
-
-      {/* Card Bottom: SLA / Metrics & Footer */}
-      <div className="mt-5 pt-3 border-t border-line/60 space-y-2">
-        <SlaBar model={item.model} metrics={item.metrics} />
-
-        <div className="flex items-center justify-between text-caption text-ink-3">
-          <LatencyThroughput
-            metrics={item.metrics}
-            contextLength={item.context_length}
-          />
-        </div>
-      </div>
-    </div>
+    </PageContainer>
   )
 }

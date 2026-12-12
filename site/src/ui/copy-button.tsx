@@ -75,7 +75,7 @@ export function CopyButton({
         title={label}
         aria-label={label}
         className={cn(
-          'inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-3 transition-colors hover:bg-surface hover:text-ink focus:outline-none disabled:opacity-60',
+          'inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-3 transition-colors hover:bg-bg-soft hover:text-ink disabled:opacity-60',
           className,
         )}
       >

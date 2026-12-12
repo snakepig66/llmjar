@@ -58,7 +58,7 @@ test.describe('关键路径 A：注册 → 建 Key → 加模型 → 调用 → 
     // --- 登录态（API token 注入，避免触发后端登录限流） ---
     await authenticatePage(page, buyerName)
     await page.goto('/console')
-    await expect(page.getByRole('heading', { name: '控制台' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: '概览' })).toBeVisible()
 
     // --- 建 Key（共享密钥 + 勾选市场模型；调用市场模型必须是共享密钥） ---
     await page.goto('/console/keys')

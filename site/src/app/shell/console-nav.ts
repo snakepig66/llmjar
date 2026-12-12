@@ -15,10 +15,12 @@ import type { ConsoleNavGroup } from './ConsoleSidebar'
 export function consoleGroups({
   sellerActive,
   isAdmin,
+  isRoot = false,
   onboardingPending = false,
 }: {
   sellerActive: boolean
   isAdmin: boolean
+  isRoot?: boolean
   onboardingPending?: boolean
 }): ConsoleNavGroup[] {
   const nav = copy.pages.console.nav
@@ -72,6 +74,10 @@ export function consoleGroups({
               { to: '/console/ops/tools', label: '团体工具' },
               { to: '/console/ops/gateway', label: '内置网关' },
               { to: '/console/ops/settings', label: '系统设置' },
+              // 任务插件能改网关行为，只给 root。
+              ...(isRoot
+                ? [{ to: '/console/ops/task-plugins', label: '任务插件' }]
+                : []),
             ],
           },
         ]

@@ -9,6 +9,14 @@ import { useQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import { useEffect, useMemo, useRef } from 'react'
 
+import {
+  axisLabel,
+  bottomLegend,
+  categoryAxis,
+  chartColor,
+  lightTooltip,
+  valueAxis,
+} from '@/lib/chart-theme'
 import { formatDateTime } from '@/lib/time'
 import {
   ModelName,
@@ -189,35 +197,19 @@ function LiveTrafficChart({ points }: { points: MinutePoint[] }) {
       chart.setOption({
         animationDuration: 180,
         grid: { left: 4, right: 8, top: 12, bottom: 30, containLabel: true },
-        legend: {
-          bottom: 0,
-          icon: 'roundRect',
-          itemWidth: 10,
-          itemHeight: 10,
-          textStyle: { color: '#8a909c', fontSize: 12 },
-        },
-        tooltip: {
-          trigger: 'axis',
-          backgroundColor: '#ffffff',
-          borderColor: '#eceef2',
-          borderWidth: 1,
-          padding: [8, 10],
-          extraCssText: 'border-radius:10px;box-shadow:none;',
-          textStyle: { color: '#4b5160', fontSize: 12 },
-          axisPointer: { type: 'shadow', shadowStyle: { color: 'rgba(77,107,254,0.06)' } },
-        },
+        legend: bottomLegend,
+        tooltip: { trigger: 'axis', ...lightTooltip },
         xAxis: {
           type: 'category',
           data: points.map((point) => point.label),
-          axisTick: { show: false },
-          axisLine: { lineStyle: { color: '#eceef2' } },
-          axisLabel: { color: '#8a909c', fontSize: 11, interval: 5 },
+          ...categoryAxis,
+          axisLabel: { ...axisLabel(11), interval: 5 },
         },
         yAxis: {
           type: 'value',
           minInterval: 1,
-          splitLine: { lineStyle: { color: '#eceef2' } },
-          axisLabel: { color: '#8a909c', fontSize: 11 },
+          ...valueAxis,
+          axisLabel: axisLabel(11),
         },
         series: [
           {
@@ -226,7 +218,7 @@ function LiveTrafficChart({ points }: { points: MinutePoint[] }) {
             stack: 'requests',
             data: points.map((point) => point.success),
             barMaxWidth: 14,
-            itemStyle: { color: '#34c3a2' },
+            itemStyle: { color: chartColor.brand },
           },
           {
             name: '取消',
@@ -234,7 +226,7 @@ function LiveTrafficChart({ points }: { points: MinutePoint[] }) {
             stack: 'requests',
             data: points.map((point) => point.cancelled),
             barMaxWidth: 14,
-            itemStyle: { color: '#f2a93b' },
+            itemStyle: { color: chartColor.muted },
           },
           {
             name: '异常',
@@ -242,7 +234,7 @@ function LiveTrafficChart({ points }: { points: MinutePoint[] }) {
             stack: 'requests',
             data: points.map((point) => point.error),
             barMaxWidth: 14,
-            itemStyle: { color: '#f27272', borderRadius: [3, 3, 0, 0] },
+            itemStyle: { color: chartColor.danger, borderRadius: [3, 3, 0, 0] },
           },
         ],
       })
@@ -398,7 +390,7 @@ function LiveContent() {
 
         <Section title="最近异常" hint={exceptions.length ? `${exceptions.length} 条` : '当前无异常'}>
           {exceptions.length === 0 ? (
-            <div className="rounded-md border border-emerald-200/70 bg-emerald-50 px-4 py-5 text-meta text-emerald-700">
+            <div className="rounded-md tint-ok border border-[var(--tint-ring)] px-4 py-5 text-meta">
               最近一小时样本里没有取消或失败请求。
             </div>
           ) : (

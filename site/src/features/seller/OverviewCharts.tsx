@@ -9,6 +9,15 @@
 import { useEffect, useRef } from 'react'
 
 import { copy } from '@/copy'
+import {
+  axisLabel,
+  bottomLegend,
+  categoryAxis,
+  chartColor,
+  chartPalette,
+  lightTooltip,
+  valueAxis,
+} from '@/lib/chart-theme'
 import { formatYuan } from '@/lib/money'
 
 import type { SellerOverviewDay, SellerOverviewModelSeries } from './api'
@@ -31,17 +40,8 @@ function modelLabel(model: string): string {
   return model === 'other' ? page.charts.other : model
 }
 
-const PALETTE = [
-  '#4d6bfe',
-  '#34c3a2',
-  '#f2a93b',
-  '#9a6bff',
-  '#4bb3ff',
-  '#f272a1',
-  '#7ac145',
-  '#c98a2d',
-]
-const OTHER_COLOR = '#a3a8b3'
+const PALETTE = chartPalette
+const OTHER_COLOR = chartColor.muted
 
 type Metric = 'tokens' | 'income_micro'
 
@@ -105,24 +105,14 @@ function StackedByModelChart({
           animationDuration: 260,
           grid: { left: 6, right: 10, top: 14, bottom: 34, containLabel: true },
           legend: {
+            ...bottomLegend,
             type: 'scroll',
-            bottom: 0,
             left: 0,
-            icon: 'roundRect',
-            itemWidth: 10,
-            itemHeight: 10,
             itemGap: 12,
-            textStyle: { color: '#8a909c', fontSize: 12 },
           },
           tooltip: {
             trigger: 'axis',
-            backgroundColor: '#ffffff',
-            borderColor: '#eceef2',
-            borderWidth: 1,
-            padding: [10, 12],
-            extraCssText: 'border-radius:12px;box-shadow:none;',
-            textStyle: { color: '#4b5160', fontSize: 12 },
-            axisPointer: { type: 'shadow', shadowStyle: { color: 'rgba(77,107,254,0.06)' } },
+            ...lightTooltip,
             formatter: (params: unknown) => {
               const list = Array.isArray(params) ? (params as TooltipParam[]) : []
               const index = list[0]?.dataIndex ?? -1
@@ -144,16 +134,14 @@ function StackedByModelChart({
           xAxis: {
             type: 'category',
             data: labels,
-            axisLine: { lineStyle: { color: '#eceef2' } },
-            axisTick: { show: false },
-            axisLabel: { color: '#8a909c', fontSize: 12, interval: 4 },
+            ...categoryAxis,
+            axisLabel: { ...axisLabel(), interval: 4 },
           },
           yAxis: {
             type: 'value',
-            splitLine: { lineStyle: { color: '#eceef2' } },
+            ...valueAxis,
             axisLabel: {
-              color: '#8a909c',
-              fontSize: 12,
+              ...axisLabel(),
               formatter: (value: number) =>
                 metric === 'tokens' ? compactFormat.format(value) : formatYuan(Math.round(value)),
             },

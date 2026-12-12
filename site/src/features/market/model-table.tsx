@@ -12,6 +12,7 @@ import {
   TableHeaderCell,
   TableRow,
   Tag,
+  Skeleton,
   type StatusLevel,
 } from '@/ui'
 
@@ -67,7 +68,7 @@ function statusLevel(metrics: SquareMetrics | undefined): StatusLevel | 'unknown
 }
 
 function skeletonCell(width = 'w-16') {
-  return <div className={`h-3.5 animate-pulse rounded-sm bg-line ${width}`} />
+  return <Skeleton className={`h-3.5 ${width}`} />
 }
 
 function Missing() {
@@ -127,7 +128,7 @@ function ExpandedRow({
                 <SkeletonLine />
               </div>
             ) : detail && detail.channels.length > 0 ? (
-              <div className="mt-2 overflow-hidden glass-inset rounded-sm">
+              <div className="mt-2 overflow-hidden glass-inset">
                 <table className="w-full text-meta">
                   <thead>
                     <tr className="text-ink-3">
@@ -175,7 +176,7 @@ function ExpandedRow({
           <div>
             <h3 className="text-meta font-medium text-ink-3">{t.reliability}</h3>
             {metrics ? (
-              <dl className="mt-2 grid grid-cols-2 gap-x-6 gap-y-2 glass-inset rounded-sm px-4 py-3 text-meta">
+              <dl className="mt-2 grid grid-cols-2 gap-x-6 gap-y-2 glass-inset px-4 py-3 text-meta">
                 <div className="flex items-center justify-between gap-3">
                   <dt className="text-ink-3">{t.realtime}</dt>
                   <dd className="tabular-nums text-ink">{rate(metrics.success_rate_1h_milli)}</dd>
@@ -243,7 +244,7 @@ function ExpandedRow({
 }
 
 function SkeletonLine() {
-  return <div className="h-8 w-full animate-pulse rounded-sm bg-line" />
+  return <Skeleton className="h-8 w-full" />
 }
 
 function formatTime(value: string | null | undefined): string | null {

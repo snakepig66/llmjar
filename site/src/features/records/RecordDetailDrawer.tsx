@@ -222,7 +222,7 @@ export function RecordDetailContent({ detail, view }: RecordDetailContentProps) 
           )}
         </dl>
         {record.usage_estimated ? (
-          <p className="mt-3 border border-warn/25 bg-warn/10 px-3 py-2 text-meta text-warn">
+          <p className="mt-3 border border-warn/25 bg-warn/10 px-3 py-2 text-meta text-warn-ink">
             {copy.pages.consoleRecords.detail.estimated}
           </p>
         ) : null}
@@ -308,7 +308,7 @@ function MoneyInfo({
       <dt className="text-ink-3">{label}</dt>
       <dd className="mt-0.5 flex flex-wrap items-baseline gap-x-2">
         <span className="tabular-nums text-body font-medium text-ink">{value}</span>
-        {hint ? <span className="text-caption text-ok">{hint}</span> : null}
+        {hint ? <span className="text-caption text-ok-ink">{hint}</span> : null}
       </dd>
     </div>
   )

@@ -27,7 +27,7 @@ import {
   updateRequestPolicy,
   type OptionMap,
 } from '@/features/admin/settings-api'
-import { PageHeader, useToast } from '@/ui'
+import { Button, PageHeader, useToast } from '@/ui'
 
 export const Route = createFileRoute('/console/ops/request-policies')({
   component: RequestPoliciesPage,
@@ -182,14 +182,16 @@ function RequestPoliciesContent() {
           title="重试预算"
           hint="请求失败后切换渠道重试"
           action={
-            <button
+            <Button
               type="button"
-              className="inline-flex h-9 items-center rounded-md bg-brand px-3.5 text-body font-medium text-white disabled:opacity-60"
-              disabled={save.isPending || !dirty}
+              variant="brand"
+              size="sm"
+              loading={save.isPending}
+              disabled={!dirty}
               onClick={() => void handleSave()}
             >
-              {save.isPending ? '保存中…' : '保存'}
-            </button>
+              保存
+            </Button>
           }
         >
           <div className="grid gap-4 sm:grid-cols-2">
