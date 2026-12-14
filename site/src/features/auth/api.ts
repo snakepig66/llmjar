@@ -141,6 +141,8 @@ export interface RegisterPayload {
   email: string
   password: string
   verificationCode?: string
+  /** Inviter's affiliate code captured from the ?aff= share link. */
+  affCode?: string
 }
 
 /**
@@ -159,6 +161,7 @@ export async function registerUser(
       email: payload.email,
       password: payload.password,
       verification_code: payload.verificationCode,
+      ...(payload.affCode ? { aff_code: payload.affCode } : {}),
     },
     { query: turnstile ? { turnstile } : undefined },
   )

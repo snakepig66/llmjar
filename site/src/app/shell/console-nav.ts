@@ -51,6 +51,7 @@ export function consoleGroups({
       label: '资金',
       items: [
         { to: '/console/wallet', label: nav.wallet },
+        { to: '/console/referrals', label: nav.referrals },
         { to: '/console/earnings', label: sellerNav.payouts },
       ],
     },

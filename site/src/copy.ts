@@ -1063,6 +1063,7 @@ console.log(response.choices[0].message.content)
         keys: 'API 密钥',
         records: '使用记录',
         wallet: '钱包',
+        referrals: '邀请返利',
         account: '账号设置',
       },
       stats: {
@@ -1868,6 +1869,42 @@ console.log(response.choices[0].message.content)
         previous: '上一页',
         next: '下一页',
       },
+    },
+
+    consoleReferrals: {
+      title: '邀请返利',
+      lead: '邀请好友注册，双方都能受益；奖励自动计入，可随时划转到钱包余额。',
+      linkTitle: '你的专属邀请链接',
+      linkHint: '好友通过这条链接注册后，奖励会自动计入你的账户。',
+      copy: '复制链接',
+      copied: '邀请链接已复制',
+      stats: {
+        count: '已邀请人数',
+        countHint: '通过你的链接完成注册的人数',
+        pending: '待划转奖励',
+        pendingHint: '已到账、还没有划进钱包的奖励',
+        total: '累计奖励',
+        totalHint: '邀请获得过的全部奖励',
+      },
+      transfer: {
+        title: '划转到钱包',
+        amount: '划转金额（元）',
+        amountPlaceholder: '输入要划转的金额',
+        all: '全部',
+        submit: '划转',
+        submitting: '正在划转',
+        success: '奖励已划入钱包余额',
+        failed: '划转失败，请稍后重试',
+        invalidAmount: '请输入正确的金额',
+        exceeds: '不能超过待划转奖励',
+        empty: '暂时没有可划转的奖励',
+      },
+      rulesTitle: '规则说明',
+      rules: [
+        '好友通过你的专属链接完成注册，即计为你的成功邀请。',
+        '每位成功邀请都会带来一笔奖励，自动计入待划转奖励。',
+        '待划转奖励可以随时转入钱包余额，用于调用任意模型。',
+      ],
     },
 
     share: {

@@ -19,10 +19,12 @@ import { Button, Input, PasswordInput, useToast } from '@/ui'
 
 interface RegisterSearch {
   redirect?: string
+  aff?: string
 }
 
 const searchSchema = (search: Record<string, unknown>): RegisterSearch => ({
   redirect: typeof search.redirect === 'string' ? search.redirect : undefined,
+  aff: typeof search.aff === 'string' && search.aff.trim() ? search.aff.trim() : undefined,
 })
 
 export const Route = createFileRoute('/register')({
@@ -75,7 +77,7 @@ function FieldLabel({ htmlFor, children }: { htmlFor: string; children: string }
 
 function RegisterPage() {
   const page = copy.pages.register
-  const { redirect: redirectTo } = Route.useSearch()
+  const { redirect: redirectTo, aff } = Route.useSearch()
   const navigate = useNavigate()
   const toast = useToast()
   const status = useQuery(systemStatusQuery())
@@ -153,6 +155,7 @@ function RegisterPage() {
           email: values.email,
           password: values.password,
           verificationCode: values.code || undefined,
+          affCode: aff,
         },
         turnstileToken || undefined,
       )

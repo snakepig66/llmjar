@@ -40,6 +40,7 @@ import { Route as ConsoleListingsRouteImport } from './routes/console/listings'
 import { Route as ConsoleOnboardingRouteImport } from './routes/console/onboarding'
 import { Route as ConsoleOpsRouteImport } from './routes/console/ops'
 import { Route as ConsoleRecordsRouteImport } from './routes/console/records'
+import { Route as ConsoleReferralsRouteImport } from './routes/console/referrals'
 import { Route as ConsoleWalletRouteImport } from './routes/console/wallet'
 import { Route as ModelsIndexRouteImport } from './routes/models/index'
 import { Route as ModelsIdRouteImport } from './routes/models/$id'
@@ -236,6 +237,11 @@ const ConsoleOpsRoute = ConsoleOpsRouteImport.update({
 const ConsoleRecordsRoute = ConsoleRecordsRouteImport.update({
   id: '/records',
   path: '/records',
+  getParentRoute: () => ConsoleRoute,
+} as any)
+const ConsoleReferralsRoute = ConsoleReferralsRouteImport.update({
+  id: '/referrals',
+  path: '/referrals',
   getParentRoute: () => ConsoleRoute,
 } as any)
 const ConsoleWalletRoute = ConsoleWalletRouteImport.update({
@@ -482,6 +488,7 @@ export interface FileRoutesByFullPath {
   '/console/onboarding': typeof ConsoleOnboardingRoute
   '/console/ops': typeof ConsoleOpsRouteWithChildren
   '/console/records': typeof ConsoleRecordsRoute
+  '/console/referrals': typeof ConsoleReferralsRoute
   '/console/wallet': typeof ConsoleWalletRoute
   '/models/$id': typeof ModelsIdRoute
   '/oauth/$provider': typeof OauthProviderRoute
@@ -552,6 +559,7 @@ export interface FileRoutesByTo {
   '/console/account': typeof ConsoleAccountRoute
   '/console/onboarding': typeof ConsoleOnboardingRoute
   '/console/records': typeof ConsoleRecordsRoute
+  '/console/referrals': typeof ConsoleReferralsRoute
   '/console/wallet': typeof ConsoleWalletRoute
   '/models/$id': typeof ModelsIdRoute
   '/oauth/$provider': typeof OauthProviderRoute
@@ -625,6 +633,7 @@ export interface FileRoutesById {
   '/console/onboarding': typeof ConsoleOnboardingRoute
   '/console/ops': typeof ConsoleOpsRouteWithChildren
   '/console/records': typeof ConsoleRecordsRoute
+  '/console/referrals': typeof ConsoleReferralsRoute
   '/console/wallet': typeof ConsoleWalletRoute
   '/models/$id': typeof ModelsIdRoute
   '/oauth/$provider': typeof OauthProviderRoute
@@ -702,6 +711,7 @@ export interface FileRouteTypes {
     | '/console/onboarding'
     | '/console/ops'
     | '/console/records'
+    | '/console/referrals'
     | '/console/wallet'
     | '/models/$id'
     | '/oauth/$provider'
@@ -772,6 +782,7 @@ export interface FileRouteTypes {
     | '/console/account'
     | '/console/onboarding'
     | '/console/records'
+    | '/console/referrals'
     | '/console/wallet'
     | '/models/$id'
     | '/oauth/$provider'
@@ -844,6 +855,7 @@ export interface FileRouteTypes {
     | '/console/onboarding'
     | '/console/ops'
     | '/console/records'
+    | '/console/referrals'
     | '/console/wallet'
     | '/models/$id'
     | '/oauth/$provider'
@@ -1129,6 +1141,13 @@ declare module '@tanstack/react-router' {
       path: '/records'
       fullPath: '/console/records'
       preLoaderRoute: typeof ConsoleRecordsRouteImport
+      parentRoute: typeof ConsoleRoute
+    }
+    '/console/referrals': {
+      id: '/console/referrals'
+      path: '/referrals'
+      fullPath: '/console/referrals'
+      preLoaderRoute: typeof ConsoleReferralsRouteImport
       parentRoute: typeof ConsoleRoute
     }
     '/console/wallet': {
@@ -1581,6 +1600,7 @@ interface ConsoleRouteChildren {
   ConsoleOnboardingRoute: typeof ConsoleOnboardingRoute
   ConsoleOpsRoute: typeof ConsoleOpsRouteWithChildren
   ConsoleRecordsRoute: typeof ConsoleRecordsRoute
+  ConsoleReferralsRoute: typeof ConsoleReferralsRoute
   ConsoleWalletRoute: typeof ConsoleWalletRoute
   ConsoleIndexRoute: typeof ConsoleIndexRoute
   ConsoleKeysIdRoute: typeof ConsoleKeysIdRoute
@@ -1594,6 +1614,7 @@ const ConsoleRouteChildren: ConsoleRouteChildren = {
   ConsoleOnboardingRoute: ConsoleOnboardingRoute,
   ConsoleOpsRoute: ConsoleOpsRouteWithChildren,
   ConsoleRecordsRoute: ConsoleRecordsRoute,
+  ConsoleReferralsRoute: ConsoleReferralsRoute,
   ConsoleWalletRoute: ConsoleWalletRoute,
   ConsoleIndexRoute: ConsoleIndexRoute,
   ConsoleKeysIdRoute: ConsoleKeysIdRoute,

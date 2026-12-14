@@ -33,7 +33,7 @@ describe('console navigation', () => {
   it('keeps wallet and earnings in the same 资金 group', () => {
     const groups = consoleGroups({ sellerActive: true, isAdmin: false })
     const funds = groups.find((group) => group.label === '资金')
-    expect(funds?.items.map((item) => item.label)).toEqual(['钱包', '收益与提现'])
+    expect(funds?.items.map((item) => item.label)).toEqual(['钱包', '邀请返利', '收益与提现'])
   })
 
   it('keeps one 分享 entry regardless of seller state', () => {

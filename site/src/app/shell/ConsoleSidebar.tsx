@@ -127,6 +127,17 @@ export function getConsoleNavIcon(to: string): ReactNode {
         </svg>
       )
 
+    case '/console/referrals':
+      // 邀请返利: share / referral nodes
+      return (
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="5.5" cy="10" r="2.5" />
+          <circle cx="14.5" cy="4.5" r="2.5" />
+          <circle cx="14.5" cy="15.5" r="2.5" />
+          <path d="m7.7 8.8 4.1-3M7.7 11.2l4.1 3" />
+        </svg>
+      )
+
     case '/console/account':
       // 账户设置: User avatar
       return (
