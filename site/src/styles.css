@@ -1,7 +1,4 @@
 @import 'tailwindcss';
-@import './legacy/styles/tw-animate.css';
-@import './legacy/styles/shadcn-tailwind.css';
-@import './legacy/styles/legacy.css';
 @import '@fontsource-variable/inter';
 @import '@fontsource-variable/jetbrains-mono';
 
@@ -662,9 +659,9 @@
 }
 
 /*
- * Ported new-api channel management (`src/legacy`) uses the shadcn token set.
- * Map it on top of the site brand palette; only shadcn names are introduced
- * here so the existing --color-* tokens stay untouched.
+ * shadcn-compatible token aliases mapped onto the site brand palette.
+ * Retained after the legacy console removal because live component classes
+ * resolve radius/color scale tokens through these names.
  */
 @theme inline {
   --color-background: var(--background);
