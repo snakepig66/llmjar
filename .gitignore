@@ -57,3 +57,5 @@ site/.tanstack/
 site/test-results/
 site/playwright-report/
 site/e2e/.tmp/
+
+__pycache__/
