@@ -24,8 +24,7 @@ interface PaletteItem {
 
 const PUBLIC_ITEMS: PaletteItem[] = [
   { id: 'pub-home', group: '页面', label: copy.nav.home, hint: '门户与快速接入', to: '/' },
-  { id: 'pub-plaza', group: '页面', label: copy.nav.plaza, hint: '官方精选直连渠道', to: '/plaza' },
-  { id: 'pub-models', group: '页面', label: copy.nav.models, hint: '全网模型价格与渠道对比', to: '/models' },
+  { id: 'pub-models', group: '页面', label: copy.nav.models, hint: '全网模型价格与渠道对比', keywords: '广场 plaza', to: '/models' },
   { id: 'pub-leader', group: '页面', label: copy.nav.leaderboard, hint: '调用量与响应排行', to: '/leaderboard' },
   { id: 'pub-docs', group: '页面', label: copy.nav.docs, hint: 'SDK、接口协议与计费规则', to: '/docs' },
   { id: 'pub-share', group: '页面', label: copy.nav.seller, hint: '共享闲置算力额度赚取收益', to: '/share' },

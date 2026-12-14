@@ -12,10 +12,9 @@ import { Button, Logo, buttonClasses } from '@/ui'
 
 import { CommandPalette, useCommandPaletteShortcut } from './CommandPalette'
 
-type NavTo = '/' | '/plaza' | '/models' | '/docs' | '/leaderboard' | '/share' | '/console'
+type NavTo = '/' | '/models' | '/docs' | '/leaderboard' | '/share' | '/console'
 
 const navItems: { to: NavTo; label: string; exact?: boolean }[] = [
-  { to: '/plaza', label: copy.nav.plaza },
   { to: '/models', label: copy.nav.models },
   { to: '/leaderboard', label: copy.nav.leaderboard },
   { to: '/docs', label: copy.nav.docs },
