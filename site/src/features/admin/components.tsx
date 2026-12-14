@@ -290,6 +290,8 @@ export function FilterTabs<T extends string>({
 }
 
 export type OpsTabPath =
+  | '/console/ops/logs'
+  | '/console/ops/payload-logs'
   | '/console/ops/models'
   | '/console/ops/plaza'
   | '/console/ops/pricing'
