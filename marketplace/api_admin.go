@@ -1488,6 +1488,7 @@ type adminPoolModelView struct {
 	Status               string    `json:"status"`
 	EnablePlaza          bool      `json:"enable_plaza"`
 	PlazaMultiplierMilli int64     `json:"plaza_multiplier_milli"`
+	PerCallPriceMicro    int64     `json:"per_call_price_micro"`
 	CreatedAt            time.Time `json:"created_at"`
 	UpdatedAt            time.Time `json:"updated_at"`
 }
@@ -1504,6 +1505,7 @@ func toAdminPoolModelView(row ModelPool) adminPoolModelView {
 		Status:               row.Status,
 		EnablePlaza:          row.EnablePlaza,
 		PlazaMultiplierMilli: plazaMultiplier(row),
+		PerCallPriceMicro:    row.PerCallPriceMicro,
 		CreatedAt:            row.CreatedAt,
 		UpdatedAt:            row.UpdatedAt,
 	}
@@ -1574,6 +1576,7 @@ type adminPoolModelRequest struct {
 	Status               string   `json:"status"`
 	EnablePlaza          *bool    `json:"enable_plaza"`
 	PlazaMultiplierMilli *int64   `json:"plaza_multiplier_milli"`
+	PerCallPriceMicro    *int64   `json:"per_call_price_micro"`
 }
 
 // adminPoolListModels serves GET /admin/pool/models.
@@ -1640,6 +1643,7 @@ func adminPoolPutModel(c *gin.Context) {
 	if !found {
 		row = ModelPool{Name: name, Status: PoolStatusActive}
 	}
+	wasPlaza := found && row.EnablePlaza
 	if req.OriginVendor != "" || !found {
 		row.OriginVendor = strings.TrimSpace(req.OriginVendor)
 	}
@@ -1669,6 +1673,13 @@ func adminPoolPutModel(c *gin.Context) {
 	} else if !found {
 		row.PlazaMultiplierMilli = 1000
 	}
+	if req.PerCallPriceMicro != nil {
+		if *req.PerCallPriceMicro < 0 {
+			common.ApiErrorStatus(c, http.StatusBadRequest, errors.New("per_call_price_micro must not be negative"))
+			return
+		}
+		row.PerCallPriceMicro = *req.PerCallPriceMicro
+	}
 	if status != "" {
 		row.Status = status
 	}
@@ -1692,6 +1703,7 @@ func adminPoolPutModel(c *gin.Context) {
 			"status":                 row.Status,
 			"enable_plaza":           row.EnablePlaza,
 			"plaza_multiplier_milli": row.PlazaMultiplierMilli,
+			"per_call_price_micro":   row.PerCallPriceMicro,
 			"updated_at":             time.Now(),
 		}
 		if err := db.Model(&ModelPool{}).Where("id = ?", row.ID).Updates(updates).Error; err != nil {
@@ -1704,7 +1716,13 @@ func adminPoolPutModel(c *gin.Context) {
 		return
 	}
 	// Keep the plaza's new-api ratios in step with the pool status / toggle.
-	syncPlazaModelRatiosFor(db, row.Name)
+	// Taking a model off the plaza drops its override so a stale ModelPrice or
+	// ModelRatio never keeps charging buyers; any other edit syncs normally.
+	if wasPlaza && !row.EnablePlaza {
+		dropPlazaOverride(db, row.Name)
+	} else {
+		syncPlazaModelRatiosFor(db, row.Name)
+	}
 	common.ApiSuccess(c, toAdminPoolModelView(row))
 }
 

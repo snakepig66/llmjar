@@ -51,6 +51,12 @@ type ModelPool struct {
 	// 1.00x). The plaza price is the model pool base price times this value.
 	// <= 0 is treated as 1000 so legacy rows behave as before.
 	PlazaMultiplierMilli int64 `gorm:"not null;default:1000" json:"plaza_multiplier_milli"`
+	// PerCallPriceMicro is the plaza price per call in 微元/次 for models that
+	// have no token usage (image / video generation). 0 means the model is not
+	// sold per call and keeps the token price book. When > 0 the plaza writes
+	// new-api's ModelPrice (fixed price per call) instead of the token ratios,
+	// so one call costs the same whatever the upstream reports for usage.
+	PerCallPriceMicro int64 `gorm:"not null;default:0" json:"per_call_price_micro"`
 
 	CreatedAt time.Time
 	UpdatedAt time.Time

@@ -84,6 +84,7 @@ interface PoolModelForm {
   input_yuan: string
   output_yuan: string
   cache_read_yuan: string
+  per_call_yuan: string
   context_k: string
 }
 
@@ -93,6 +94,7 @@ const emptyForm: PoolModelForm = {
   input_yuan: '',
   output_yuan: '',
   cache_read_yuan: '',
+  per_call_yuan: '',
   context_k: '1000',
 }
 
@@ -206,6 +208,9 @@ function ModelPoolPage() {
       output_yuan: p ? String(Number(p.output_micro_per_mtok) / 1_000_000) : '',
       cache_read_yuan:
         p && p.cache_read_micro_per_mtok ? String(Number(p.cache_read_micro_per_mtok) / 1_000_000) : '',
+      per_call_yuan: model.per_call_price_micro
+        ? String(model.per_call_price_micro / 1_000_000)
+        : '',
       context_k: model.context_length ? String(model.context_length / 1000) : '',
     })
     setErrors({})
@@ -229,6 +234,16 @@ function ModelPoolPage() {
 
     const hasInputPrice = form.input_yuan.trim().length > 0
     const hasOutputPrice = form.output_yuan.trim().length > 0
+    const perCallRaw = form.per_call_yuan.trim()
+    const perCallMicro = perCallRaw ? Math.round(Number(perCallRaw) * 1_000_000) : 0
+
+    if (perCallRaw) {
+      const val = Number(perCallRaw)
+      if (Number.isNaN(val) || val <= 0) next.per_call_yuan = '请输入大于 0 的数字'
+    }
+    if (perCallRaw && (hasInputPrice || hasOutputPrice)) {
+      next.per_call_yuan = '按次价与 token 基价只能二选一'
+    }
 
     if (hasInputPrice) {
       const val = Number(form.input_yuan)
@@ -258,7 +273,7 @@ function ModelPoolPage() {
       // against the model's base price, so a new model saved before its price
       // exists would be rejected with 「请先配置模型池基价再上架广场」.
       const base = editing
-      if (hasInputPrice && hasOutputPrice) {
+      if (!perCallRaw && hasInputPrice && hasOutputPrice) {
         const inputMicro = Math.round(Number(form.input_yuan) * 1_000_000)
         const outputMicro = Math.round(Number(form.output_yuan) * 1_000_000)
         const cacheReadMicro = form.cache_read_yuan ? Math.round(Number(form.cache_read_yuan) * 1_000_000) : 0
@@ -287,11 +302,12 @@ function ModelPoolPage() {
         status: base?.status ?? 'active',
         enable_plaza: base ? base.enable_plaza !== false : true,
         plaza_multiplier_milli: base?.plaza_multiplier_milli ?? 1000,
+        per_call_price_micro: perCallMicro,
       })
 
       refresh()
       toast.show({
-        title: editing ? '模型与基价修改成功' : '模型与基价创建成功',
+        title: editing ? '模型与价格修改成功' : '模型与价格创建成功',
         tone: 'success',
       })
       setDialogOpen(false)
@@ -409,17 +425,33 @@ function ModelPoolPage() {
                           <TableCell className="text-right font-mono text-meta text-ink-2">
                             {formatContext(row.context_length)}
                           </TableCell>
-                          <TableCell className="text-right font-mono text-meta text-brand">
-                            {p ? formatYuan(p.input_micro_per_mtok) : '—'}
-                          </TableCell>
-                          <TableCell className="text-right font-mono text-meta text-ink">
-                            {p ? formatYuan(p.output_micro_per_mtok) : '—'}
-                          </TableCell>
-                          <TableCell className="text-right font-mono text-meta text-ink-2">
-                            {p && p.cache_read_micro_per_mtok
-                              ? formatYuan(p.cache_read_micro_per_mtok)
-                              : '—'}
-                          </TableCell>
+                          {row.per_call_price_micro ? (
+                            <>
+                              <TableCell className="text-right font-mono text-meta text-brand">
+                                按次 {formatYuan(row.per_call_price_micro)} / 次
+                              </TableCell>
+                              <TableCell className="text-right font-mono text-meta text-ink-3">
+                                —
+                              </TableCell>
+                              <TableCell className="text-right font-mono text-meta text-ink-3">
+                                —
+                              </TableCell>
+                            </>
+                          ) : (
+                            <>
+                              <TableCell className="text-right font-mono text-meta text-brand">
+                                {p ? formatYuan(p.input_micro_per_mtok) : '—'}
+                              </TableCell>
+                              <TableCell className="text-right font-mono text-meta text-ink">
+                                {p ? formatYuan(p.output_micro_per_mtok) : '—'}
+                              </TableCell>
+                              <TableCell className="text-right font-mono text-meta text-ink-2">
+                                {p && p.cache_read_micro_per_mtok
+                                  ? formatYuan(p.cache_read_micro_per_mtok)
+                                  : '—'}
+                              </TableCell>
+                            </>
+                          )}
                           <TableCell numeric>
                             <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
                               <Button variant="secondary" size="sm" onClick={() => openEdit(row)}>
@@ -456,7 +488,7 @@ function ModelPoolPage() {
           }
         }}
         title={editing ? `编辑模型：${editing.name}` : '添加模型'}
-        description="维护模型所属厂家与每 1M tokens 的基价。别名、能力、上下文、倍率与上架状态保持不变。"
+        description="维护模型所属厂家与价格：按 token 计费的模型填每 1M tokens 基价；图片、视频等按次计费的模型填按次价。"
         className="max-h-[calc(100vh-3rem)] max-w-2xl overflow-y-auto"
         footer={
           <>
@@ -561,7 +593,30 @@ function ModelPoolPage() {
           <hr className="border-line" />
 
           <div>
-            <h4 className="text-meta font-semibold text-ink">基价（每 1M tokens）</h4>
+            <h4 className="text-meta font-semibold text-ink">计费方式</h4>
+            <p className="mt-1 text-caption text-ink-3">
+              按 token 计费填下面的输入/输出基价；图片、视频等按次计费的模型只填按次价，两者只能二选一。
+            </p>
+
+            <div className="mt-3">
+              <Field
+                label="按次价 (元 / 次，可选)"
+                htmlFor="pool-per-call-price"
+                error={errors.per_call_yuan}
+                hint="填了按次价后，该模型每次调用固定收这个价，不再按 token 计费"
+              >
+                <TextInput
+                  id="pool-per-call-price"
+                  value={form.per_call_yuan}
+                  placeholder="0.05"
+                  inputMode="decimal"
+                  invalid={Boolean(errors.per_call_yuan)}
+                  onChange={(e) => update('per_call_yuan', e.target.value)}
+                />
+              </Field>
+            </div>
+
+            <h4 className="mt-5 text-meta font-semibold text-ink">基价（每 1M tokens）</h4>
             <p className="mt-1 text-caption text-ink-3">
               填入输入与输出每 1,000,000 tokens 的人民币价格。留空表示沿用历史版本或暂不设定。
             </p>

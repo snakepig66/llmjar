@@ -252,7 +252,8 @@ function PlazaListingPage() {
             <TableBody>
               {filteredRows.map((row) => {
                 const p = latestPriceMap.get(row.name)
-                const hasPrice = Boolean(p)
+                const perCallMicro = row.per_call_price_micro ?? 0
+                const hasPrice = Boolean(p) || perCallMicro > 0
                 const listed = row.enable_plaza !== false
                 const isStatusToggling =
                   toggleStatus.isPending && toggleStatus.variables?.name === row.name
@@ -271,7 +272,11 @@ function PlazaListingPage() {
                     </TableCell>
 
                     <TableCell>
-                      {hasPrice && p ? (
+                      {perCallMicro > 0 ? (
+                        <span className="font-mono text-caption text-brand">
+                          按次 {formatYuan(perCallMicro)} / 次
+                        </span>
+                      ) : p ? (
                         <div className="flex flex-col gap-0.5 font-mono text-caption text-ink-2">
                           <span>输入 {formatYuan(p.input_micro_per_mtok)}</span>
                           <span>输出 {formatYuan(p.output_micro_per_mtok)}</span>
@@ -310,7 +315,11 @@ function PlazaListingPage() {
                     </TableCell>
 
                     <TableCell>
-                      {hasPrice && p ? (
+                      {perCallMicro > 0 ? (
+                        <span className="font-mono text-caption text-brand">
+                          按次 {plazaPrice(perCallMicro, row.plaza_multiplier_milli)} / 次
+                        </span>
+                      ) : p ? (
                         <div className="flex flex-col gap-0.5 font-mono text-caption">
                           <span className="text-brand">
                             输入 {plazaPrice(p.input_micro_per_mtok, row.plaza_multiplier_milli)}

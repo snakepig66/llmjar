@@ -27,6 +27,7 @@ package marketplace
 
 import (
 	"errors"
+	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -96,6 +97,10 @@ type squareModelEntry struct {
 	// Public model metadata (mp_models): capability tags and context window.
 	Capabilities  []string `json:"capabilities,omitempty"`
 	ContextLength int      `json:"context_length,omitempty"`
+	// PerCallPriceMicro marks a model sold per call (image / video): the
+	// buyer pays this price (微元/次, plaza multiplier already applied) instead
+	// of a token price, so Prices stays empty.
+	PerCallPriceMicro int64 `json:"per_call_price_micro,omitempty"`
 	// Metrics is the 1h/24h/7d reliability summary derived from mp_requests
 	// (see square_metrics.go). Nil when the model has no request history at
 	// all — the UI then hides the reliability columns instead of showing 0.
@@ -481,6 +486,12 @@ func buildSquareEntry(db *gorm.DB, cal *Calendar, model ModelPool, s *squareSupp
 			entry.BuyerPriceSource = BuyerPriceSourceMarket
 			mult, coeff, vendor = s.bestMult, s.bestCoeff, s.bestSlug
 		}
+	}
+	if model.PerCallPriceMicro > 0 {
+		// Per-call models have no token usage to price, so the buyer price is
+		// the pool's per-call price with the same plaza multiplier applied.
+		entry.PerCallPriceMicro = int64(math.Ceil(float64(model.PerCallPriceMicro) * float64(plazaMultiplier(model)) / 1000))
+		return entry, true
 	}
 	next := cal.NextSwitch(now)
 	otherAt := now

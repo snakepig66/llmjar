@@ -645,6 +645,8 @@ export interface AdminPoolModel {
   status: string
   enable_plaza?: boolean
   plaza_multiplier_milli?: number
+  /** 按次价（微元/次），>0 表示该模型按次计费而不是按 token。 */
+  per_call_price_micro?: number
 }
 
 export interface AdminPoolChannel {
@@ -690,6 +692,8 @@ export interface AdminPoolModelInput {
   status?: string
   enable_plaza?: boolean
   plaza_multiplier_milli?: number
+  /** 按次价（微元/次），0 清空。 */
+  per_call_price_micro?: number
 }
 
 export interface AdminPoolChannelInput {
@@ -759,6 +763,7 @@ export function normalizeAdminPoolModel(raw: unknown): AdminPoolModel {
   const row = record(raw)
   const enablePlazaRaw = pick(row, 'enable_plaza', 'EnablePlaza')
   const plazaMultiplierRaw = pick(row, 'plaza_multiplier_milli', 'PlazaMultiplierMilli')
+  const perCallRaw = pick(row, 'per_call_price_micro', 'PerCallPriceMicro')
   return {
     id: int(pick(row, 'id', 'ID')),
     name: text(pick(row, 'name', 'Name')),
@@ -770,6 +775,7 @@ export function normalizeAdminPoolModel(raw: unknown): AdminPoolModel {
     status: text(pick(row, 'status', 'Status')),
     ...(enablePlazaRaw !== undefined ? { enable_plaza: bool(enablePlazaRaw) } : {}),
     ...(plazaMultiplierRaw !== undefined ? { plaza_multiplier_milli: int(plazaMultiplierRaw) } : {}),
+    ...(perCallRaw !== undefined ? { per_call_price_micro: int(perCallRaw) } : {}),
   }
 }
 

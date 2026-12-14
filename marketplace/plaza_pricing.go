@@ -70,10 +70,23 @@ func plazaModelRatio(inputMicroPerMTok int64) float64 {
 }
 
 // plazaRatioSet is the new-api ratio tuple one plaza model is charged with.
+// A per-call model carries PerCall + ModelPrice instead of the token ratios:
+// it has no token usage to price, so new-api's fixed ModelPrice is the only
+// honest charge for it.
 type plazaRatioSet struct {
 	ModelRatio      float64
 	CompletionRatio float64
 	CacheRatio      float64
+	PerCall         bool
+	ModelPrice      float64
+}
+
+// plazaPerCallPrice converts a plaza per-call price (微元/次) into new-api's
+// ModelPrice, which is yuan per call. The plaza multiplier applies exactly as
+// it does to token prices.
+func plazaPerCallPrice(microPerCall int64, row ModelPool) float64 {
+	mult := float64(plazaMultiplier(row)) / 1000
+	return float64(microPerCall) / 1_000_000 * mult
 }
 
 func buildPlazaRatioSet(prices squareTierPrices) plazaRatioSet {
@@ -100,6 +113,12 @@ func plazaPriceable(prices squareTierPrices) bool {
 // plazaRatiosFor computes the ratio tuple of one plaza model right now.
 // ErrNoPrice is returned when the price book has no covering row.
 func plazaRatiosFor(db *gorm.DB, cal *Calendar, row ModelPool, at time.Time) (plazaRatioSet, bool, error) {
+	if row.PerCallPriceMicro > 0 {
+		return plazaRatioSet{
+			PerCall:    true,
+			ModelPrice: plazaPerCallPrice(row.PerCallPriceMicro, row),
+		}, true, nil
+	}
 	prices, err := plazaBasePrices(db, cal, row, at)
 	if err != nil {
 		return plazaRatioSet{}, false, err
@@ -158,6 +177,7 @@ func plazaRatiosUpToDate(targets map[string]plazaRatioSet, plazaModels []string)
 	modelRatio := ratio_setting.GetModelRatioCopy()
 	completionRatio := ratio_setting.GetCompletionRatioCopy()
 	cacheRatio := ratio_setting.GetCacheRatioCopy()
+	modelPrice := ratio_setting.GetModelPriceCopy()
 	billingMode := billing_setting.GetBillingModeCopy()
 	billingExpr := billing_setting.GetBillingExprCopy()
 	same := func(a, b float64) bool { return math.Abs(a-b) <= 1e-12*math.Max(1, math.Abs(b)) }
@@ -167,7 +187,29 @@ func plazaRatiosUpToDate(targets map[string]plazaRatioSet, plazaModels []string)
 			if _, has := modelRatio[name]; has {
 				return false
 			}
+			if _, has := modelPrice[name]; has {
+				return false
+			}
 			continue
+		}
+		if set.PerCall {
+			mp, hasPrice := modelPrice[name]
+			if !hasPrice || !same(mp, set.ModelPrice) {
+				return false
+			}
+			if _, has := modelRatio[name]; has {
+				return false
+			}
+			if mode, has := billingMode[name]; has && mode != billing_setting.BillingModeRatio {
+				return false
+			}
+			if _, has := billingExpr[name]; has {
+				return false
+			}
+			continue
+		}
+		if _, has := modelPrice[name]; has {
+			return false
 		}
 		mr, ok1 := modelRatio[name]
 		cr, ok2 := completionRatio[name]
@@ -195,6 +237,7 @@ func plazaRatioOptions(targets map[string]plazaRatioSet, plazaModels []string) m
 	modelRatio := ratio_setting.GetModelRatioCopy()
 	completionRatio := ratio_setting.GetCompletionRatioCopy()
 	cacheRatio := ratio_setting.GetCacheRatioCopy()
+	modelPrice := ratio_setting.GetModelPriceCopy()
 	billingMode := billing_setting.GetBillingModeCopy()
 	billingExpr := billing_setting.GetBillingExprCopy()
 
@@ -205,11 +248,24 @@ func plazaRatioOptions(targets map[string]plazaRatioSet, plazaModels []string) m
 		delete(modelRatio, name)
 		delete(completionRatio, name)
 		delete(cacheRatio, name)
+		delete(modelPrice, name)
 	}
 	for name, set := range targets {
+		if set.PerCall {
+			// new-api prefers ModelPrice when present, so a per-call model must
+			// not keep token ratios from an earlier configuration.
+			delete(modelRatio, name)
+			delete(completionRatio, name)
+			delete(cacheRatio, name)
+			modelPrice[name] = set.ModelPrice
+			billingMode[name] = billing_setting.BillingModeRatio
+			delete(billingExpr, name)
+			continue
+		}
 		modelRatio[name] = set.ModelRatio
 		completionRatio[name] = set.CompletionRatio
 		cacheRatio[name] = set.CacheRatio
+		delete(modelPrice, name)
 		billingMode[name] = billing_setting.BillingModeRatio
 		delete(billingExpr, name)
 	}
@@ -218,6 +274,7 @@ func plazaRatioOptions(targets map[string]plazaRatioSet, plazaModels []string) m
 		"ModelRatio":                   mustJSON(modelRatio),
 		"CompletionRatio":              mustJSON(completionRatio),
 		"CacheRatio":                   mustJSON(cacheRatio),
+		"ModelPrice":                   mustJSON(modelPrice),
 		"billing_setting.billing_mode": mustJSON(billingMode),
 		"billing_setting.billing_expr": mustJSON(billingExpr),
 	}
@@ -259,9 +316,44 @@ func syncPlazaModelRatiosFor(db *gorm.DB, modelName string) {
 	}
 }
 
+// dropPlazaOverride removes the pricing override the plaza wrote for a model
+// that has just been taken off the plaza. Only that model is touched: a pool
+// model that was never on the plaza keeps whatever override an operator set.
+func dropPlazaOverride(db *gorm.DB, modelName string) {
+	name := strings.TrimSpace(modelName)
+	if db == nil || name == "" {
+		return
+	}
+	modelRatio := ratio_setting.GetModelRatioCopy()
+	completionRatio := ratio_setting.GetCompletionRatioCopy()
+	cacheRatio := ratio_setting.GetCacheRatioCopy()
+	modelPrice := ratio_setting.GetModelPriceCopy()
+	billingMode := billing_setting.GetBillingModeCopy()
+	billingExpr := billing_setting.GetBillingExprCopy()
+	delete(modelRatio, name)
+	delete(completionRatio, name)
+	delete(cacheRatio, name)
+	delete(modelPrice, name)
+	delete(billingMode, name)
+	delete(billingExpr, name)
+	if err := model.UpdateModelPricingOptions(map[string]string{
+		"ModelRatio":                   mustJSON(modelRatio),
+		"CompletionRatio":              mustJSON(completionRatio),
+		"CacheRatio":                   mustJSON(cacheRatio),
+		"ModelPrice":                   mustJSON(modelPrice),
+		"billing_setting.billing_mode": mustJSON(billingMode),
+		"billing_setting.billing_expr": mustJSON(billingExpr),
+	}); err != nil {
+		common.SysError(common.LogText("marketplace: drop plaza override for %s: %s", name, err.Error()))
+	}
+}
+
 // ensurePlazaPriceable rejects enabling the plaza for a model whose price book
 // has neither an input nor an output price.
 func ensurePlazaPriceable(db *gorm.DB, row ModelPool) error {
+	if row.PerCallPriceMicro > 0 {
+		return nil
+	}
 	_, cal := relayState()
 	prices, err := plazaBasePrices(db, cal, row, time.Now())
 	if err != nil {
