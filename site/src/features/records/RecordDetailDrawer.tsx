@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 
 import { copy } from '@/copy'
+import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { formatYuan } from '@/lib/money'
 import { formatDateTime } from '@/lib/time'
@@ -294,7 +295,70 @@ export function RecordDetailContent({ detail, view }: RecordDetailContentProps) 
           </ol>
         )}
       </section>
+
+      {buyer && buyerRecord.source !== 'plaza' && buyerRecord.seller_id > 0 ? (
+        <ReportSection requestId={record.request_id} />
+      ) : null}
     </div>
+  )
+}
+
+// ReportSection is the buyer's anomaly-report entry (ProbeTypeReport closed
+// loop): an inline form posting to the records report endpoint. Repeat
+// submissions are idempotent server-side, so the done state is terminal here.
+function ReportSection({ requestId }: { requestId: string }) {
+  const [open, setOpen] = useState(false)
+  const [reason, setReason] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+  const [done, setDone] = useState(false)
+  const [failed, setFailed] = useState(false)
+
+  if (done) {
+    return <p className="text-meta text-ink-3">{text.reportDone}</p>
+  }
+  if (!open) {
+    return (
+      <button
+        type="button"
+        className="text-meta text-ink-3 underline-offset-2 hover:text-ink hover:underline"
+        onClick={() => setOpen(true)}
+      >
+        {text.reportAction}
+      </button>
+    )
+  }
+  return (
+    <section>
+      <h3 className="border-b border-line pb-1.5 text-meta font-medium text-ink">
+        {text.reportAction}
+      </h3>
+      <textarea
+        className="mt-3 h-24 w-full rounded-lg border border-line bg-surface px-3 py-2 text-meta text-ink placeholder:text-ink-3 focus:border-brand focus:outline-none"
+        placeholder={text.reportReasonPlaceholder}
+        value={reason}
+        maxLength={500}
+        onChange={(event) => setReason(event.target.value)}
+      />
+      {failed ? <p className="mt-1 text-caption text-danger">{text.reportFailed}</p> : null}
+      <div className="mt-2 flex justify-end">
+        <button
+          type="button"
+          disabled={submitting || reason.trim() === ''}
+          className="rounded-lg bg-brand px-3 py-1.5 text-meta font-medium text-white disabled:opacity-50"
+          onClick={() => {
+            setSubmitting(true)
+            setFailed(false)
+            api
+              .post(`/marketplace/records/usage/${encodeURIComponent(requestId)}/report`, { reason: reason.trim() })
+              .then(() => setDone(true))
+              .catch(() => setFailed(true))
+              .finally(() => setSubmitting(false))
+          }}
+        >
+          {submitting ? text.reportSubmitting : text.reportSubmit}
+        </button>
+      </div>
+    </section>
   )
 }
 

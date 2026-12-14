@@ -7,6 +7,8 @@ package marketplace
 import (
 	"math"
 
+	"gorm.io/gorm"
+
 	"github.com/QuantumNous/new-api/tokenkit"
 )
 
@@ -73,4 +75,28 @@ func ModelMaxOutputTokens(model string) int64 {
 		return v
 	}
 	return defaultModelMaxOutputTokens
+}
+
+// ModelMaxOutputTokensDB resolves the pre-freeze output ceiling with the
+// model pool as the source of truth: a positive max_output_tokens configured
+// on the mp_models row wins, otherwise the hardcoded table and then the 64K
+// default apply. Small-ceiling models no longer over-freeze the buyer's
+// balance into a false 402 once the operator configures their real maximum.
+func ModelMaxOutputTokensDB(db *gorm.DB, model string) int64 {
+	if db != nil {
+		if standard, ok := ModelPoolResolveAlias(db, model); ok {
+			var row ModelPool
+			err := db.Select("max_output_tokens").
+				Where("name = ? AND status = ?", standard, PoolStatusActive).
+				Take(&row).Error
+			if err == nil && row.MaxOutputTokens > 0 {
+				return row.MaxOutputTokens
+			}
+			// The alias hit proves the model is pooled; a pool row without a
+			// configured ceiling skips the hardcoded table because that table
+			// only covers legacy unpooled names.
+			return defaultModelMaxOutputTokens
+		}
+	}
+	return ModelMaxOutputTokens(model)
 }

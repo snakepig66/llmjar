@@ -1,8 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, createFileRoute } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
+import { useState } from 'react'
 
 import { copy } from '@/copy'
+import { api } from '@/lib/api'
 import { formatYuan } from '@/lib/money'
 import {
   Empty,
@@ -328,6 +330,64 @@ export function SellerOverviewPage() {
           )}
         </div>
       </section>
+
+      <CloseSellerCard />
     </>
+  )
+}
+
+// CloseSellerCard is the self-service closure entry (SellerStatusClosed).
+// Every precondition is enforced server-side inside the closure transaction;
+// the card surfaces the server's conflict message verbatim on rejection.
+function CloseSellerCard() {
+  const [confirming, setConfirming] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
+  const [done, setDone] = useState(false)
+  const [error, setError] = useState('')
+
+  if (done) {
+    return (
+      <section className="mt-8 glass p-5">
+        <p className="text-meta text-ink-2">{earnings.closeDone}</p>
+      </section>
+    )
+  }
+  return (
+    <section className="mt-8 glass p-5">
+      <h2 className="text-body font-medium text-ink">{earnings.closeTitle}</h2>
+      <p className="mt-1 text-meta text-ink-3">{earnings.closeLead}</p>
+      {error ? <p className="mt-2 text-meta text-danger">{error}</p> : null}
+      <div className="mt-3 flex items-center gap-3">
+        <button
+          type="button"
+          disabled={submitting}
+          className="rounded-lg border border-danger/40 px-3 py-1.5 text-meta font-medium text-danger hover:bg-danger/5 disabled:opacity-50"
+          onClick={() => {
+            if (!confirming) {
+              setConfirming(true)
+              return
+            }
+            setSubmitting(true)
+            setError('')
+            api
+              .post('/marketplace/seller/close', {})
+              .then(() => setDone(true))
+              .catch((err) => setError(sellerErrorMessage(err)))
+              .finally(() => setSubmitting(false))
+          }}
+        >
+          {submitting ? earnings.closeSubmitting : confirming ? earnings.closeConfirm : earnings.closeAction}
+        </button>
+        {confirming && !submitting ? (
+          <button
+            type="button"
+            className="text-meta text-ink-3 hover:text-ink"
+            onClick={() => setConfirming(false)}
+          >
+            {copy.common.cancel}
+          </button>
+        ) : null}
+      </div>
+    </section>
   )
 }

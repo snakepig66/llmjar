@@ -51,6 +51,10 @@ type ModelPool struct {
 	// 1.00x). The plaza price is the model pool base price times this value.
 	// <= 0 is treated as 1000 so legacy rows behave as before.
 	PlazaMultiplierMilli int64 `gorm:"not null;default:1000" json:"plaza_multiplier_milli"`
+	// MaxOutputTokens is the model's maximum output tokens used for pre-freeze
+	// estimation (§3.7). 0 means unset: the estimate falls back to the
+	// hardcoded table and then to the 64K vendor-common default.
+	MaxOutputTokens int64 `gorm:"not null;default:0" json:"max_output_tokens"`
 
 	CreatedAt time.Time
 	UpdatedAt time.Time

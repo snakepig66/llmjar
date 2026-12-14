@@ -94,7 +94,7 @@ func ParsePayoutAccount(storedEncrypted string) (PayoutAccountInfo, error) {
 // response tells the client the next step.
 type SellerOnboardingInput struct {
 	AgreementVersion string `json:"agreement_version"`
-	RealName         string `json:"real_name"` // optional/legacy
+	RealName         string `json:"real_name"`      // optional/legacy
 	IDCardMasked     string `json:"id_card_masked"` // format-checked only, never stored
 	AlipayAccount    string `json:"alipay_account"` // legacy
 	PayoutChannel    string `json:"payout_channel"` // "wechat" or "alipay"
@@ -527,4 +527,123 @@ func sellerOnboardingStatus(err error) (int, string) {
 	default:
 		return 500, "failed to save seller onboarding"
 	}
+}
+
+// ---------------------------------------------------------------------------
+// Self-service closure (§3.1 SellerStatusClosed, phase-6 gap)
+
+var (
+	// ErrSellerCloseTraffic reports live/canary/verifying listings that can
+	// still carry buyer traffic; the seller must pause everything and let
+	// in-flight requests drain before closing.
+	ErrSellerCloseTraffic = errors.New("marketplace: pause all listings before closing")
+	// ErrSellerClosePendingLedger reports T+7 credit rows that have not
+	// matured yet; closing early would strand them without an owner.
+	ErrSellerClosePendingLedger = errors.New("marketplace: pending ledger entries not settled")
+	// ErrSellerCloseActivePayout reports unfinished withdrawal applications.
+	ErrSellerCloseActivePayout = errors.New("marketplace: unfinished payout exists")
+	// ErrSellerCloseBalance reports a withdrawable balance that was never
+	// withdrawn; the platform does not confiscate seller income on closure.
+	ErrSellerCloseBalance = errors.New("marketplace: withdraw the remaining balance first")
+)
+
+// CloseSeller performs the seller's self-service closure (§3.1). Every guard
+// runs inside the transaction so a payout or a re-published listing cannot
+// slip in after the checks: no traffic-capable listings, no pending ledger
+// rows, no unfinished payouts and a zero withdrawable balance. On success the
+// transaction pauses every non-deleted listing, wipes every custodian key
+// ciphertext the seller ever entrusted (listings, per-channel shadow keys and
+// the upstream channel copies) and flips the seller to closed — the terminal
+// state every seller API already refuses (ErrSellerClosed).
+func CloseSeller(db *gorm.DB, sellerUserID int64) error {
+	if db == nil {
+		return errors.New("marketplace: database is not initialized")
+	}
+	return db.Transaction(func(tx *gorm.DB) error {
+		var seller Seller
+		if err := lockForUpdate(tx).Where("user_id = ?", sellerUserID).Take(&seller).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrSellerNotFound
+			}
+			return err
+		}
+		if seller.Status == SellerStatusClosed {
+			return nil // idempotent: closing twice is a no-op
+		}
+		if seller.Status == SellerStatusBanned {
+			return ErrSellerClosed
+		}
+
+		var traffic int64
+		if err := tx.Model(&Listing{}).
+			Where("seller_id = ? AND status IN ?", sellerUserID,
+				[]string{ListingVerifying, ListingCanary, ListingLive}).
+			Count(&traffic).Error; err != nil {
+			return err
+		}
+		if traffic > 0 {
+			return ErrSellerCloseTraffic
+		}
+		var pendingLedger int64
+		if err := tx.Model(&LedgerEntry{}).
+			Where("account = ? AND status = ?", SellerAccount(sellerUserID), LedgerPending).
+			Count(&pendingLedger).Error; err != nil {
+			return err
+		}
+		if pendingLedger > 0 {
+			return ErrSellerClosePendingLedger
+		}
+		var activePayouts int64
+		if err := tx.Model(&Payout{}).
+			Where("seller_id = ? AND status IN ?", sellerUserID, []string{PayoutPending, PayoutApproved}).
+			Count(&activePayouts).Error; err != nil {
+			return err
+		}
+		if activePayouts > 0 {
+			return ErrSellerCloseActivePayout
+		}
+		balance, err := AvailableBalance(tx, sellerUserID)
+		if err != nil {
+			return err
+		}
+		if balance > 0 {
+			return ErrSellerCloseBalance
+		}
+
+		// Archive every non-deleted listing and wipe all custodian key
+		// material in the same transaction.
+		if err := tx.Model(&Listing{}).
+			Where("seller_id = ? AND status <> ?", sellerUserID, ListingDeleted).
+			Update("status", ListingPaused).Error; err != nil {
+			return err
+		}
+		if err := tx.Model(&Listing{}).
+			Where("seller_id = ? AND key_ciphertext IS NOT NULL", sellerUserID).
+			Update("key_ciphertext", nil).Error; err != nil {
+			return err
+		}
+		var channelIDs []int64
+		if err := tx.Model(&Listing{}).
+			Where("seller_id = ?", sellerUserID).
+			Distinct().Pluck("channel_id", &channelIDs).Error; err != nil {
+			return err
+		}
+		if len(channelIDs) > 0 {
+			if err := tx.Model(&ChannelKey{}).
+				Where("channel_id IN ? AND key_ciphertext IS NOT NULL", channelIDs).
+				Update("key_ciphertext", nil).Error; err != nil {
+				return err
+			}
+			// The upstream channel row may carry the seller's key in its key
+			// column; blank it so no copy of the credential survives closure.
+			if err := tx.Table("channels").
+				Where("id IN ?", channelIDs).
+				Update("key", "").Error; err != nil {
+				return err
+			}
+		}
+		return tx.Model(&Seller{}).
+			Where("user_id = ?", sellerUserID).
+			Update("status", SellerStatusClosed).Error
+	})
 }

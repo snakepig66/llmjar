@@ -127,6 +127,42 @@ func registerSellerRoutes(g *gin.RouterGroup) {
 	g.POST("/seller/listings/:id/checkin", postSellerListingCheckin)
 	g.GET("/seller/balance", getSellerBalance)
 	g.POST("/seller/payouts", postSellerPayout)
+	g.POST("/seller/close", postSellerClose)
+}
+
+// postSellerClose serves POST /seller/close — the self-service closure (§3.1).
+// CloseSeller re-checks every precondition inside its transaction; the
+// mapping here only translates the outcome.
+func postSellerClose(c *gin.Context) {
+	sellerID, ok := sellerUserID(c)
+	if !ok {
+		return
+	}
+	db := sellerDB(c)
+	if db == nil {
+		return
+	}
+	err := CloseSeller(db, sellerID)
+	if err == nil {
+		common.ApiSuccess(c, gin.H{"closed": true})
+		return
+	}
+	switch {
+	case errors.Is(err, ErrSellerNotFound):
+		common.ApiErrorStatus(c, http.StatusUnauthorized, errors.New("unauthorized"))
+	case errors.Is(err, ErrSellerClosed):
+		common.ApiErrorStatus(c, http.StatusForbidden, errors.New("seller account is closed"))
+	case errors.Is(err, ErrSellerCloseTraffic):
+		common.ApiErrorStatus(c, http.StatusConflict, errors.New("pause all listings before closing"))
+	case errors.Is(err, ErrSellerClosePendingLedger):
+		common.ApiErrorStatus(c, http.StatusConflict, errors.New("unsettled earnings still pending"))
+	case errors.Is(err, ErrSellerCloseActivePayout):
+		common.ApiErrorStatus(c, http.StatusConflict, errors.New("an unfinished withdrawal exists"))
+	case errors.Is(err, ErrSellerCloseBalance):
+		common.ApiErrorStatus(c, http.StatusConflict, errors.New("withdraw the remaining balance first"))
+	default:
+		common.ApiErrorStatus(c, http.StatusInternalServerError, errors.New("failed to close the seller account"))
+	}
 }
 
 // RegisterSellerOnboardingRoutes is the exported seam for the M9 onboarding

@@ -1677,7 +1677,7 @@ func (s *RelaySession) affordableMaxOutput(db *gorm.DB, cal *Calendar, freezeAt 
 	buyerID := s.buyerUserID
 	s.mu.Unlock()
 
-	maxOut := ModelMaxOutputTokens(modelName)
+	maxOut := ModelMaxOutputTokensDB(db, modelName)
 	balance, err := model.GetUserQuota(buyerID, true)
 	if !channelAllowsGift(db, listing.Vendor) {
 		// A seller channel may only spend paid balance; gifting must not let the
