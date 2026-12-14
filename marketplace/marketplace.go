@@ -15,6 +15,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
@@ -105,8 +106,9 @@ func Init(db *gorm.DB) error {
 		common.SysError(common.LogText("marketplace: sync plaza ratios: %s", err.Error()))
 	}
 	// Background jobs (T+7 maturity, canary promotion, patrol, calendar reload).
-	// The stop channel is never closed: the jobs exit with the process.
-	StartJobs(db, make(chan struct{}))
+	// The loops run until StopJobs closes their stop channel during process
+	// shutdown, each exiting after its in-flight run completes.
+	StartJobs(db)
 
 	// Public homepage routing diagram: one anonymized event per finished relay.
 	model.RegisterConsumeLogHook(func(_ *gin.Context, log *model.Log, _ model.RecordConsumeLogParams) {
@@ -148,7 +150,9 @@ func Init(db *gorm.DB) error {
 			TokenGroup:       log.Group,
 			CreatedAt:        time.Unix(log.CreatedAt, 0),
 		}
-		_ = rdb.Create(&reqRow).Error
+		if err := rdb.Clauses(clause.OnConflict{DoNothing: true}).Create(&reqRow).Error; err != nil {
+			common.SysError(common.LogText("marketplace: sync plaza request %s into mp_requests: %s", log.RequestId, err.Error()))
+		}
 	})
 
 	common.SysLog("marketplace enabled: migrations applied")

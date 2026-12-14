@@ -17,6 +17,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"gorm.io/gorm"
@@ -58,14 +59,84 @@ const (
 	canarySuccessRateMilli = 980 // 98.0%
 )
 
-// StartJobs launches the four background ticker jobs. It returns immediately;
-// each goroutine exits when stop is closed. Callers (the router seam in Init)
-// should close stop during shutdown. Jobs are no-ops when the marketplace is
-// disabled.
-func StartJobs(db *gorm.DB, stop <-chan struct{}) {
+// jobGroup owns the lifecycle of the loops started by one StartJobs call:
+// closing stop makes every loop exit after its in-flight run completes, and
+// the wait group tracks the loop goroutines so shutdown can block until the
+// current round of every job has finished writing.
+type jobGroup struct {
+	stop chan struct{}
+	once sync.Once
+	wg   sync.WaitGroup
+}
+
+func newJobGroup() *jobGroup {
+	return &jobGroup{stop: make(chan struct{})}
+}
+
+// start launches one loop goroutine. fn runs inline inside the loop, so the
+// goroutine exiting implies the in-flight run has finished.
+func (g *jobGroup) start(name string, interval time.Duration, fn func()) {
+	g.wg.Add(1)
+	go func() {
+		defer g.wg.Done()
+		runJobLoop(name, interval, g.stop, fn)
+	}()
+}
+
+// shutdown closes stop exactly once and waits for every loop to finish its
+// in-flight run. It returns ctx.Err() when the wait outlives the deadline; the
+// surviving goroutines still exit on their own once the current run ends.
+func (g *jobGroup) shutdown(ctx context.Context) error {
+	g.once.Do(func() { close(g.stop) })
+	done := make(chan struct{})
+	go func() {
+		g.wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// startedJobGroups tracks every group launched through StartJobs so StopJobs
+// can drain them all during process shutdown. Production calls Init once;
+// tests may init isolated databases repeatedly, each with its own group.
+var (
+	startedJobGroupsMu sync.Mutex
+	startedJobGroups   []*jobGroup
+)
+
+// StopJobs signals every started job group to stop and waits for in-flight
+// runs to complete, bounded by ctx. It is a no-op when the marketplace never
+// started its jobs (MP_ENABLED off or Init never ran).
+func StopJobs(ctx context.Context) error {
+	startedJobGroupsMu.Lock()
+	groups := append([]*jobGroup(nil), startedJobGroups...)
+	startedJobGroupsMu.Unlock()
+	var firstErr error
+	for _, g := range groups {
+		if err := g.shutdown(ctx); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
+}
+
+// StartJobs launches the background ticker jobs in one job group and registers
+// the group for StopJobs. It returns immediately; jobs exit when StopJobs
+// closes their stop channel, each after finishing its in-flight run. Jobs are
+// no-ops when the marketplace is disabled.
+func StartJobs(db *gorm.DB) {
 	if db == nil {
 		return
 	}
+	group := newJobGroup()
+	startedJobGroupsMu.Lock()
+	startedJobGroups = append(startedJobGroups, group)
+	startedJobGroupsMu.Unlock()
 	patrolInterval := jobPatrolIntervalDefault
 	if raw := os.Getenv("MP_PATROL_INTERVAL_MINUTES"); raw != "" {
 		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
@@ -73,27 +144,27 @@ func StartJobs(db *gorm.DB, stop <-chan struct{}) {
 		}
 	}
 
-	go runJobLoop("promote-available", jobPromoteInterval, stop, func() {
+	group.start("promote-available", jobPromoteInterval, func() {
 		if _, err := PromoteAvailable(db, time.Now()); err != nil {
 			common.SysError(common.LogText("marketplace: promote-available job: %s", err.Error()))
 		}
 	})
-	go runJobLoop("canary-promote", jobCanaryInterval, stop, func() {
+	group.start("canary-promote", jobCanaryInterval, func() {
 		if err := promoteCanaryListings(db, time.Now()); err != nil {
 			common.SysError(common.LogText("marketplace: canary-promote job: %s", err.Error()))
 		}
 	})
-	go runJobLoop("patrol-live", patrolInterval, stop, func() {
+	group.start("patrol-live", patrolInterval, func() {
 		if err := patrolLiveListings(db, time.Now()); err != nil {
 			common.SysError(common.LogText("marketplace: patrol-live job: %s", err.Error()))
 		}
 	})
 	// WorkBuddy daily check-in: claims each opted-in channel's daily credit
 	// once per China-local day (the activity resets at CST midnight).
-	go runJobLoop("wb-checkin", time.Hour, stop, func() {
+	group.start("wb-checkin", time.Hour, func() {
 		wbCheckinJob(db, time.Now())
 	})
-	go runJobLoop("reload-calendar", jobCalendarInterval, stop, func() {
+	group.start("reload-calendar", jobCalendarInterval, func() {
 		if _, cal := relayState(); cal != nil {
 			if err := cal.Reload(db); err != nil {
 				common.SysError(common.LogText("marketplace: reload-calendar job: %s", err.Error()))
@@ -102,7 +173,7 @@ func StartJobs(db *gorm.DB, stop <-chan struct{}) {
 	})
 	// 广场 ratios follow the price book's current tier (peak/offpeak) and any
 	// newly effective price version. The sync writes only when a ratio changed.
-	go runJobLoop("sync-plaza-ratios", time.Minute, stop, func() {
+	group.start("sync-plaza-ratios", time.Minute, func() {
 		_, cal := relayState()
 		if err := SyncPlazaModelRatios(db, cal); err != nil {
 			common.SysError(common.LogText("marketplace: sync-plaza-ratios job: %s", err.Error()))
@@ -111,7 +182,7 @@ func StartJobs(db *gorm.DB, stop <-chan struct{}) {
 	// MODEL-CHANNEL-POOL §4: restore plan-channel listings whose quota window
 	// has reset. The job only touches plan_quota_exhausted pauses; other pause
 	// reasons and bans are left alone.
-	go runJobLoop("plan-window-resume", jobPlanWindowInterval, stop, func() {
+	group.start("plan-window-resume", jobPlanWindowInterval, func() {
 		n, err := ResumePlanListings(db, time.Now())
 		if err != nil {
 			common.SysError(common.LogText("marketplace: plan-window-resume job: %s", err.Error()))
@@ -123,7 +194,7 @@ func StartJobs(db *gorm.DB, stop <-chan struct{}) {
 	})
 	// Soft-deleted listings keep their ciphertext for a short grace period so
 	// an in-flight request can still decrypt it. This job wipes it afterwards.
-	go runJobLoop("key-wipe", jobKeyWipeInterval, stop, func() {
+	group.start("key-wipe", jobKeyWipeInterval, func() {
 		n, err := WipeDeletedListingKeys(db, time.Now())
 		if err != nil {
 			common.SysError(common.LogText("marketplace: key-wipe job: %s", err.Error()))
@@ -136,7 +207,7 @@ func StartJobs(db *gorm.DB, stop <-chan struct{}) {
 	// A staged price increase becomes effective after its one-hour delay. The
 	// read paths already honour a due pending value; this job persists it and
 	// writes the audit row.
-	go runJobLoop("model-price-promote", jobKeyWipeInterval, stop, func() {
+	group.start("model-price-promote", jobKeyWipeInterval, func() {
 		n, err := PromotePendingModelMultipliers(db, time.Now())
 		if err != nil {
 			common.SysError(common.LogText("marketplace: model-price-promote job: %s", err.Error()))
@@ -149,7 +220,7 @@ func StartJobs(db *gorm.DB, stop <-chan struct{}) {
 	// P5 derived metrics: aggregate the previous hour's request-derived metrics
 	// into mp_ops_metrics and snapshot the process-local slot counters. Both
 	// writes replace their bucket, so a repeated run is idempotent.
-	go runJobLoop("ops-metrics", jobOpsMetricsInterval, stop, func() {
+	group.start("ops-metrics", jobOpsMetricsInterval, func() {
 		now := time.Now()
 		if err := AggregateOpsMetrics(db, now.Add(-jobOpsMetricsInterval)); err != nil {
 			common.SysError(common.LogText("marketplace: ops-metrics aggregate job: %s", err.Error()))
@@ -177,7 +248,9 @@ func slotStats() (map[string]int64, bool) {
 
 // runJobLoop runs fn on every tick of interval until stop is closed. Each
 // invocation is wrapped in a recover so a panic in one run never kills the
-// ticker or the process.
+// ticker or the process. Once stop is closed no new run starts — the loop
+// exits after the in-flight run (if any) completes, which is what lets
+// shutdown drain a job mid-round without killing it mid-write.
 func runJobLoop(name string, interval time.Duration, stop <-chan struct{}, fn func()) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
@@ -186,6 +259,13 @@ func runJobLoop(name string, interval time.Duration, stop <-chan struct{}, fn fu
 		case <-stop:
 			return
 		case <-ticker.C:
+			// stop may already be closed while a tick was queued; never start
+			// a new run in that case.
+			select {
+			case <-stop:
+				return
+			default:
+			}
 			func() {
 				defer func() {
 					if r := recover(); r != nil {

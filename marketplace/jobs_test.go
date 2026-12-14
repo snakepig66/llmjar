@@ -2,11 +2,13 @@ package marketplace
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -491,4 +493,86 @@ func TestJobsFingerprintStreakSkipsUnchecked(t *testing.T) {
 	consecutive, err = consecutiveFingerprintMismatches(db, listing.ID)
 	require.NoError(t, err)
 	assert.Equal(t, 2, consecutive)
+}
+
+// TestJobGroupShutdownWaitsForInflightRun pins the graceful-deploy contract:
+// shutdown blocks while a job run is in flight, the run completes normally,
+// and no new run starts after stop is closed.
+func TestJobGroupShutdownWaitsForInflightRun(t *testing.T) {
+	g := newJobGroup()
+	var runs atomic.Int32
+	started := make(chan struct{})
+	release := make(chan struct{})
+	g.start("slow-job", 10*time.Millisecond, func() {
+		if runs.Add(1) == 1 {
+			close(started)
+			<-release
+		}
+	})
+
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the first job run never started")
+	}
+
+	done := make(chan error, 1)
+	go func() { done <- g.shutdown(context.Background()) }()
+
+	select {
+	case err := <-done:
+		t.Fatalf("shutdown returned while a run was in flight: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	close(release)
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("shutdown did not return after the in-flight run completed")
+	}
+
+	final := runs.Load()
+	time.Sleep(50 * time.Millisecond)
+	assert.Equal(t, final, runs.Load(), "no new run may start after stop is closed")
+	assert.EqualValues(t, 1, final, "the blocked first run is the only run that executed")
+}
+
+// TestJobGroupShutdownTimeout covers the bounded-wait path: a job that
+// outlives the shutdown deadline makes shutdown return the context error
+// instead of blocking the deploy forever, and a repeated shutdown is safe.
+func TestJobGroupShutdownTimeout(t *testing.T) {
+	g := newJobGroup()
+	started := make(chan struct{})
+	release := make(chan struct{})
+	g.start("stuck-job", time.Millisecond, func() {
+		close(started)
+		<-release
+	})
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the job run never started")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	err := g.shutdown(ctx)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+
+	close(release)
+	require.Eventually(t, func() bool {
+		done := make(chan error, 1)
+		go func() { done <- g.shutdown(context.Background()) }()
+		select {
+		case err := <-done:
+			return err == nil
+		case <-time.After(2 * time.Second):
+			return false
+		}
+	}, 5*time.Second, 20*time.Millisecond, "once the stuck run finishes, shutdown completes")
+
+	// Closing the group a second time must not panic on the shared channel.
+	require.NoError(t, g.shutdown(context.Background()))
 }
