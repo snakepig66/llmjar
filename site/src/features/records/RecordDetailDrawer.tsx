@@ -15,6 +15,7 @@ import { CopyButton } from '@/features/market/copy-button'
 import { shareRecordQuery, type ShareRecordDetail } from '@/features/seller/api'
 
 import { getFirstTokenColor, getTotalLatencyColor } from './latency-colors'
+import { SellerRouteActions } from './SellerRouteActions'
 
 const text = copy.pages.records.detail
 
@@ -108,6 +109,17 @@ export function RecordDetailContent({ detail, view }: RecordDetailContentProps) 
   const sellerRecord = detail as ShareRecordDetail
   const record = buyer ? buyerRecord : sellerRecord
   const raw = detail.retry_chain?.trim() ?? ''
+  // Quick seller-routing actions need a live key behind the record; the token
+  // id is optional in the API shape, so narrow it once here. A truthy check
+  // both narrows the type and excludes deleted/unknown keys (0).
+  const recordTokenId = buyer ? buyerRecord.token_id : undefined
+  const routeTokenId =
+    recordTokenId &&
+    buyerRecord.source !== 'plaza' &&
+    buyerRecord.seller_id > 0 &&
+    buyerRecord.token_name
+      ? recordTokenId
+      : null
 
   return (
     <div className="space-y-7">
@@ -166,6 +178,14 @@ export function RecordDetailContent({ detail, view }: RecordDetailContentProps) 
             label={text.group}
             value={(buyer ? buyerRecord.token_group : sellerRecord.channel_group) || text.dash}
           />
+          {routeTokenId !== null ? (
+            <div className="min-w-0 sm:col-span-2">
+              <dt className="text-ink-3">{text.route.label}</dt>
+              <dd className="mt-1">
+                <SellerRouteActions tokenId={routeTokenId} sellerId={buyerRecord.seller_id} />
+              </dd>
+            </div>
+          ) : null}
           <Info label={text.type} value={record.is_stream ? text.stream : text.nonStream} />
           {record.tier && record.tier !== 'flat' ? (
             <Info label={text.tier} value={text.legacyTier} />
