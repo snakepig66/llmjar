@@ -357,9 +357,14 @@ func TestPublicStatsCallableModels(t *testing.T) {
 
 func TestPublicLiveStats(t *testing.T) {
 	f := newStatsFixture(t)
-	now := time.Now().Truncate(time.Second)
+	// Synthetic clock pinned mid-minute and mid-day: the seeds below sit at
+	// now-3s..now and must all share one minute bucket and one day. A wall
+	// clock in the first seconds of a minute straddles the bucket boundary
+	// and flakes the per-minute assertions.
 	loc := mustShanghai(t)
-	dayStart := time.Date(now.In(loc).Year(), now.In(loc).Month(), now.In(loc).Day(), 0, 0, 0, 0, loc)
+	today := time.Now().In(loc)
+	now := time.Date(today.Year(), today.Month(), today.Day(), 12, 0, 30, 0, loc)
+	dayStart := time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, loc)
 
 	seedLog := func(id int, createdAt time.Time, prompt, completion int, other string) {
 		t.Helper()
