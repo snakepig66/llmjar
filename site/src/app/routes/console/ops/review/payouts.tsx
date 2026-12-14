@@ -328,7 +328,7 @@ function PayoutsContent() {
               <SellerId id={confirming.payout.seller_id} /> ·{' '}
               <span className="tabular-nums">{formatYuan(confirming.payout.amount_micro)}</span>
             </p>
-            <div className="rounded-md border border-line bg-white/70 p-3 text-meta text-ink-2">
+            <div className="rounded-md border border-line bg-surface/70 p-3 text-meta text-ink-2">
               <span className="font-medium text-ink">收款方式：</span>
               {confirming.payout.payout_channel === 'wechat' ? (
                 <span>
@@ -368,7 +368,7 @@ function PayoutsContent() {
             <img
               src={previewQR.qrCode}
               alt="微信收款码"
-              className="max-h-80 max-w-full rounded-md border border-line bg-white p-2 object-contain shadow-sm"
+              className="max-h-80 max-w-full rounded-md border border-line bg-surface p-2 object-contain shadow-sm"
             />
           ) : null}
         </div>
@@ -414,7 +414,7 @@ function PayoutsContent() {
                   setReasonError(null)
                   setActionError(null)
                 }}
-                className="w-full resize-y rounded-md border border-line-strong bg-white/85 backdrop-blur-md px-4 py-3 text-body leading-6 text-ink transition-colors placeholder:text-ink-3 focus:border-brand/60 focus:bg-white focus:outline-none focus:ring-[3px] focus:ring-brand/20"
+                className="w-full resize-y rounded-md border border-line-strong bg-surface/85 backdrop-blur-md px-4 py-3 text-body leading-6 text-ink transition-colors placeholder:text-ink-3 focus:border-brand/60 focus:bg-surface focus:outline-none focus:ring-[3px] focus:ring-brand/20"
               />
             </Field>
             {actionError ? (

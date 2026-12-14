@@ -12,6 +12,7 @@ import { useEffect, useRef } from 'react'
 
 import { copy } from '@/copy'
 import { formatYuan } from '@/lib/money'
+import { readTokenColor, useTheme } from '@/lib/theme'
 
 import type { UsageDayStat } from '../types'
 
@@ -30,10 +31,17 @@ function tooltipHtml(item: UsageDayStat): string {
 /** Seven-day request trend area curve, rendered on demand. */
 export function UsageChart({ items }: { items: UsageDayStat[] }) {
   const hostRef = useRef<HTMLDivElement | null>(null)
+  const { dark } = useTheme()
 
   useEffect(() => {
     const host = hostRef.current
     if (!host) return
+
+    const surface = readTokenColor('--color-surface', '#ffffff')
+    const line = readTokenColor('--color-line', '#e2e8f0')
+    const subtle = readTokenColor('--color-bg-subtle', '#eef2f8')
+    const ink3 = readTokenColor('--color-ink-3', '#64748b')
+    const brand = readTokenColor('--color-brand', '#3b5bff')
 
     let chart: EChartsType | null = null
     try {
@@ -65,14 +73,14 @@ export function UsageChart({ items }: { items: UsageDayStat[] }) {
           boundaryGap: false,
           data: items.map((item) => item.date.slice(5)),
           axisTick: { show: false },
-          axisLine: { lineStyle: { color: '#e2e8f0' } },
-          axisLabel: { color: '#64748b', fontSize: 12 },
+          axisLine: { lineStyle: { color: line } },
+          axisLabel: { color: ink3, fontSize: 12 },
         },
         yAxis: {
           type: 'value',
           minInterval: 1,
-          axisLabel: { color: '#64748b', fontSize: 12 },
-          splitLine: { lineStyle: { color: '#eef2f8', type: [3, 3] } },
+          axisLabel: { color: ink3, fontSize: 12 },
+          splitLine: { lineStyle: { color: subtle, type: [3, 3] } },
         },
         series: [
           {
@@ -83,8 +91,8 @@ export function UsageChart({ items }: { items: UsageDayStat[] }) {
             symbolSize: 6,
             showSymbol: false,
             data: items.map((item) => item.requests),
-            lineStyle: { width: 2.5, color: '#3b5bff' },
-            itemStyle: { color: '#3b5bff', borderColor: '#ffffff', borderWidth: 2 },
+            lineStyle: { width: 2.5, color: brand },
+            itemStyle: { color: brand, borderColor: surface, borderWidth: 2 },
             areaStyle: {
               color: {
                 type: 'linear',
@@ -117,7 +125,7 @@ export function UsageChart({ items }: { items: UsageDayStat[] }) {
       chart?.dispose()
       chart = null
     }
-  }, [items])
+  }, [items, dark])
 
   return (
     <div

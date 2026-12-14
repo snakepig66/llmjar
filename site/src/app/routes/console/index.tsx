@@ -129,7 +129,7 @@ function ConsoleOverviewPage() {
                   </div>
                   <Link
                     to="/console/wallet"
-                    className="inline-flex h-8 shrink-0 items-center rounded-full border border-white/25 bg-white/15 px-3.5 text-meta font-medium text-white backdrop-blur-sm transition-colors hover:bg-white/25"
+                    className="inline-flex h-8 shrink-0 items-center rounded-full border border-white/25 bg-surface/15 px-3.5 text-meta font-medium text-white backdrop-blur-sm transition-colors hover:bg-surface/25"
                   >
                     {copy.pages.consoleWallet.recharge.title}
                   </Link>

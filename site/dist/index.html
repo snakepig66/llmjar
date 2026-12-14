@@ -12,7 +12,49 @@
     />
     <meta name="theme-color" content="#3b5bff" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=3623b01a" />
-    <script type="module" crossorigin src="/assets/index-Bv9oxebQ.js"></script>
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="canonical" href="https://llmjar.com/" />
+
+    <!-- Open Graph: link previews in chat apps and social feeds. -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="LLM Jar" />
+    <meta property="og:url" content="https://llmjar.com/" />
+    <meta property="og:title" content="LLM Jar：同一个 Key，调用全网大模型" />
+    <meta
+      property="og:description"
+      content="价格、可用率摆在同一张表里，按量结算，失败不收费。支持 Claude Code、Cursor 与 OpenAI 兼容接入。"
+    />
+    <meta property="og:image" content="https://llmjar.com/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:locale" content="zh_CN" />
+
+    <!-- Twitter / X card. -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="LLM Jar：同一个 Key，调用全网大模型" />
+    <meta
+      name="twitter:description"
+      content="价格、可用率摆在同一张表里，按量结算，失败不收费。支持 Claude Code、Cursor 与 OpenAI 兼容接入。"
+    />
+    <meta name="twitter:image" content="https://llmjar.com/og-image.png" />
+    <script>
+      // Apply the persisted theme before first paint to avoid a light flash.
+      // Keep in sync with src/lib/theme.ts (storage key and values).
+      ;(function () {
+        try {
+          var stored = localStorage.getItem('llmjar-theme')
+          var dark =
+            stored === 'dark' ||
+            ((stored === null || stored === 'system') &&
+              window.matchMedia('(prefers-color-scheme: dark)').matches)
+          if (dark) document.documentElement.classList.add('dark')
+        } catch (error) {
+          // Private modes may block storage; fall back to the light theme.
+        }
+      })()
+    </script>
+    <script type="module" crossorigin src="/assets/index-C5CIXjwH.js"></script>
     <link rel="modulepreload" crossorigin href="/assets/rolldown-runtime-BWaJ3C7D.js">
     <link rel="modulepreload" crossorigin href="/assets/react-CaKr0epQ.js">
     <link rel="modulepreload" crossorigin href="/assets/jsx-runtime-lTuChwRC.js">
@@ -31,14 +73,14 @@
     <link rel="modulepreload" crossorigin href="/assets/bundle-mjs-CdK3cBzO.js">
     <link rel="modulepreload" crossorigin href="/assets/tslib.es6-DtzkAWYk.js">
     <link rel="modulepreload" crossorigin href="/assets/dist-CrOuVC3G.js">
-    <link rel="modulepreload" crossorigin href="/assets/copy-Bv89g9Tw.js">
+    <link rel="modulepreload" crossorigin href="/assets/copy-Dr5ixa3z.js">
     <link rel="modulepreload" crossorigin href="/assets/money-Fi5LwSr2.js">
-    <link rel="modulepreload" crossorigin href="/assets/ui-DtLfpXnk.js">
-    <link rel="modulepreload" crossorigin href="/assets/api-89a5C0Uf.js">
-    <link rel="modulepreload" crossorigin href="/assets/auth-C7MBj9H4.js">
+    <link rel="modulepreload" crossorigin href="/assets/ui-BsM0xE-L.js">
+    <link rel="modulepreload" crossorigin href="/assets/api-vhQYbriy.js">
+    <link rel="modulepreload" crossorigin href="/assets/auth-D4djyDqG.js">
     <link rel="modulepreload" crossorigin href="/assets/format-hRHgbjJe.js">
     <link rel="modulepreload" crossorigin href="/assets/schemas-oXCJIoUk.js">
-    <link rel="stylesheet" crossorigin href="/assets/index-JSGcCTHC.css">
+    <link rel="stylesheet" crossorigin href="/assets/index-DUtbamvs.css">
   </head>
   <body>
     <div id="root"></div>

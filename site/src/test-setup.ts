@@ -19,3 +19,22 @@ if (typeof Element !== 'undefined') {
     configurable: true,
   })
 }
+
+// jsdom does not implement matchMedia; the theme system and any responsive
+// hooks need a working media-query stub defaulting to the light theme.
+if (typeof window !== 'undefined' && typeof window.matchMedia !== 'function') {
+  Object.defineProperty(window, 'matchMedia', {
+    value: (query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addListener: noop,
+      removeListener: noop,
+      addEventListener: noop,
+      removeEventListener: noop,
+      dispatchEvent: () => false,
+    }),
+    writable: true,
+    configurable: true,
+  })
+}

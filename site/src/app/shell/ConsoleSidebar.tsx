@@ -1,7 +1,10 @@
 import { Link, useRouterState } from '@tanstack/react-router'
 import { useEffect, useState, type ReactNode } from 'react'
 
+import { copy } from '@/copy'
 import { cn } from '@/lib/cn'
+
+import { ThemeToggle } from './ThemeToggle'
 
 export interface ConsoleNavItem {
   to: string
@@ -341,8 +344,8 @@ function SidebarNavLink({
   const className = cn(
     'group flex h-9 items-center gap-2.5 rounded-[10px] px-3 text-body transition-[color,background-color,box-shadow]',
     active
-      ? 'bg-white font-medium text-brand-ink shadow-[0_1px_3px_rgba(15,23,42,0.07)] ring-1 ring-line/90'
-      : 'text-ink-2 hover:bg-white/75 hover:text-ink',
+      ? 'bg-surface font-medium text-brand-ink shadow-[0_1px_3px_rgba(15,23,42,0.07)] ring-1 ring-line/90'
+      : 'text-ink-2 hover:bg-surface/75 hover:text-ink',
   )
 
   const content = (
@@ -497,6 +500,12 @@ export function ConsoleSidebar({
           </section>
         )
       })}
+      <div className="flex items-center justify-between border-t border-line/60 px-3 pt-3">
+        <span className="text-caption font-medium uppercase tracking-[0.12em] text-ink-3">
+          {copy.nav.themeLabel}
+        </span>
+        <ThemeToggle />
+      </div>
     </nav>
   )
 }

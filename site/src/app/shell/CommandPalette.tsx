@@ -170,7 +170,7 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
         pressedOutsideRef.current = false
       }}
       className={cn(
-        'm-auto w-[min(92dvw,600px)] max-w-none overflow-hidden rounded-2xl border border-line bg-white p-0 text-ink shadow-[0_28px_70px_-14px_rgba(15,23,42,0.24)]',
+        'm-auto w-[min(92dvw,600px)] max-w-none overflow-hidden rounded-2xl border border-line bg-surface p-0 text-ink shadow-[0_28px_70px_-14px_rgba(15,23,42,0.24)]',
         'backdrop:bg-ink/30 backdrop:backdrop-blur-[3px]',
       )}
     >

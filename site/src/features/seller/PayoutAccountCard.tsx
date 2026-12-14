@@ -186,7 +186,7 @@ export function PayoutAccountCard({
             'flex items-center gap-2 rounded-md px-3.5 py-1.5 text-meta font-medium transition-colors',
             channel === 'wechat'
               ? 'bg-brand text-white shadow-sm'
-              : 'text-ink-2 hover:bg-white/70 hover:text-ink',
+              : 'text-ink-2 hover:bg-surface/70 hover:text-ink',
           )}
         >
           <span>{page.accountCard.channelWechat}</span>
@@ -201,7 +201,7 @@ export function PayoutAccountCard({
             'flex items-center gap-2 rounded-md px-3.5 py-1.5 text-meta font-medium transition-colors',
             channel === 'alipay'
               ? 'bg-brand text-white shadow-sm'
-              : 'text-ink-2 hover:bg-white/70 hover:text-ink',
+              : 'text-ink-2 hover:bg-surface/70 hover:text-ink',
           )}
         >
           <span>{page.accountCard.channelAlipay}</span>
@@ -250,7 +250,7 @@ export function PayoutAccountCard({
               />
               {qrCode ? (
                 <div className="flex items-center gap-4">
-                  <div className="relative h-32 w-32 overflow-hidden rounded-lg border border-line bg-white/70 p-1">
+                  <div className="relative h-32 w-32 overflow-hidden rounded-lg border border-line bg-surface/70 p-1">
                     <img
                       src={qrCode}
                       alt="微信收款码预览"

@@ -11,6 +11,7 @@ import { cn } from '@/lib/cn'
 import { Button, Logo, buttonClasses } from '@/ui'
 
 import { CommandPalette, useCommandPaletteShortcut } from './CommandPalette'
+import { ThemeToggle } from './ThemeToggle'
 
 type NavTo = '/' | '/models' | '/docs' | '/leaderboard' | '/share' | '/console'
 
@@ -37,7 +38,7 @@ function NavItem({ to, label, exact = false }: { to: NavTo; label: string; exact
       className={cn(
         'inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-full px-3.5 text-meta font-medium transition-[color,background-color,box-shadow]',
         active
-          ? 'bg-white text-ink shadow-[0_1px_3px_rgba(15,23,42,0.08)] ring-1 ring-line/90'
+          ? 'bg-surface text-ink shadow-[0_1px_3px_rgba(15,23,42,0.08)] ring-1 ring-line/90'
           : 'text-ink-2 hover:text-ink',
       )}
     >
@@ -99,7 +100,7 @@ function SearchTrigger({
       onClick={onClick}
       aria-label="打开全局搜索 (⌘K)"
       className={cn(
-        'inline-flex items-center gap-2 rounded-full border border-line bg-bg-soft/80 text-meta text-ink-3 transition-colors hover:border-line-strong hover:bg-white hover:text-ink',
+        'inline-flex items-center gap-2 rounded-full border border-line bg-bg-soft/80 text-meta text-ink-3 transition-colors hover:border-line-strong hover:bg-surface hover:text-ink',
         compact ? 'h-9 px-3' : 'h-8 px-3',
       )}
     >
@@ -108,7 +109,7 @@ function SearchTrigger({
         <path d="m13.5 13.5 3.5 3.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
       </svg>
       <span className="hidden xl:inline whitespace-nowrap">快速搜索</span>
-      <kbd className="rounded bg-white px-1.5 py-0.5 font-sans text-[11px] font-medium leading-none text-ink-3 ring-1 ring-line">
+      <kbd className="rounded bg-surface px-1.5 py-0.5 font-sans text-[11px] font-medium leading-none text-ink-3 ring-1 ring-line">
         ⌘K
       </kbd>
     </button>
@@ -200,6 +201,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             ) : null}
 
             <SearchTrigger onClick={() => palette.setOpen(true)} />
+            <ThemeToggle />
 
             {isLoggedIn ? (
               <div className="flex items-center gap-1 pl-0.5">
@@ -242,6 +244,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           {/* Mobile / Tablet compact bar */}
           <div className="pill-nav-shell flex items-center gap-1.5 rounded-full p-1 lg:hidden">
             <SearchTrigger compact onClick={() => palette.setOpen(true)} />
+            <ThemeToggle />
             {isLoggedIn ? <NotificationBell /> : null}
             <button
               type="button"
@@ -299,7 +302,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     <Link
                       to="/login"
                       onClick={() => setMenuOpen(false)}
-                      className="inline-flex h-9 flex-1 items-center justify-center rounded-full border border-line bg-white px-3 text-body font-medium text-ink-2 transition-colors hover:text-ink"
+                      className="inline-flex h-9 flex-1 items-center justify-center rounded-full border border-line bg-surface px-3 text-body font-medium text-ink-2 transition-colors hover:text-ink"
                     >
                       {copy.nav.login}
                     </Link>
@@ -322,7 +325,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       <main className="flex-1 overflow-x-clip">{children}</main>
 
-      <footer className="border-t border-line bg-white/70">
+      <footer className="border-t border-line bg-surface/70">
         <div className="mx-auto flex max-w-[1240px] flex-col gap-3 px-5 py-8 text-meta text-ink-3 sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
             <span>{copy.footer.copyright}</span>

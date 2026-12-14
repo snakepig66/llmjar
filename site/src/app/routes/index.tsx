@@ -132,7 +132,7 @@ export function HomePage() {
       <section className="relative overflow-hidden">
         <div className="relative mx-auto w-full max-w-[1240px] px-5 pb-14 pt-12 sm:px-6 sm:pb-16 sm:pt-16 lg:pt-20">
           <div className="mx-auto max-w-[840px] text-center">
-            <div className="inline-flex items-center gap-2 rounded-full border border-line bg-white/90 px-3.5 py-1 text-caption font-medium text-ink-2 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+            <div className="inline-flex items-center gap-2 rounded-full border border-line bg-surface/90 px-3.5 py-1 text-caption font-medium text-ink-2 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
               <span className="text-brand" aria-hidden="true">✦</span>
               <span>{home.kicker} · 失败不计费</span>
             </div>
@@ -165,7 +165,7 @@ export function HomePage() {
             </div>
 
             {statItems.length > 0 ? (
-              <div className="mx-auto mt-8 inline-flex flex-wrap items-center justify-center gap-x-8 gap-y-3 rounded-full border border-line bg-white/90 px-6 py-2.5 shadow-[0_2px_10px_rgba(15,23,42,0.04)]">
+              <div className="mx-auto mt-8 inline-flex flex-wrap items-center justify-center gap-x-8 gap-y-3 rounded-full border border-line bg-surface/90 px-6 py-2.5 shadow-[0_2px_10px_rgba(15,23,42,0.04)]">
                 {statItems.map((item) => (
                   <div key={item.label} className="flex items-baseline gap-2">
                     <div className="text-title font-semibold tracking-tight tabular-nums text-brand-ink">
@@ -185,7 +185,7 @@ export function HomePage() {
               <div className="flex min-w-0 flex-col gap-4">
                 <RoutingTopologyDiagram />
 
-                <div className="flex min-w-0 flex-1 flex-col rounded-2xl border border-line bg-[#f8fafd] p-2.5">
+                <div className="flex min-w-0 flex-1 flex-col rounded-2xl border border-line bg-bg-soft p-2.5">
                   <div className="flex items-center justify-between gap-3 px-2 py-1">
                     <span className="shrink-0 text-caption font-medium text-ink-3">
                       {home.baseUrlLabel}
@@ -209,7 +209,7 @@ export function HomePage() {
               </div>
 
               {/* Right: Live Model Ticker Panel */}
-              <div className="flex min-w-0 flex-col justify-between rounded-2xl border border-line bg-[#fafcff] p-4 sm:p-5">
+              <div className="flex min-w-0 flex-col justify-between rounded-2xl border border-line bg-bg-soft p-4 sm:p-5">
                 <div>
                   <div className="flex items-center justify-between gap-3">
                     <div>
@@ -238,7 +238,7 @@ export function HomePage() {
                       Array.from({ length: 4 }, (_, index) => (
                         <div
                           key={index}
-                          className="h-14 animate-pulse rounded-xl border border-line bg-white"
+                          className="h-14 animate-pulse rounded-xl border border-line bg-surface"
                           aria-hidden="true"
                         />
                       ))
@@ -265,7 +265,7 @@ export function HomePage() {
                             key={model.model}
                             to="/models/$id"
                             params={{ id: model.model }}
-                            className="group flex items-center justify-between gap-3 rounded-xl border border-line bg-white px-3.5 py-2.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-[border-color,box-shadow,transform] hover:-translate-y-0.5 hover:border-brand/35 hover:shadow-[0_10px_24px_-12px_rgba(59,91,255,0.22)]"
+                            className="group flex items-center justify-between gap-3 rounded-xl border border-line bg-surface px-3.5 py-2.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-[border-color,box-shadow,transform] hover:-translate-y-0.5 hover:border-brand/35 hover:shadow-[0_10px_24px_-12px_rgba(59,91,255,0.22)]"
                           >
                             <div className="flex min-w-0 items-center gap-2.5">
                               {logo ? (

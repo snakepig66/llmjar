@@ -355,7 +355,7 @@ function RecordsPage() {
             'inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-[10px] px-4 text-body font-medium transition-colors',
             !isSeller
               ? 'bg-brand text-white shadow-xs'
-              : 'text-ink-2 hover:bg-white/80 hover:text-ink',
+              : 'text-ink-2 hover:bg-surface/80 hover:text-ink',
           )}
         >
           我的调用（消费）
@@ -367,7 +367,7 @@ function RecordsPage() {
             'inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-[10px] px-4 text-body font-medium transition-colors',
             isSeller
               ? 'bg-brand text-white shadow-xs'
-              : 'text-ink-2 hover:bg-white/80 hover:text-ink',
+              : 'text-ink-2 hover:bg-surface/80 hover:text-ink',
           )}
         >
           渠道收益调用（分享）

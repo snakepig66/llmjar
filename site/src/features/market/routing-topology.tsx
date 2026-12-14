@@ -97,14 +97,14 @@ export function RoutingTopologyDiagram() {
   return (
     <div
       ref={root}
-      className="relative overflow-hidden rounded-2xl border border-line bg-[#fafcff] p-4 sm:p-5"
+      className="relative overflow-hidden rounded-2xl border border-line bg-bg-soft p-4 sm:p-5"
     >
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_right,rgb(226_232_240/0.55)_1px,transparent_1px),linear-gradient(to_bottom,rgb(226_232_240/0.55)_1px,transparent_1px)] bg-[size:28px_28px] opacity-65"
       />
       <div className="relative flex flex-col items-center justify-between gap-3 sm:flex-row sm:gap-0">
-        <div className="shrink-0 rounded-xl border border-line bg-white px-3.5 py-2 text-meta font-medium text-ink shadow-[0_2px_8px_rgba(15,23,42,0.05)]">
+        <div className="shrink-0 rounded-xl border border-line bg-surface px-3.5 py-2 text-meta font-medium text-ink shadow-[0_2px_8px_rgba(15,23,42,0.05)]">
           您的应用 Key
         </div>
 
@@ -157,7 +157,7 @@ export function RoutingTopologyDiagram() {
                     ? state.ok
                       ? 'border-brand/60 bg-brand-soft/70 text-brand-ink shadow-[0_0_0_3px_rgba(77,107,254,0.14),0_2px_10px_-2px_rgba(59,91,255,0.45)]'
                       : 'border-danger/60 bg-danger/5 text-danger shadow-[0_0_0_3px_rgba(229,72,77,0.12)]'
-                    : 'border-line bg-white text-ink',
+                    : 'border-line bg-surface text-ink',
                 )}
               >
                 <img

@@ -23,7 +23,7 @@ export function Skeleton({ className }: { className?: string }) {
   return (
     <div
       aria-hidden="true"
-      className={cn('animate-pulse rounded-sm bg-white/80 motion-reduce:animate-none', className)}
+      className={cn('animate-pulse rounded-sm bg-surface/80 motion-reduce:animate-none', className)}
     />
   )
 }
@@ -156,8 +156,8 @@ export function Select({ className, ...props }: SelectHTMLAttributes<HTMLSelectE
   return (
     <select
       className={cn(
-        'h-12 w-full rounded-md border border-line-strong bg-white/85 backdrop-blur-md px-4 text-body text-ink transition-colors',
-        'focus:border-brand/60 focus:bg-white focus:outline-none focus:ring-[3px] focus:ring-brand/20',
+        'h-12 w-full rounded-md border border-line-strong bg-surface/85 backdrop-blur-md px-4 text-body text-ink transition-colors',
+        'focus:border-brand/60 focus:bg-surface focus:outline-none focus:ring-[3px] focus:ring-brand/20',
         'disabled:cursor-not-allowed disabled:bg-bg-subtle disabled:text-ink-3',
         className,
       )}
@@ -192,9 +192,9 @@ export function TextArea({
     <textarea
       aria-invalid={invalid || undefined}
       className={cn(
-        'w-full resize-y rounded-md border border-line-strong bg-white/85 backdrop-blur-md px-4 py-3 text-body leading-6 text-ink transition-colors',
+        'w-full resize-y rounded-md border border-line-strong bg-surface/85 backdrop-blur-md px-4 py-3 text-body leading-6 text-ink transition-colors',
         'placeholder:text-ink-3',
-        'focus:border-brand/60 focus:bg-white focus:outline-none focus:ring-[3px] focus:ring-brand/20',
+        'focus:border-brand/60 focus:bg-surface focus:outline-none focus:ring-[3px] focus:ring-brand/20',
         'disabled:cursor-not-allowed disabled:bg-bg-subtle disabled:text-ink-3',
         'aria-[invalid=true]:border-danger aria-[invalid=true]:focus:ring-danger/10',
         className,
@@ -216,7 +216,7 @@ export function Notice({
   className?: string
 }) {
   const tones = {
-    neutral: 'border-line bg-white/75 text-ink-3 backdrop-blur-md',
+    neutral: 'border-line bg-surface/75 text-ink-3 backdrop-blur-md',
     warning: 'border-warn/25 bg-warn/10 text-warn',
     brand: 'border-brand/25 bg-brand-soft text-brand-ink',
   }

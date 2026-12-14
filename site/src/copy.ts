@@ -25,6 +25,9 @@ export const copy = {
     login: '登录',
     register: '注册',
     logout: '退出登录',
+    themeToDark: '切换到深色模式',
+    themeToLight: '切换到浅色模式',
+    themeLabel: '外观',
   },
 
   notifications: {

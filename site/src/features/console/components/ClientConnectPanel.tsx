@@ -122,7 +122,7 @@ export function ClientConnectPanel({
             id="config-model-select"
             value={activeModel}
             onChange={(e) => setActiveModel(e.target.value)}
-            className="rounded border border-line bg-white/70 px-2 py-1 font-mono text-meta text-ink focus:border-brand/60 focus:outline-none"
+            className="rounded border border-line bg-surface/70 px-2 py-1 font-mono text-meta text-ink focus:border-brand/60 focus:outline-none"
           >
             {availableModels.map((m) => (
               <option key={m} value={m}>

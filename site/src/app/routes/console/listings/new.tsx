@@ -255,7 +255,7 @@ function ModeCheck({ checked }: { checked: boolean }) {
         'ml-auto grid h-5 w-5 shrink-0 place-items-center rounded-full border text-[11px] leading-none',
         checked
           ? 'border-brand bg-brand text-white'
-          : 'border-line bg-white/80 text-transparent',
+          : 'border-line bg-surface/80 text-transparent',
       )}
     >
       ✓
@@ -923,10 +923,10 @@ export function NewListingPage() {
                     'flex items-center gap-3.5 rounded-xl border p-4 text-left transition-colors',
                     !isWB
                       ? 'border-brand bg-brand-soft'
-                      : 'border-line bg-white/85 hover:border-brand/50 hover:bg-white',
+                      : 'border-line bg-surface/85 hover:border-brand/50 hover:bg-surface',
                   )}
                 >
-                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-line bg-white text-ink-2">
+                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-line bg-surface text-ink-2">
                     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
                       <circle cx="5.5" cy="10.5" r="3" stroke="currentColor" strokeWidth="1.4" />
                       <path
@@ -955,7 +955,7 @@ export function NewListingPage() {
                     'flex items-center gap-3.5 rounded-xl border p-4 text-left transition-colors',
                     isWB
                       ? 'border-brand bg-brand-soft'
-                      : 'border-line bg-white/85 hover:border-brand/50 hover:bg-white',
+                      : 'border-line bg-surface/85 hover:border-brand/50 hover:bg-surface',
                   )}
                 >
                   <img
@@ -1072,7 +1072,7 @@ export function NewListingPage() {
                     spellCheck={false}
                     placeholder={page.key.placeholder}
                     aria-invalid={Boolean(form.formState.errors.api_keys) || undefined}
-                    className="w-full rounded-md border border-line-strong bg-white/85 backdrop-blur-md px-4 py-3 font-mono text-body text-ink transition-colors placeholder:text-ink-3 focus:border-brand/60 focus:bg-white focus:outline-none focus:ring-[3px] focus:ring-brand/20 aria-[invalid=true]:border-danger"
+                    className="w-full rounded-md border border-line-strong bg-surface/85 backdrop-blur-md px-4 py-3 font-mono text-body text-ink transition-colors placeholder:text-ink-3 focus:border-brand/60 focus:bg-surface focus:outline-none focus:ring-[3px] focus:ring-brand/20 aria-[invalid=true]:border-danger"
                     {...form.register('api_keys')}
                   />
                 </Field>
@@ -1088,7 +1088,7 @@ export function NewListingPage() {
                 </div>
                 {keys.length > 0 ? (
                   <div className="mt-3 space-y-2">
-                    <div className="divide-y divide-line rounded-md border border-line bg-white/70">
+                    <div className="divide-y divide-line rounded-md border border-line bg-surface/70">
                       {keys.map((k) => {
                         const probe = keyProbes[k]
                         const isOk = probe?.key_valid
@@ -1507,7 +1507,7 @@ export function NewListingPage() {
                           rows={3}
                           spellCheck={false}
                           placeholder={'X-Custom-Header: value'}
-                          className="w-full rounded-md border border-line-strong bg-white/85 backdrop-blur-md px-4 py-3 font-mono text-body text-ink transition-colors placeholder:text-ink-3 focus:border-brand/60 focus:bg-white focus:outline-none focus:ring-[3px] focus:ring-brand/20 aria-[invalid=true]:border-danger"
+                          className="w-full rounded-md border border-line-strong bg-surface/85 backdrop-blur-md px-4 py-3 font-mono text-body text-ink transition-colors placeholder:text-ink-3 focus:border-brand/60 focus:bg-surface focus:outline-none focus:ring-[3px] focus:ring-brand/20 aria-[invalid=true]:border-danger"
                           {...form.register('headers')}
                         />
                       </Field>

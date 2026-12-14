@@ -15,7 +15,7 @@ const variants: Record<ButtonVariant, string> = {
   ghost: 'text-ink-2 hover:bg-bg-soft hover:text-ink',
   /* Destructive only: crisp red type and tint on white, never a loud block. */
   danger:
-    'border border-danger/25 bg-white text-danger hover:border-danger/45 hover:bg-danger/5 active:bg-danger/10',
+    'border border-danger/25 bg-surface text-danger hover:border-danger/45 hover:bg-danger/5 active:bg-danger/10',
   link: 'h-auto px-0 text-brand underline-offset-4 hover:text-brand-hover hover:underline',
 }
 

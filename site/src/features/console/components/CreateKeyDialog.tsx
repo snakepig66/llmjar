@@ -376,7 +376,7 @@ export function CreateKeyDialog({
                     )}
                   >
                     {keyType === 'standard' ? (
-                      <span className="h-1.5 w-1.5 rounded-full bg-white" />
+                      <span className="h-1.5 w-1.5 rounded-full bg-surface" />
                     ) : null}
                   </span>
                 </div>
@@ -411,7 +411,7 @@ export function CreateKeyDialog({
                     )}
                   >
                     {keyType === 'shared' ? (
-                      <span className="h-1.5 w-1.5 rounded-full bg-white" />
+                      <span className="h-1.5 w-1.5 rounded-full bg-surface" />
                     ) : null}
                   </span>
                 </div>
@@ -503,7 +503,7 @@ export function CreateKeyDialog({
               >
                 <select
                   id="create-key-copy-from"
-                  className="h-11 w-full rounded-md border border-line-strong bg-white/85 backdrop-blur-md px-3 text-body text-ink"
+                  className="h-11 w-full rounded-md border border-line-strong bg-surface/85 backdrop-blur-md px-3 text-body text-ink"
                   value={copyFrom}
                   onChange={(event) => applyCopySettings(event.target.value)}
                 >
@@ -617,7 +617,7 @@ export function CreateKeyDialog({
                     id="create-key-allow-ips"
                     rows={3}
                     spellCheck={false}
-                    className="w-full resize-y rounded-md border border-line-strong bg-white/85 backdrop-blur-md px-3 py-2 font-mono text-meta text-ink transition-colors placeholder:text-ink-3 focus:border-brand/60 focus:bg-white focus:outline-none focus:ring-[3px] focus:ring-brand/20"
+                    className="w-full resize-y rounded-md border border-line-strong bg-surface/85 backdrop-blur-md px-3 py-2 font-mono text-meta text-ink transition-colors placeholder:text-ink-3 focus:border-brand/60 focus:bg-surface focus:outline-none focus:ring-[3px] focus:ring-brand/20"
                     placeholder={dialogCopy.allowIps.placeholder}
                     value={allowIps}
                     onChange={(event) => setAllowIps(event.target.value)}
@@ -658,7 +658,7 @@ function ScopeButton({
       onClick={onClick}
       className={cn(
         'rounded-sm px-3 py-1.5 text-meta transition-colors',
-        active ? 'bg-white/90 font-medium text-brand-ink shadow-sm' : 'text-ink-3 hover:text-ink',
+        active ? 'bg-surface/90 font-medium text-brand-ink shadow-sm' : 'text-ink-3 hover:text-ink',
       )}
     >
       {label}

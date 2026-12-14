@@ -22,9 +22,9 @@ export interface SelectProps
 
 /* Same bed, focus ring and disabled treatment as Input. */
 const selectBase = cn(
-  'h-12 w-full cursor-pointer appearance-none rounded-md border border-line bg-white px-4 pr-10 text-body text-ink shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-[color,background-color,border-color,box-shadow]',
+  'h-12 w-full cursor-pointer appearance-none rounded-md border border-line bg-surface px-4 pr-10 text-body text-ink shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-[color,background-color,border-color,box-shadow]',
   'hover:border-line-strong',
-  'focus:border-brand focus:bg-white focus:outline-none focus:ring-[3px] focus:ring-brand/15',
+  'focus:border-brand focus:bg-surface focus:outline-none focus:ring-[3px] focus:ring-brand/15',
   'disabled:cursor-not-allowed disabled:bg-bg-soft disabled:text-ink-3',
   'aria-[invalid=true]:border-danger aria-[invalid=true]:focus:ring-danger/10',
 )

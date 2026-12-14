@@ -242,7 +242,7 @@ function ShareRecordsPage() {
         <Link
           to="/console/records"
           search={{ preset: '7d', page: 1, page_size: 20 }}
-          className="inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-[10px] px-4 text-body font-medium text-ink-2 transition-colors hover:bg-white/80 hover:text-ink"
+          className="inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-[10px] px-4 text-body font-medium text-ink-2 transition-colors hover:bg-surface/80 hover:text-ink"
         >
           我的调用（消费）
         </Link>

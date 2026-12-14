@@ -286,7 +286,7 @@ export function WalletPage() {
                 onClick={() => selectKind(tab)}
                 className={
                   kind === tab
-                    ? 'rounded-md bg-white/90 px-3 py-1.5 text-meta font-medium text-brand-ink shadow-2xs dark:bg-slate-800 dark:text-white'
+                    ? 'rounded-md bg-surface/90 px-3 py-1.5 text-meta font-medium text-brand-ink shadow-2xs dark:bg-slate-800 dark:text-white'
                     : 'rounded-md px-3 py-1.5 text-meta text-ink-2 transition-colors hover:text-ink'
                 }
               >
@@ -611,7 +611,7 @@ function RechargePanel() {
                       className={
                         active
                           ? 'rounded-lg border border-brand bg-brand-soft px-3.5 py-1.5 text-meta font-medium text-brand-ink'
-                          : 'rounded-lg border border-line bg-white/70 px-3.5 py-1.5 text-meta text-ink-2 transition-colors hover:border-line-strong hover:text-ink'
+                          : 'rounded-lg border border-line bg-surface/70 px-3.5 py-1.5 text-meta text-ink-2 transition-colors hover:border-line-strong hover:text-ink'
                       }
                     >
                       {option} 元
@@ -671,7 +671,7 @@ function RechargePanel() {
                     className={
                       method === item.type
                         ? 'rounded-full border border-brand bg-brand-soft px-3.5 py-1.5 text-meta font-medium text-brand-ink'
-                        : 'rounded-lg border border-line bg-white/70 px-3.5 py-1.5 text-meta text-ink-2 transition-colors hover:border-line-strong hover:text-ink'
+                        : 'rounded-lg border border-line bg-surface/70 px-3.5 py-1.5 text-meta text-ink-2 transition-colors hover:border-line-strong hover:text-ink'
                     }
                   >
                     {item.name}

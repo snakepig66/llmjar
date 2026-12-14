@@ -79,7 +79,7 @@ export function CodeBlock({ code = '', label, tabs, className }: CodeBlockProps)
                 className={cn(
                   'rounded-sm px-2.5 py-1 text-meta transition-colors',
                   activeKey === tab.key
-                    ? 'bg-white/10 text-white'
+                    ? 'bg-surface/10 text-white'
                     : 'text-white/55 hover:text-white/85',
                 )}
               >
@@ -98,7 +98,7 @@ export function CodeBlock({ code = '', label, tabs, className }: CodeBlockProps)
             'shrink-0 rounded-sm px-2 py-1 text-meta transition-colors',
             state === 'failed'
               ? 'text-[#ff7b72]'
-              : 'text-white/55 hover:bg-white/10 hover:text-white',
+              : 'text-white/55 hover:bg-surface/10 hover:text-white',
           )}
         >
           {buttonLabel}
