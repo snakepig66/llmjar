@@ -77,22 +77,56 @@ curl -s https://llmjar.com/leaderboard | sha256sum
 
 ## 数据库备份
 
+在线热备已自动化：systemd 定时器每 6 小时执行一次 sqlite3 在线备份，
+全程不停机、不锁库（sqlite3 backup API 逐页拷贝，写入方无感知）。
+脚本、服务与定时器单元在仓库 `deploy/backup/` 下：
+
+- `sqlite_backup.py`：备份到 `/opt/llmjar/backups/one-api.db.<时间戳>`，
+  拷贝完成后先 `PRAGMA quick_check` 校验，通过才纳入轮转（保留 14 份，
+  覆盖约 3.5 天历史），坏副本直接丢弃绝不动旧备份；副本已转回
+  rollback-journal 单文件形态，可直接拷走恢复。
+- `llmjar-backup.service` / `llmjar-backup.timer`：oneshot 服务 +
+  6 小时定时器，低 I/O 优先级运行，systemd 保证不并发重入。
+
+安装（首次或脚本更新后）：
+
 ```bash
 ssh <SERVER> '
-  cd /opt/llmjar
-  python3 - <<"PY"
-import sqlite3
-src = sqlite3.connect("one-api.db")
-dst = sqlite3.connect("/opt/llmjar/one-api.db.bak")
-with dst:
-    src.backup(dst)
-src.close(); dst.close()
-PY
-  chown llmjar:llmjar /opt/llmjar/one-api.db.bak
+  set -e
+  mkdir -p /opt/llmjar/backup /opt/llmjar/backups
+  chown -R llmjar:llmjar /opt/llmjar/backups
+'
+scp deploy/backup/sqlite_backup.py <SERVER>:/opt/llmjar/backup/
+scp deploy/backup/llmjar-backup.service deploy/backup/llmjar-backup.timer \
+  <SERVER>:/tmp/
+ssh <SERVER> '
+  set -e
+  mv /tmp/llmjar-backup.service /tmp/llmjar-backup.timer /etc/systemd/system/
+  chown llmjar:llmjar /opt/llmjar/backup/sqlite_backup.py
+  chmod 0755 /opt/llmjar/backup/sqlite_backup.py
+  systemctl daemon-reload
+  systemctl enable --now llmjar-backup.timer
+  systemctl start llmjar-backup.service   # 立即验证一次
+  journalctl -u llmjar-backup -n 5 --no-pager
+  ls -l /opt/llmjar/backups/
 '
 ```
 
-恢复时先停服务，替换 `one-api.db`，确认属主为 `llmjar:llmjar` 后启动。
+验证与巡检：
+
+```bash
+ssh <SERVER> 'systemctl list-timers llmjar-backup.timer; journalctl -u llmjar-backup --since today --no-pager'
+# 校验最新备份完整性
+ssh <SERVER> 'python3 -c "import sqlite3,glob; db=sorted(glob.glob(\"/opt/llmjar/backups/one-api.db.2*\"))[-1]; print(sqlite3.connect(f\"file:{db}?mode=ro\",uri=True).execute(\"PRAGMA quick_check\").fetchone()[0])"'
+```
+
+恢复时先停服务，从 `/opt/llmjar/backups/` 选最新通过校验的副本替换
+`one-api.db`，确认属主为 `llmjar:llmjar` 后启动，并核对关键表行数
+（如 `users`、`channels`、`mp_requests`）与备份时间点的预期一致。
+
+脚本验收测试在 `deploy/backup/sqlite_backup_test.py`（模拟 4 线程并发
+写入下执行备份，断言写入零中断、副本 `integrity_check` 通过、轮转正确），
+本地运行：`python deploy/backup/sqlite_backup_test.py`。
 
 ## 内部网关
 

@@ -1,0 +1,24 @@
+[Unit]
+# Online hot backup of the LLM Jar SQLite database. The sqlite3 backup API
+# copies pages while the gateway keeps serving - the service is NEVER
+# stopped for backups. Verify copy integrity before rotation.
+Description=LLM Jar SQLite online hot backup
+# Must not run when the database file is absent (e.g. host re-provisioned).
+ConditionPathExists=/opt/llmjar/one-api.db
+
+[Service]
+Type=oneshot
+User=llmjar
+Group=llmjar
+ExecStart=/usr/bin/python3 /opt/llmjar/backup/sqlite_backup.py /opt/llmjar/one-api.db /opt/llmjar/backups --keep 14
+# Backups are I/O heavy but not urgent; never let them starve the gateway.
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+# Hardening: the script only needs read access to the database and write
+# access to the backup directory.
+ProtectSystem=full
+ProtectHome=true
+NoNewPrivileges=true
+PrivateTmp=true
+ReadWritePaths=/opt/llmjar/backups

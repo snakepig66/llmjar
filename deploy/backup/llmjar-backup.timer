@@ -1,0 +1,14 @@
+[Unit]
+# Every 6 hours keeps the worst-case data loss window small while the
+# 14-copy rotation covers 3.5 days of history.
+Description=Run the LLM Jar SQLite hot backup every 6 hours
+
+[Timer]
+OnBootSec=15min
+OnUnitActiveSec=6h
+# Splay starts so a reboot after a long outage does not fire instantly.
+RandomizedDelaySec=300
+Persistent=true
+
+[Install]
+WantedBy=timers.target
