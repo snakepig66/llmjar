@@ -72,9 +72,14 @@ export function ModelCard({
           <CapabilityBadges model={model.model} capabilities={model.capabilities} />
         </div>
 
-        {/* Subtitle: Vendor */}
-        <p className="mt-1 text-caption text-ink-3">
+        {/* Subtitle: Vendor + trust signals */}
+        <p className="mt-1 flex items-center gap-1.5 text-caption text-ink-3">
           {vendorLabel(origin, vendorMeta)}
+          {model.official_available ? (
+            <span className="rounded-full bg-brand-soft px-1.5 py-px text-[10px] font-medium text-brand-ink">
+              {copy.pages.models.trust.officialDirect}
+            </span>
+          ) : null}
         </p>
 
         {/* Pricing Rows */}

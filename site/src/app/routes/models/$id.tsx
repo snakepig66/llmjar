@@ -13,6 +13,7 @@ import { AddToKeyMenu } from '@/features/market/AddToKeyMenu'
 import { TrialDrawer } from '@/features/market/TrialDrawer'
 import { capabilitiesOf } from '@/features/market/capabilities'
 import { CodeBlock } from '@/features/market/code-block'
+import { latencyDisplay } from '@/features/market/ModelCardParts'
 import { CopyButton } from '@/features/market/copy-button'
 import { QueryError } from '@/features/market/query-error'
 import { currentBaseUrl } from '@/features/market/url'
@@ -190,6 +191,23 @@ export function ModelDetailPage() {
   const officialOnly =
     data.buyer_price_source === 'official' || data.listing_count === 0
   const channels = data.channels ?? []
+  const trust = copy.pages.models.trust
+  const hasVerifiedChannel = channels.some((channel) => channel.verified)
+  const hasOfficialChannel = channels.some((channel) => channel.kind === 'official')
+  const metrics = data.metrics
+  const success24h =
+    metrics && metrics.success_rate_24h_milli >= 0
+      ? `${(metrics.success_rate_24h_milli / 10).toFixed(1)}%`
+      : null
+  const avgLatency = latencyDisplay(metrics?.latency_ms)
+  const healthTone: 'success' | 'warning' | 'danger' =
+    metrics?.status === 'available' ? 'success' : metrics?.status === 'degraded' ? 'warning' : 'danger'
+  const healthLabel =
+    metrics?.status === 'available'
+      ? trust.healthAvailable
+      : metrics?.status === 'degraded'
+        ? trust.healthDegraded
+        : trust.healthOffline
   const dimensions = [
     { key: 'input_micro_per_mtok' as const, label: page.dimensions.input },
     { key: 'output_micro_per_mtok' as const, label: page.dimensions.output },
@@ -223,6 +241,17 @@ export function ModelDetailPage() {
                 {copy.pages.models.capabilities[key]}
               </Tag>
             ))}
+          </div>
+        ) : null}
+        {hasVerifiedChannel || hasOfficialChannel || success24h || avgLatency || metrics ? (
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            {hasOfficialChannel && !isOfficialVendor(originVendor, vendorMeta) ? (
+              <Tag tone="brand">{trust.officialDirect}</Tag>
+            ) : null}
+            {hasVerifiedChannel ? <Tag tone="success">{trust.verified}</Tag> : null}
+            {success24h ? <Tag tone="neutral">{trust.success24h(success24h)}</Tag> : null}
+            {avgLatency ? <Tag tone="neutral">{trust.avgLatency(avgLatency)}</Tag> : null}
+            {metrics ? <Tag tone={healthTone}>{healthLabel}</Tag> : null}
           </div>
         ) : null}
       </header>

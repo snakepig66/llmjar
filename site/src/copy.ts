@@ -604,6 +604,15 @@ console.log(resp.choices[0].message.content);`,
       officialChannel: '官方渠道',
       officialPrice: '价格',
       skeleton: '正在读取行情',
+      trust: {
+        verified: '已验真',
+        officialDirect: '官方直连',
+        success24h: (value: string) => `24h 成功率 ${value}`,
+        avgLatency: (value: string) => `24h 平均延迟 ${value}`,
+        healthAvailable: '通道健康',
+        healthDegraded: '通道波动',
+        healthOffline: '通道离线',
+      },
     },
 
     modelDetail: {
