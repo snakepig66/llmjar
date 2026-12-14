@@ -1,16 +1,9 @@
 import type { ReactNode } from 'react'
 
+import { copy } from '@/copy'
 import { cn } from '@/lib/cn'
 
 import { Button } from './button'
-
-/* TODO: move these labels into copy.ts when the shared copy file is touched. */
-const labels = {
-  save: '保存',
-  saving: '正在保存',
-  cancel: '取消',
-  dirty: '有未保存的更改',
-}
 
 export interface SaveBarProps {
   /** Whether there are unsaved changes. Save is disabled when false. */
@@ -40,15 +33,15 @@ export function SaveBar({
   onSave,
   onCancel,
   hint,
-  saveLabel = labels.save,
-  savingLabel = labels.saving,
-  cancelLabel = labels.cancel,
+  saveLabel = copy.common.save,
+  savingLabel = copy.common.saving,
+  cancelLabel = copy.common.cancel,
   saveDisabled = false,
   cancelDisabled = false,
   fixed = false,
   className,
 }: SaveBarProps) {
-  const status = hint ?? (saving ? savingLabel : dirty ? labels.dirty : null)
+  const status = hint ?? (saving ? savingLabel : dirty ? copy.common.unsavedChanges : null)
   const canSave = dirty && !saving && !saveDisabled
 
   return (

@@ -1,5 +1,6 @@
 import { forwardRef, useState, type InputHTMLAttributes } from 'react'
 
+import { copy } from '@/copy'
 import { cn } from '@/lib/cn'
 
 export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
@@ -51,8 +52,7 @@ export const PasswordInput = forwardRef<HTMLInputElement, PasswordInputProps>(
         />
         <button
           type="button"
-          // TODO: move these two labels into copy.ts when the page layer touches forms.
-          aria-label={visible ? '隐藏密码' : '显示密码'}
+          aria-label={visible ? copy.common.hidePassword : copy.common.showPassword}
           aria-pressed={visible}
           onClick={() => setVisible((current) => !current)}
           className="absolute right-2 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-full text-ink-3 transition-colors hover:bg-brand-soft/70 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"

@@ -93,9 +93,7 @@ function AccountPage() {
               {passwordCopy.title}
             </h2>
             <p className="mt-1.5 text-meta leading-6 text-ink-3">
-              {mode === 'password'
-                ? passwordCopy.hint
-                : '通过已绑定邮箱接收 6 位验证码直接设定新密码，免输入旧密码。'}
+              {mode === 'password' ? passwordCopy.hint : passwordCopy.emailModeHint}
             </p>
           </div>
           <div className="inline-flex rounded-lg border border-line bg-surface/60 p-1 text-meta">
@@ -165,7 +163,7 @@ function IdentityRows({ profile }: { profile: SelfProfile }) {
         <dd className="mt-0.5 break-all text-ink">{displayName}</dd>
       </div>
       <div>
-        <dt className="text-meta text-ink-3">绑定邮箱</dt>
+        <dt className="text-meta text-ink-3">{page.identity.boundEmail}</dt>
         <dd className="mt-0.5 break-all text-ink">{email}</dd>
       </div>
       <p className="text-meta leading-6 text-ink-3 sm:col-span-3">
@@ -326,7 +324,7 @@ function EmailPasswordForm({ email }: { email?: string }) {
       toast.show({ title: passwordCopy.codeSent, tone: 'success' })
     } catch (error) {
       toast.show({
-        title: error instanceof ApiError ? error.message : '发送验证码失败',
+        title: error instanceof ApiError ? error.message : passwordCopy.sendCodeFailed,
         tone: 'error',
       })
     } finally {
