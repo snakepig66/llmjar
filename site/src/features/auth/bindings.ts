@@ -16,6 +16,7 @@
 
 import { copy } from '@/copy'
 import { ApiError, api } from '@/lib/api'
+import { assignWindowLocation } from '@/lib/navigation'
 
 import { rememberOAuthRedirect, type SystemStatus } from './api'
 
@@ -146,7 +147,7 @@ async function startBind(provider: BindableProvider, password: string): Promise<
     url.searchParams.set('redirect_uri', `${window.location.origin}/oauth/github`)
     url.searchParams.set('state', flow.flow_token)
     url.searchParams.set('scope', 'user:email')
-    window.location.assign(url.toString())
+    assignWindowLocation(url.toString())
     return
   }
 
@@ -156,7 +157,7 @@ async function startBind(provider: BindableProvider, password: string): Promise<
   url.searchParams.set('response_type', 'code')
   url.searchParams.set('scope', providerInfo!.scopes || 'openid email profile')
   url.searchParams.set('state', flow.flow_token)
-  window.location.assign(url.toString())
+  assignWindowLocation(url.toString())
 }
 
 export const startGithubBind = (password: string) => startBind('github', password)
