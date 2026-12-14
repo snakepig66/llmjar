@@ -330,6 +330,9 @@ export function AppShell({ children }: { children: ReactNode }) {
             {icp ? <span>{copy.footer.icp}</span> : null}
           </div>
           <div className="flex items-center gap-5">
+            <Link to="/about" className="text-ink-2 transition-colors hover:text-ink">
+              {copy.footer.trust}
+            </Link>
             <Link to="/agreement" className="text-ink-2 transition-colors hover:text-ink">
               {copy.footer.terms}
             </Link>
