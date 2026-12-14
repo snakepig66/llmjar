@@ -359,10 +359,6 @@ func decryptPayoutAccount(stored string) (string, error) {
 	return DecryptListingKey(blob)
 }
 
-// TODO(§3.5 注销结清): a seller cancellation endpoint (settle pending +
-// withdrawable balances, then pause/ban every listing) is intentionally not
-// implemented in this phase. The closed status is reserved for it.
-
 // nextSellerStatus promotes to active as soon as the agreement is signed, so
 // every account can share without real-name or payout onboarding. Those two
 // steps stay optional here and become gates only at withdrawal time. Active is

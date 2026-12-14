@@ -84,13 +84,20 @@ func CreateNotification(db *gorm.DB, userID int64, kind, title, body, link strin
 	if _, ok := notificationKinds[kind]; !ok {
 		kind = NotificationKindSystem
 	}
-	return db.Create(&Notification{
+	err := db.Create(&Notification{
 		UserID: userID,
 		Kind:   kind,
 		Title:  title,
 		Body:   body,
 		Link:   link,
 	}).Error
+	if err != nil {
+		return err
+	}
+	// Mirror the event to the user's external channels (WS-D2). Delivery is
+	// asynchronous and failure-isolated; it can never fail the write.
+	deliverExternalNotifications(db, userID, kind, title, body, link)
+	return nil
 }
 
 // RegisterNotificationRoutes mounts the notification center endpoints on g.
@@ -100,6 +107,10 @@ func RegisterNotificationRoutes(g *gin.RouterGroup) {
 	g.GET("/notifications", listNotifications)
 	g.POST("/notifications/read-all", markAllNotificationsRead)
 	g.POST("/notifications/:id/read", markNotificationRead)
+	// External push channels (WS-D2): one row per user, target write-only.
+	g.GET("/notify-channel", getNotifyChannel)
+	g.PUT("/notify-channel", putNotifyChannel)
+	g.POST("/notify-channel/test", postNotifyChannelTest)
 }
 
 // Notification pagination follows the other console lists: page starts at 1,

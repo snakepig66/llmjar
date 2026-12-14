@@ -40,6 +40,7 @@ func TestMigrateCreatesTables(t *testing.T) {
 		"mp_channels",
 		"mp_channel_models",
 		"mp_notifications",
+		"mp_notify_channels",
 		"mp_trust_pool",
 		"mp_trust_pool_audit",
 		"mp_trust_pool_approvals",
