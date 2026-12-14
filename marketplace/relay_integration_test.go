@@ -139,6 +139,16 @@ func newMPHarness(t *testing.T, buyerQuota int) *mpHarness {
 	t.Setenv("MP_ENABLED", "true")
 	t.Setenv("MP_KEY_SECRET", "relay-integration-test-secret")
 	require.NoError(t, marketplace.Init(db))
+	// Init launches background job goroutines that read process globals
+	// (model.DB included). They must stop before the cleanup chain restores
+	// those globals, or a ticking job races the restore write. t.Cleanup is
+	// LIFO, so registering here — after the global-restore cleanup — makes
+	// the drain run first.
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = marketplace.StopJobs(ctx)
+	})
 
 	// Selector state is process-global; reset it so breaker/slot/RPM decisions
 	// of one case never leak into the next.
