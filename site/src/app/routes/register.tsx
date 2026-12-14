@@ -294,11 +294,13 @@ function RegisterPage() {
       <GithubButton
         redirectTo={safeRedirect(redirectTo, '/console')}
         onError={(message) => setError('root', { message })}
+        aff={aff}
       />
 
       <GoogleButton
         redirectTo={safeRedirect(redirectTo, '/console')}
         onError={(message) => setError('root', { message })}
+        aff={aff}
       />
 
       <p className="mt-6 text-body text-ink-2">

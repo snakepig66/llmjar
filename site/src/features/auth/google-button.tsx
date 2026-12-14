@@ -33,6 +33,7 @@ export interface GoogleButtonProps {
   redirectTo: string
   onError: (message: string) => void
   className?: string
+  aff?: string
 }
 
 /**
@@ -40,7 +41,7 @@ export interface GoogleButtonProps {
  * even when the provider is not configured so the option is discoverable, but
  * it is disabled with an explanation instead of failing after a click.
  */
-export function GoogleButton({ redirectTo, onError, className }: GoogleButtonProps) {
+export function GoogleButton({ redirectTo, onError, className, aff }: GoogleButtonProps) {
   const status = useQuery(systemStatusQuery())
   const [starting, setStarting] = useState(false)
   const enabled = Boolean(
@@ -52,7 +53,7 @@ export function GoogleButton({ redirectTo, onError, className }: GoogleButtonPro
     if (disabled) return
     setStarting(true)
     try {
-      await startGoogleLogin(redirectTo)
+      await startGoogleLogin(redirectTo, aff)
     } catch (error) {
       setStarting(false)
       onError(error instanceof Error && error.message ? error.message : copy.pages.login.googleFailed)

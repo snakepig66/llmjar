@@ -229,7 +229,7 @@ export function takeOAuthRedirect(): string | null {
  * The OAuth app's callback URL points at this site's /oauth/github route, which
  * exchanges code+state for a login bundle.
  */
-export async function startGithubLogin(redirectTo: string): Promise<void> {
+export async function startGithubLogin(redirectTo: string, aff?: string): Promise<void> {
   const status = await api.get<SystemStatus>('/status')
   if (!status.github_oauth || !status.github_client_id) {
     throw new ApiError(400, undefined, copy.pages.login.githubUnavailable)
@@ -237,6 +237,9 @@ export async function startGithubLogin(redirectTo: string): Promise<void> {
   const flow = await api.post<{ flow_token: string }>('/oauth/state', {
     provider: 'github',
     intent: 'login',
+    // The backend stores this in the flow payload and applies it when the
+    // callback ends up creating a new account; ignored for existing users.
+    ...(aff ? { aff } : {}),
   })
   if (!flow?.flow_token) {
     throw new ApiError(200, undefined, copy.pages.login.githubFailed)
@@ -259,7 +262,7 @@ export async function startGithubLogin(redirectTo: string): Promise<void> {
  * callback URL https://<origin>/oauth/google lands on the shared /oauth/$provider
  * route, which exchanges code+state for a login bundle.
  */
-export async function startGoogleLogin(redirectTo: string): Promise<void> {
+export async function startGoogleLogin(redirectTo: string, aff?: string): Promise<void> {
   const status = await api.get<SystemStatus>('/status')
   const provider = status.custom_oauth_providers?.find((p) => p.slug === 'google')
   if (!provider) {
@@ -268,6 +271,7 @@ export async function startGoogleLogin(redirectTo: string): Promise<void> {
   const flow = await api.post<{ flow_token: string }>('/oauth/state', {
     provider: 'google',
     intent: 'login',
+    ...(aff ? { aff } : {}),
   })
   if (!flow?.flow_token) {
     throw new ApiError(200, undefined, copy.pages.login.googleFailed)
