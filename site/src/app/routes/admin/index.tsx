@@ -1,6 +1,11 @@
-import { Navigate, createFileRoute } from '@tanstack/react-router'
+import { createFileRoute } from '@tanstack/react-router'
 
-/** 旧运营首页已迁入 /console/ops/pricing。 */
+import { legacyRedirectComponent } from '../-legacy-redirect'
+
+/**
+ * @deprecated Legacy compatibility shell — 旧运营首页 已迁移到 `/console/ops/pricing`。
+ * Removal policy: see routes/-legacy-redirect.tsx.
+ */
 export const Route = createFileRoute('/admin/')({
-  component: () => <Navigate to="/console/ops/pricing" replace />,
+  component: legacyRedirectComponent('/console/ops/pricing'),
 })

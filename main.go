@@ -51,8 +51,9 @@ var buildFS embed.FS
 var indexPage []byte
 
 // MP-HOOK: standalone marketplace frontend (site/). Build it with
-// `cd site && bun install && bun run build`; site/dist/index.html stays in
-// the tree so `go build` also works before the first frontend build.
+// `cd site && bun install && bun run build`. Like web/dist, site/dist is
+// gitignored; on a fresh checkout create the embed placeholders first:
+// `mkdir -p site/dist web/dist && touch site/dist/index.html web/dist/index.html`.
 //
 //go:embed all:site/dist
 var siteBuildFS embed.FS

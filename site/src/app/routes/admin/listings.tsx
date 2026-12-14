@@ -1,6 +1,11 @@
-import { Navigate, createFileRoute } from '@tanstack/react-router'
+import { createFileRoute } from '@tanstack/react-router'
 
-/** 旧挂单审核已迁入 /console/ops/review。 */
+import { legacyRedirectComponent } from '../-legacy-redirect'
+
+/**
+ * @deprecated Legacy compatibility shell — 旧挂单审核 已迁移到 `/console/ops/review`。
+ * Removal policy: see routes/-legacy-redirect.tsx.
+ */
 export const Route = createFileRoute('/admin/listings')({
-  component: () => <Navigate to="/console/ops/review" replace />,
+  component: legacyRedirectComponent('/console/ops/review'),
 })

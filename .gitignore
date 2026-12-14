@@ -46,10 +46,9 @@ go.work
 go.work.sum
 new-api-linux
 
-# Marketplace frontend (site/) — built output is embedded into the Go binary.
+# Marketplace frontend (site/) ??built output is embedded into the Go binary.
 site/node_modules
-site/dist/*
-!site/dist/index.html
+site/dist
 site/.vite
 # TanStack Router plugin scratch files (never commit generated temp data).
 site/.tanstack/

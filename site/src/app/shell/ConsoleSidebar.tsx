@@ -283,16 +283,6 @@ export function getConsoleNavIcon(to: string): ReactNode {
         </svg>
       )
 
-    case '/seller/records':
-      return (
-        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M12.5 2.5H5.5a1.5 1.5 0 0 0-1.5 1.5v12a1.5 1.5 0 0 0 1.5 1.5h9a1.5 1.5 0 0 0 1.5-1.5V6.5L12.5 2.5Z" />
-          <polyline points="12.5 2.5 12.5 6.5 16 6.5" />
-          <line x1="7" y1="10.5" x2="13" y2="10.5" />
-          <line x1="7" y1="13.5" x2="11" y2="13.5" />
-        </svg>
-      )
-
     case '/models':
       return (
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">

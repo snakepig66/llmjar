@@ -895,7 +895,7 @@ console.log(response.choices[0].message.content)
       balance: {
         body: '在脚本或监控里需要程序化查询余额时，用控制台「账号设置 → 访问令牌」签发的 Access Token 调下面两个接口；它们与网页控制台读取的是同一套数据。',
         selfTitle: '账号额度（GET /api/user/self）',
-        selfBody: '返回账号档案，`quota` 为剩余额度、`used_quota` 为累计消耗（单位均为微元，1 元 = 500000 微元对应的 quota 换算以页面展示为准）。',
+        selfBody: '返回账号档案，`quota` 为剩余额度、`used_quota` 为累计消耗，单位是 quota 计数（100 万 quota 合 1 元），网页控制台展示的余额已按此换算。',
         walletTitle: '市场钱包（GET /api/marketplace/wallet）',
         walletBody: '返回市场钱包余额、冻结中与累计收支，分享者的待结算与可提现金额也在这里。',
         tokenNote: 'Access Token 放在 Authorization 头使用；它只读账号数据，不能用于调用模型。',

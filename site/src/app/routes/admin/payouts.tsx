@@ -1,6 +1,11 @@
-import { Navigate, createFileRoute } from '@tanstack/react-router'
+import { createFileRoute } from '@tanstack/react-router'
 
-/** 旧提现审批已迁入 /console/ops/review/payouts。 */
+import { legacyRedirectComponent } from '../-legacy-redirect'
+
+/**
+ * @deprecated Legacy compatibility shell — 旧提现审批 已迁移到 `/console/ops/review/payouts`。
+ * Removal policy: see routes/-legacy-redirect.tsx.
+ */
 export const Route = createFileRoute('/admin/payouts')({
-  component: () => <Navigate to="/console/ops/review/payouts" replace />,
+  component: legacyRedirectComponent('/console/ops/review/payouts'),
 })

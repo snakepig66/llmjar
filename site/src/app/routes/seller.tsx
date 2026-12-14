@@ -1,4 +1,5 @@
 import { Navigate, createFileRoute, useRouterState } from '@tanstack/react-router'
+import { useState } from 'react'
 
 /**
  * Legacy seller shell. The unified console now owns these pages; every old
@@ -11,9 +12,14 @@ export const Route = createFileRoute('/seller')({
   component: SellerLegacyRedirect,
 })
 
-function SellerLegacyRedirect() {
+export function SellerLegacyRedirect() {
   const pathname = useRouterState({ select: (s) => s.location.pathname })
-  const path = pathname.replace(/\/+$/, '') || '/seller'
+  // Capture the entry URL once: after <Navigate> fires, the location changes
+  // while this component is still mid-unmount, and recomputing the target
+  // from the new (non-/seller) pathname would fall through to '/console' and
+  // hijack the in-flight redirect.
+  const [entryPathname] = useState(() => pathname)
+  const path = entryPathname.replace(/\/+$/, '') || '/seller'
   let to = '/console'
   let search: Record<string, unknown> | undefined
   if (path === '/seller/listings/new') {

@@ -1,16 +1,14 @@
-import { Navigate, createFileRoute } from '@tanstack/react-router'
+import { createFileRoute } from '@tanstack/react-router'
+
+import { legacyRedirectComponent } from './-legacy-redirect'
 
 /**
- * Legacy plaza shell. The model market (/models) is the single buyer-facing
- * catalog: it aggregates the same official supply the plaza showed (the
- * official filter) plus shared seller supply, so the two near-identical top
- * entries merged into one. The redirect runs from the component (post-mount)
- * instead of beforeLoad — see routes/seller.tsx for why.
+ * @deprecated Legacy compatibility shell. The model market (/models) is the
+ * single buyer-facing catalog: it aggregates the same official supply the
+ * plaza showed (the official filter) plus shared seller supply, so the two
+ * near-identical top entries merged into one.
+ * Removal policy: see routes/-legacy-redirect.tsx.
  */
 export const Route = createFileRoute('/plaza')({
-  component: PlazaLegacyRedirect,
+  component: legacyRedirectComponent('/models', { official: true }),
 })
-
-export function PlazaLegacyRedirect() {
-  return <Navigate to="/models" search={{ official: true }} replace />
-}

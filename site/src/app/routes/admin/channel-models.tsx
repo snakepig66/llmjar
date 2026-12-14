@@ -1,8 +1,11 @@
-import { Navigate, createFileRoute } from '@tanstack/react-router'
+import { createFileRoute } from '@tanstack/react-router'
+
+import { legacyRedirectComponent } from '../-legacy-redirect'
 
 /**
- * 旧的渠道模型映射页已删除（卖家自选模型），深链接跳转到模型池。
+ * @deprecated Legacy compatibility shell — 旧渠道模型映射页 已迁移到 `/console/ops/models`。
+ * Removal policy: see routes/-legacy-redirect.tsx.
  */
 export const Route = createFileRoute('/admin/channel-models')({
-  component: () => <Navigate to="/console/ops/models" replace />,
+  component: legacyRedirectComponent('/console/ops/models'),
 })
