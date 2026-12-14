@@ -1,13 +1,13 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useForm } from 'react-hook-form'
 
 import { copy } from '@/copy'
 import { ApiError } from '@/lib/api'
 import { cn } from '@/lib/cn'
-import { plazaModelsQuery, squareModelsQuery } from '@/features/market/api'
+import { writeClipboard } from '@/lib/clipboard'
 import { ModelPicker, type ModelSelection } from '@/features/market/ModelPicker'
 import { currentBaseUrl } from '@/features/market/url'
 import { Button, Dialog, Input, useToast } from '@/ui'
@@ -29,6 +29,7 @@ import {
   type PrefFormValues,
 } from '../schemas'
 import type { CreateKeyResult } from '../types'
+import { ClientConnectPanel } from './ClientConnectPanel'
 import { Field } from './form'
 import { KeyRoutingFields } from './KeyRoutingFields'
 
@@ -676,73 +677,6 @@ function CreatedKey({
   copied: boolean
   walletZero: boolean
 }) {
-  const toast = useToast()
-  const [copiedConfig, setCopiedConfig] = useState<string | null>(null)
-  const squareQuery = useQuery(squareModelsQuery())
-  const plazaQuery = useQuery(plazaModelsQuery())
-  const marketModels = squareQuery.data ?? []
-  const plazaModels = plazaQuery.data ?? []
-
-  const availableModels = useMemo(() => {
-    if (result.key_type === 'standard') {
-      if (plazaModels.length > 0) {
-        return plazaModels.map((m) => m.model)
-      }
-      return ['claude-3-5-sonnet', 'claude-3-7-sonnet', 'deepseek-chat', 'gpt-4o']
-    }
-    if (result.model_scope === 'selected' && result.models.length > 0) {
-      return result.models.map((m) => m.model)
-    }
-    if (marketModels.length > 0) {
-      return marketModels.map((m) => m.model)
-    }
-    return ['claude-3-5-sonnet', 'claude-3-7-sonnet', 'deepseek-chat', 'gpt-4o']
-  }, [result.key_type, result.model_scope, result.models, plazaModels, marketModels])
-
-  const recommendedModel = useMemo(() => {
-    const claudeMatch = availableModels.find((m) => m.includes('claude-3-5-sonnet') || m.includes('claude'))
-    return claudeMatch || availableModels[0] || 'claude-3-5-sonnet'
-  }, [availableModels])
-
-  const [activeModel, setActiveModel] = useState<string>(recommendedModel)
-
-  useEffect(() => {
-    if (recommendedModel && (!activeModel || !availableModels.includes(activeModel))) {
-      setActiveModel(recommendedModel)
-    }
-  }, [recommendedModel, availableModels, activeModel])
-
-  const baseUrl = `${currentBaseUrl()}/v1`
-  // The Anthropic SDK appends /v1/messages itself, so Claude Code's base URL
-  // must be the origin rather than the OpenAI-style /v1 base.
-  const claudeBaseUrl = currentBaseUrl()
-  const configs = [
-    {
-      key: 'claudeCode',
-      label: dialogCopy.claudeCode,
-      text: claudeCodeConfig(claudeBaseUrl, result.key, activeModel),
-    },
-    {
-      key: 'cursor',
-      label: dialogCopy.cursor,
-      text: openAIConfig(baseUrl, result.key, activeModel),
-    },
-    {
-      key: 'cherryStudio',
-      label: dialogCopy.cherryStudio,
-      text: cherryStudioConfig(baseUrl, result.key, activeModel),
-    },
-  ]
-
-  async function copyConfig(key: string, text: string) {
-    const ok = await writeClipboard(text)
-    setCopiedConfig(ok ? key : null)
-    toast.show({
-      title: ok ? shared.copied : shared.copyFailed,
-      tone: ok ? 'success' : 'error',
-    })
-  }
-
   return (
     <div className="space-y-4">
       <div className="rounded-md border border-brand/30 bg-brand-soft px-4 py-3">
@@ -761,7 +695,7 @@ function CreatedKey({
         <div className="mt-2 flex flex-wrap items-center gap-2 text-meta text-ink-3">
           <span>{dialogCopy.baseUrlLabel}</span>
           <code className="glass-inset rounded-sm px-2 py-0.5 font-mono text-meta text-ink">
-            {baseUrl}
+            {`${currentBaseUrl()}/v1`}
           </code>
           <span>{dialogCopy.baseUrlHint}</span>
         </div>
@@ -806,97 +740,12 @@ function CreatedKey({
         ) : null}
       </div>
 
-      <div>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <div className="text-body font-medium text-ink">{dialogCopy.configsTitle}</div>
-            <p className="mt-0.5 text-meta text-ink-3">{dialogCopy.configsHint}</p>
-          </div>
-          <div className="flex items-center gap-1.5 text-meta">
-            <label htmlFor="config-model-select" className="text-ink-3">
-              推荐模型：
-            </label>
-            <select
-              id="config-model-select"
-              value={activeModel}
-              onChange={(e) => setActiveModel(e.target.value)}
-              className="rounded border border-line bg-white/70 px-2 py-1 font-mono text-meta text-ink focus:border-brand/60 focus:outline-none"
-            >
-              {availableModels.map((m) => (
-                <option key={m} value={m}>
-                  {m}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        <div className="mt-2 space-y-2">
-          {configs.map((config) => (
-            <div key={config.key} className="glass-inset">
-              <div className="flex items-center justify-between gap-2 border-b border-line px-3 py-2">
-                <span className="text-meta font-medium text-ink">{config.label}</span>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => void copyConfig(config.key, config.text)}
-                >
-                  {copiedConfig === config.key ? shared.copied : dialogCopy.copyConfig}
-                </Button>
-              </div>
-              <pre className="overflow-x-auto px-3 py-2 font-mono text-caption leading-5 text-ink">
-                {config.text}
-              </pre>
-              {config.key === 'claudeCode' ? (
-                <p className="border-t border-line/60 px-3 py-1.5 text-caption text-ink-3">
-                  填根地址，不要加 /v1
-                </p>
-              ) : null}
-            </div>
-          ))}
-        </div>
-      </div>
+      <ClientConnectPanel
+        keyType={result.key_type === 'standard' ? 'standard' : 'shared'}
+        modelScope={result.model_scope}
+        keyModels={result.models.map((m) => m.model)}
+        tokenKey={result.key}
+      />
     </div>
   )
-}
-
-function claudeCodeConfig(baseUrl: string, key: string, model: string): string {
-  return [
-    `export ANTHROPIC_BASE_URL="${baseUrl}"`,
-    `export ANTHROPIC_AUTH_TOKEN="${key}"`,
-    `export ANTHROPIC_MODEL="${model}"`,
-  ].join('\n')
-}
-
-function openAIConfig(baseUrl: string, key: string, model: string): string {
-  return [`Base URL: ${baseUrl}`, `API Key: ${key}`, `Model: ${model}`].join('\n')
-}
-
-function cherryStudioConfig(baseUrl: string, key: string, model: string): string {
-  return [`API 地址: ${baseUrl}`, `API Key: ${key}`, `模型: ${model}`].join('\n')
-}
-
-async function writeClipboard(text: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text)
-      return true
-    }
-  } catch {
-    // Fall through to the legacy path.
-  }
-  try {
-    const area = document.createElement('textarea')
-    area.value = text
-    area.setAttribute('readonly', '')
-    area.style.position = 'fixed'
-    area.style.opacity = '0'
-    document.body.appendChild(area)
-    area.select()
-    const copied = document.execCommand('copy')
-    area.remove()
-    return copied
-  } catch {
-    return false
-  }
 }

@@ -1244,6 +1244,8 @@ console.log(response.choices[0].message.content)
         claudeCode: 'Claude Code',
         cursor: 'Cursor',
         cherryStudio: 'Cherry Studio',
+        codex: 'Codex CLI',
+        openaiSdk: 'OpenAI SDK',
         allScopeModel: '<模型名>',
         balanceWarning: {
           title: '先充值才能调用',
@@ -1327,6 +1329,13 @@ console.log(response.choices[0].message.content)
         label: (ip: string) => `你当前的 IP：${ip}`,
         insert: '插入',
         copy: '复制',
+      },
+      connect: {
+        action: '一键接入',
+        title: '接入客户端',
+        hint: '复制对应客户端的配置，填入后即可用这个 Key 开始调用。',
+        revealing: '正在读取完整 Key…',
+        revealFailed: '完整 Key 读取失败，请重试。',
       },
       empty: {
         title: '还没有 API Key',

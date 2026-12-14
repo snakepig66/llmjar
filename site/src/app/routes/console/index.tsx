@@ -67,7 +67,7 @@ function ConsoleOverviewPage() {
         title={page.title}
         lead={page.lead}
         actions={
-          <Link to="/console/keys" className={buttonClasses('primary', 'sm')}>
+          <Link to="/console/keys" search={{ create: 1 }} className={buttonClasses('primary', 'sm')}>
             {copy.pages.consoleKeys.create}
           </Link>
         }
@@ -202,7 +202,7 @@ function ConsoleOverviewPage() {
             reason={page.chart.emptyReason}
             next={page.chart.emptyNext}
             action={
-              <Link to="/console/keys" className={buttonClasses('secondary', 'sm')}>
+              <Link to="/console/keys" search={{ create: 1 }} className={buttonClasses('secondary', 'sm')}>
                 {copy.pages.consoleKeys.create}
               </Link>
             }
@@ -238,7 +238,7 @@ function ConsoleOverviewPage() {
             reason={page.recent.emptyReason}
             next={page.recent.emptyNext}
             action={
-              <Link to="/console/keys" className={buttonClasses('secondary', 'sm')}>
+              <Link to="/console/keys" search={{ create: 1 }} className={buttonClasses('secondary', 'sm')}>
                 {copy.pages.consoleKeys.create}
               </Link>
             }

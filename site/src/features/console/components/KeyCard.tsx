@@ -37,6 +37,8 @@ import {
   type Strategy,
 } from '@/features/console/types'
 
+import { ClientConnectPanel } from './ClientConnectPanel'
+
 const page = copy.pages.consoleKeys
 const shared = copy.pages.consoleShared
 
@@ -83,6 +85,31 @@ export function KeyCard({ item }: { item: ConsoleKey }) {
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
+
+  // Quick-connect dialog state: the plaintext key is revealed lazily on open.
+  const [connectOpen, setConnectOpen] = useState(false)
+  const [revealedKey, setRevealedKey] = useState<string | null>(null)
+  const [connectError, setConnectError] = useState<string | null>(null)
+  const [revealing, setRevealing] = useState(false)
+
+  async function openConnect() {
+    setConnectOpen(true)
+    setConnectError(null)
+    if (!token.key.includes('*')) {
+      setRevealedKey(token.key)
+      return
+    }
+    setRevealing(true)
+    setRevealedKey(null)
+    try {
+      const full = await revealTokenKey(token.id)
+      setRevealedKey(full)
+    } catch (error) {
+      setConnectError(error instanceof ApiError ? error.message : page.connect.revealFailed)
+    } finally {
+      setRevealing(false)
+    }
+  }
 
   function openExtend() {
     setNever(false)
@@ -352,6 +379,14 @@ export function KeyCard({ item }: { item: ConsoleKey }) {
             <Button
               variant="secondary"
               size="sm"
+              onClick={() => void openConnect()}
+              className="h-7 px-2.5 text-caption"
+            >
+              {page.connect.action}
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
               onClick={openExtend}
               className="h-7 px-2.5 text-caption"
             >
@@ -512,6 +547,30 @@ export function KeyCard({ item }: { item: ConsoleKey }) {
             </p>
           ) : null}
         </div>
+      </Dialog>
+
+      {/* Quick-connect Dialog */}
+      <Dialog
+        open={connectOpen}
+        onOpenChange={setConnectOpen}
+        title={page.connect.title}
+        description={page.connect.hint}
+        className="max-w-2xl"
+      >
+        {revealing ? (
+          <p className="text-meta text-ink-3">{page.connect.revealing}</p>
+        ) : connectError ? (
+          <p role="alert" className="text-meta text-danger">
+            {connectError}
+          </p>
+        ) : revealedKey ? (
+          <ClientConnectPanel
+            keyType={token.key_type === 'standard' ? 'standard' : 'shared'}
+            modelScope={pref?.model_scope}
+            keyModels={(pref?.models ?? []).map((m) => m.model)}
+            tokenKey={revealedKey}
+          />
+        ) : null}
       </Dialog>
 
       {/* Delete Dialog */}

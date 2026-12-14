@@ -78,7 +78,7 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
   apiCalls.push({ url, method, body })
 
   if (url === '/api/token/10/key' && method === 'POST') {
-    return new Response(JSON.stringify({ success: true, key: 'sk-revealed-full-key' }), {
+    return new Response(JSON.stringify({ success: true, data: { key: 'sk-revealed-full-key' } }), {
       status: 200,
       headers: { 'content-type': 'application/json' },
     })
@@ -196,5 +196,34 @@ describe('KeyCard component', () => {
       const call = apiCalls.find((c) => c.url === '/api/token/10' && c.method === 'DELETE')
       expect(call).toBeTruthy()
     })
+  })
+
+  it('reveals a masked key inside the quick-connect dialog and embeds it in client configs', async () => {
+    renderKeyCard({ key: 'sk-abcd***********7890' })
+
+    fireEvent.click(await screen.findByRole('button', { name: '一键接入' }))
+
+    await waitFor(() => {
+      const call = apiCalls.find((c) => c.url === '/api/token/10/key' && c.method === 'POST')
+      expect(call).toBeTruthy()
+    })
+
+    // Claude Code exports the revealed key, and the Codex block carries the
+    // config.toml provider wiring — both must use the revealed plaintext.
+    expect((await screen.findAllByText(/ANTHROPIC_AUTH_TOKEN="sk-revealed-full-key"/)).length).toBeGreaterThan(0)
+    expect(screen.getAllByText(/LLMJAR_API_KEY="sk-revealed-full-key"/).length).toBeGreaterThan(0)
+    expect(screen.getAllByText(/wire_api = "chat"/).length).toBeGreaterThan(0)
+    expect(screen.getByText('OpenAI SDK')).toBeTruthy()
+    expect(screen.getByText('Codex CLI')).toBeTruthy()
+  })
+
+  it('uses the plaintext key directly in the quick-connect dialog when it is not masked', async () => {
+    renderKeyCard()
+
+    fireEvent.click(await screen.findByRole('button', { name: '一键接入' }))
+
+    expect((await screen.findAllByText(/ANTHROPIC_AUTH_TOKEN="sk-abcdef1234567890abcdef1234567890"/)).length).toBeGreaterThan(0)
+    const revealCall = apiCalls.find((c) => c.url === '/api/token/10/key')
+    expect(revealCall).toBeUndefined()
   })
 })
