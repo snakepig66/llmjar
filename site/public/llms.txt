@@ -21,6 +21,11 @@ Markdown lives at /docs.md. The interactive documentation is at /docs.
 
 - [Full API reference (Markdown)](https://llmjar.com/docs.md): endpoints, auth,
   client configuration for Claude Code / Cursor / OpenAI SDK, billing rules
+- [Text chat endpoints](https://llmjar.com/docs/text.md): chat/completions,
+  streaming, Claude-native /v1/messages
+- [Image generation](https://llmjar.com/docs/image.md): generations and edits
+- [Embeddings](https://llmjar.com/docs/embedding.md): text vectors
+- [Tool calling](https://llmjar.com/docs/tools.md): function calling passthrough
 - [Interactive documentation](https://llmjar.com/docs): quickstart with
   copyable examples in curl, Python and Node
 - [Model market](https://llmjar.com/models): every callable model with prices

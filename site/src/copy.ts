@@ -751,6 +751,7 @@ console.log(response.choices[0].message.content)
         embeddings: '向量 / Embeddings',
         errors: '错误码',
         billing: '计费说明',
+        balance: '余额查询',
         clients: '客户端接入',
         seller: '分享者指南',
       },
@@ -875,6 +876,14 @@ console.log(response.choices[0].message.content)
           '搜索结果、工具调用等按次计费项会并入当次账单，和 token 费用分开列出。',
           '充值余额不可提现；提现仅适用于分享者收入。',
         ],
+      },
+      balance: {
+        body: '在脚本或监控里需要程序化查询余额时，用控制台「账号设置 → 访问令牌」签发的 Access Token 调下面两个接口；它们与网页控制台读取的是同一套数据。',
+        selfTitle: '账号额度（GET /api/user/self）',
+        selfBody: '返回账号档案，`quota` 为剩余额度、`used_quota` 为累计消耗（单位均为微元，1 元 = 500000 微元对应的 quota 换算以页面展示为准）。',
+        walletTitle: '市场钱包（GET /api/marketplace/wallet）',
+        walletBody: '返回市场钱包余额、冻结中与累计收支，分享者的待结算与可提现金额也在这里。',
+        tokenNote: 'Access Token 放在 Authorization 头使用；它只读账号数据，不能用于调用模型。',
       },
       clients: {
         body: '任何支持 OpenAI 兼容接口的客户端都能接入。下面三段配置可以直接复制，把 <你的Key> 换成控制台里的 Key。',

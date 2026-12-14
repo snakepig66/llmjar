@@ -28,6 +28,7 @@ const SECTION_IDS = [
   'embeddings',
   'errors',
   'billing',
+  'balance',
   'clients',
   'seller',
 ] as const
@@ -310,6 +311,15 @@ export function DocsPage() {
         docs.billing.sellerFeeTitle,
         docs.billing.sellerFee,
         ...docs.billing.items,
+      ].join(' '),
+      balance: [
+        docs.sections.balance,
+        docs.balance.body,
+        docs.balance.selfTitle,
+        docs.balance.selfBody,
+        docs.balance.walletTitle,
+        docs.balance.walletBody,
+        docs.balance.tokenNote,
       ].join(' '),
       clients: [
         docs.sections.clients,
@@ -599,6 +609,31 @@ export function DocsPage() {
                   <li key={item}>{item}</li>
                 ))}
               </ul>
+            </Section>
+
+            <Section id="balance" title={docs.sections.balance}>
+              <p>{docs.balance.body}</p>
+              <div className="space-y-4">
+                <div className="glass rounded-lg p-4">
+                  <h3 className="text-title font-semibold text-ink">{docs.balance.selfTitle}</h3>
+                  <p className="mt-1 text-body leading-6 text-ink-2">{docs.balance.selfBody}</p>
+                  <CodeBlock
+                    className="mt-3"
+                    code={'curl -H "Authorization: Bearer <????>" ' + window.location.origin + '/api/user/self'}
+                    label="curl"
+                  />
+                </div>
+                <div className="glass rounded-lg p-4">
+                  <h3 className="text-title font-semibold text-ink">{docs.balance.walletTitle}</h3>
+                  <p className="mt-1 text-body leading-6 text-ink-2">{docs.balance.walletBody}</p>
+                  <CodeBlock
+                    className="mt-3"
+                    code={'curl -H "Authorization: Bearer <????>" ' + window.location.origin + '/api/marketplace/wallet'}
+                    label="curl"
+                  />
+                </div>
+              </div>
+              <p className="text-meta leading-6 text-ink-3">{docs.balance.tokenNote}</p>
             </Section>
 
             <Section id="clients" title={docs.sections.clients}>
