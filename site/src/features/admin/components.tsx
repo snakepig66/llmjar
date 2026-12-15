@@ -15,23 +15,36 @@ import { copy } from '@/copy'
 import { ApiError } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
 import { cn } from '@/lib/cn'
-import {
-  Button,
-  Dialog,
-  Empty,
-  Field,
-  Input,
-  Notice,
-  Skeleton,
-  TableSkeleton,
-  selectFieldClass,
-} from '@/ui'
+import { Button, Dialog, Empty, Input } from '@/ui'
 
 import { adminErrorMessage } from './errors'
 
-// Field, Notice and the placeholder primitives are the shared ui ones; this
-// module keeps the ops page-level compositions.
-export { Field, Notice, Skeleton, TableSkeleton }
+export function Skeleton({ className }: { className?: string }) {
+  return (
+    <div
+      aria-hidden="true"
+      className={cn('animate-pulse rounded-sm bg-surface/80 motion-reduce:animate-none', className)}
+    />
+  )
+}
+
+export function TableSkeleton({ rows = 6, columns = 6 }: { rows?: number; columns?: number }) {
+  return (
+    <div className="space-y-2 border-t border-line pt-3" aria-busy="true">
+      {Array.from({ length: rows }, (_, row) => (
+        <div
+          key={row}
+          className="grid gap-3"
+          style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
+        >
+          {Array.from({ length: columns }, (_, column) => (
+            <Skeleton key={column} className="h-4" />
+          ))}
+        </div>
+      ))}
+    </div>
+  )
+}
 
 export function PageSkeleton({ rows = 6 }: { rows?: number }) {
   return (
@@ -107,11 +120,47 @@ export function Section({
   )
 }
 
-/** Native select on the shared ui bed; the native arrow is kept. */
+export function Field({
+  label,
+  htmlFor,
+  hint,
+  error,
+  children,
+  className,
+}: {
+  label: ReactNode
+  htmlFor?: string
+  hint?: ReactNode
+  error?: string | null
+  children: ReactNode
+  className?: string
+}) {
+  return (
+    <div className={cn('min-w-0', className)}>
+      <label htmlFor={htmlFor} className="mb-2 block text-body font-medium text-ink">
+        {label}
+      </label>
+      {children}
+      {error ? (
+        <p className="mt-1 text-meta leading-5 text-danger" role="alert">
+          {error}
+        </p>
+      ) : hint ? (
+        <p className="mt-1 text-meta leading-5 text-ink-3">{hint}</p>
+      ) : null}
+    </div>
+  )
+}
+
 export function Select({ className, ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
   return (
     <select
-      className={cn(selectFieldClass, 'appearance-auto pr-4', className)}
+      className={cn(
+        'h-12 w-full rounded-md border border-line-strong bg-surface/85 backdrop-blur-md px-4 text-body text-ink transition-colors',
+        'focus:border-brand/60 focus:bg-surface focus:outline-none focus:ring-[3px] focus:ring-brand/20',
+        'disabled:cursor-not-allowed disabled:bg-bg-subtle disabled:text-ink-3',
+        className,
+      )}
       {...props}
     />
   )
@@ -143,15 +192,39 @@ export function TextArea({
     <textarea
       aria-invalid={invalid || undefined}
       className={cn(
-        'w-full resize-y rounded-md border border-line-strong bg-white/85 backdrop-blur-md px-4 py-3 text-body leading-6 text-ink transition-colors',
+        'w-full resize-y rounded-md border border-line-strong bg-surface/85 backdrop-blur-md px-4 py-3 text-body leading-6 text-ink transition-colors',
         'placeholder:text-ink-3',
-        'focus:border-brand/60 focus:bg-white focus:outline-none focus:ring-[3px] focus:ring-brand/20',
+        'focus:border-brand/60 focus:bg-surface focus:outline-none focus:ring-[3px] focus:ring-brand/20',
         'disabled:cursor-not-allowed disabled:bg-bg-subtle disabled:text-ink-3',
         'aria-[invalid=true]:border-danger aria-[invalid=true]:focus:ring-danger/10',
         className,
       )}
       {...props}
     />
+  )
+}
+
+export function Notice({
+  tone = 'neutral',
+  title,
+  children,
+  className,
+}: {
+  tone?: 'neutral' | 'warning' | 'brand'
+  title?: ReactNode
+  children?: ReactNode
+  className?: string
+}) {
+  const tones = {
+    neutral: 'border-line bg-surface/75 text-ink-3 backdrop-blur-md',
+    warning: 'border-warn/25 bg-warn/10 text-warn',
+    brand: 'border-brand/25 bg-brand-soft text-brand-ink',
+  }
+  return (
+    <div className={cn('rounded-md border px-4 py-3', tones[tone], className)} role={tone === 'warning' ? 'status' : undefined}>
+      {title ? <p className="text-meta font-medium">{title}</p> : null}
+      {children ? <div className={cn('text-meta leading-6', title && 'mt-1')}>{children}</div> : null}
+    </div>
   )
 }
 
@@ -187,7 +260,11 @@ export function FilterTabs<T extends string>({
   ariaLabel: string
 }) {
   return (
-    <div role="tablist" aria-label={ariaLabel} className="tab-strip mb-5">
+    <div
+      role="tablist"
+      aria-label={ariaLabel}
+      className="mb-5 flex flex-wrap items-center gap-1.5"
+    >
       {options.map((option) => {
         const active = option.value === value
         return (
@@ -197,7 +274,12 @@ export function FilterTabs<T extends string>({
             role="tab"
             aria-selected={active}
             onClick={() => onChange(option.value)}
-            className="tab-item"
+            className={cn(
+              'inline-flex h-9 shrink-0 items-center rounded-[10px] px-3.5 text-body font-medium transition-colors',
+              active
+                ? 'bg-brand-soft text-brand-ink'
+                : 'text-ink-2 hover:bg-brand/[0.06] hover:text-ink',
+            )}
           >
             {option.label}
           </button>
@@ -208,6 +290,8 @@ export function FilterTabs<T extends string>({
 }
 
 export type OpsTabPath =
+  | '/console/ops/logs'
+  | '/console/ops/payload-logs'
   | '/console/ops/models'
   | '/console/ops/plaza'
   | '/console/ops/pricing'

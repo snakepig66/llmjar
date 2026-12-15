@@ -9,14 +9,7 @@ import { useQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import { useEffect, useMemo, useRef } from 'react'
 
-import {
-  axisLabel,
-  bottomLegend,
-  categoryAxis,
-  chartColor,
-  lightTooltip,
-  valueAxis,
-} from '@/lib/chart-theme'
+import { readTokenColor, useTheme } from '@/lib/theme'
 import { formatDateTime } from '@/lib/time'
 import {
   ModelName,
@@ -171,11 +164,17 @@ function summarizeChannels(rows: AdminLog[]): ChannelSummary[] {
 
 function LiveTrafficChart({ points }: { points: MinutePoint[] }) {
   const container = useRef<HTMLDivElement | null>(null)
+  const { dark } = useTheme()
 
   useEffect(() => {
     let disposed = false
     let chart: import('echarts/core').EChartsType | null = null
     let observer: ResizeObserver | null = null
+
+    const surface = readTokenColor('--color-surface', '#ffffff')
+    const line = readTokenColor('--color-line', '#eceef2')
+    const ink2 = readTokenColor('--color-ink-2', '#4b5160')
+    const ink3 = readTokenColor('--color-ink-3', '#8a909c')
 
     void (async () => {
       const [core, charts, components, renderers] = await Promise.all([
@@ -197,19 +196,35 @@ function LiveTrafficChart({ points }: { points: MinutePoint[] }) {
       chart.setOption({
         animationDuration: 180,
         grid: { left: 4, right: 8, top: 12, bottom: 30, containLabel: true },
-        legend: bottomLegend,
-        tooltip: { trigger: 'axis', ...lightTooltip },
+        legend: {
+          bottom: 0,
+          icon: 'roundRect',
+          itemWidth: 10,
+          itemHeight: 10,
+          textStyle: { color: ink3, fontSize: 12 },
+        },
+        tooltip: {
+          trigger: 'axis',
+          backgroundColor: surface,
+          borderColor: line,
+          borderWidth: 1,
+          padding: [8, 10],
+          extraCssText: 'border-radius:10px;box-shadow:none;',
+          textStyle: { color: ink2, fontSize: 12 },
+          axisPointer: { type: 'shadow', shadowStyle: { color: 'rgba(77,107,254,0.06)' } },
+        },
         xAxis: {
           type: 'category',
           data: points.map((point) => point.label),
-          ...categoryAxis,
-          axisLabel: { ...axisLabel(11), interval: 5 },
+          axisTick: { show: false },
+          axisLine: { lineStyle: { color: line } },
+          axisLabel: { color: ink3, fontSize: 11, interval: 5 },
         },
         yAxis: {
           type: 'value',
           minInterval: 1,
-          ...valueAxis,
-          axisLabel: axisLabel(11),
+          splitLine: { lineStyle: { color: line } },
+          axisLabel: { color: ink3, fontSize: 11 },
         },
         series: [
           {
@@ -218,7 +233,7 @@ function LiveTrafficChart({ points }: { points: MinutePoint[] }) {
             stack: 'requests',
             data: points.map((point) => point.success),
             barMaxWidth: 14,
-            itemStyle: { color: chartColor.brand },
+            itemStyle: { color: '#34c3a2' },
           },
           {
             name: '取消',
@@ -226,7 +241,7 @@ function LiveTrafficChart({ points }: { points: MinutePoint[] }) {
             stack: 'requests',
             data: points.map((point) => point.cancelled),
             barMaxWidth: 14,
-            itemStyle: { color: chartColor.muted },
+            itemStyle: { color: '#f2a93b' },
           },
           {
             name: '异常',
@@ -234,7 +249,7 @@ function LiveTrafficChart({ points }: { points: MinutePoint[] }) {
             stack: 'requests',
             data: points.map((point) => point.error),
             barMaxWidth: 14,
-            itemStyle: { color: chartColor.danger, borderRadius: [3, 3, 0, 0] },
+            itemStyle: { color: '#f27272', borderRadius: [3, 3, 0, 0] },
           },
         ],
       })
@@ -248,7 +263,7 @@ function LiveTrafficChart({ points }: { points: MinutePoint[] }) {
       observer?.disconnect()
       chart?.dispose()
     }
-  }, [points])
+  }, [points, dark])
 
   return <div ref={container} className="h-[240px] w-full" role="img" aria-label="近 30 分钟请求量图" />
 }
@@ -390,7 +405,7 @@ function LiveContent() {
 
         <Section title="最近异常" hint={exceptions.length ? `${exceptions.length} 条` : '当前无异常'}>
           {exceptions.length === 0 ? (
-            <div className="rounded-md tint-ok border border-[var(--tint-ring)] px-4 py-5 text-meta">
+            <div className="rounded-md border border-emerald-200/70 bg-emerald-50 px-4 py-5 text-meta text-emerald-700">
               最近一小时样本里没有取消或失败请求。
             </div>
           ) : (

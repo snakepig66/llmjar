@@ -53,6 +53,7 @@ export function consoleGroups({
       label: '资金',
       items: [
         { to: '/console/wallet', label: nav.wallet },
+        { to: '/console/referrals', label: nav.referrals },
         { to: '/console/earnings', label: sellerNav.payouts },
       ],
     },
@@ -64,12 +65,10 @@ export function consoleGroups({
             items: [
               { to: '/console/ops/live', label: '实时面板' },
               { to: '/console/ops/metrics', label: '运营看板' },
-              { to: '/console/ops/logs', label: '调用记录' },
-              { to: '/console/ops/payload-logs', label: '明文日志' },
+              { to: '/console/ops/logs', label: '日志排查' },
               { to: '/console/ops/channels', label: '广场渠道' },
-              { to: '/console/ops/models', label: '模型池' },
-              { to: '/console/ops/plaza', label: '广场上架' },
-              { to: '/console/ops/review', label: '发布审核' },
+              { to: '/console/ops/models', label: '供给与定价' },
+              { to: '/console/ops/review', label: '审核与风控' },
               { to: '/console/ops/users', label: '用户与充值' },
               { to: '/console/ops/tools', label: '团体工具' },
               { to: '/console/ops/gateway', label: '内置网关' },

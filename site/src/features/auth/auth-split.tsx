@@ -43,7 +43,7 @@ export function AuthSplit({ headline, body, points, children, contentAs = 'div' 
           <ul className="mt-8 hidden space-y-5 lg:block">
             {points.map((point) => (
               <li key={point.title} className="flex items-start gap-3">
-                <span className="mt-2 h-2 w-2 shrink-0 rounded-full bg-white/80" aria-hidden="true" />
+                <span className="mt-2 h-2 w-2 shrink-0 rounded-full bg-surface/80" aria-hidden="true" />
                 <div>
                   <p className="text-body font-medium text-white">{point.title}</p>
                   <p className="mt-0.5 text-body leading-6 text-white/70">{point.body}</p>

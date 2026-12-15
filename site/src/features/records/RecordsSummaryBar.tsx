@@ -9,7 +9,7 @@ import type { ReactNode } from 'react'
 
 import { copy } from '@/copy'
 import { cn } from '@/lib/cn'
-import { Skeleton, type StatTone } from '@/ui'
+import type { StatTone } from '@/ui'
 
 const summaryCopy = copy.pages.records.summary
 
@@ -23,7 +23,7 @@ const toneClass: Record<StatTone, string> = {
   default: 'text-ink',
   brand: 'text-brand-ink',
   success: 'text-brand-ink',
-  warning: 'text-warn-ink',
+  warning: 'text-warn',
   danger: 'text-danger',
 }
 
@@ -60,8 +60,8 @@ export function RecordsSummaryBar({ items, loading = false, className }: Records
       {shown.map((item, index) =>
         loading ? (
           <div key={`summary-skeleton-${index}`} className="min-w-0 lg:first:pl-0 lg:pl-4">
-            <Skeleton className="h-3 w-14" />
-            <Skeleton className="mt-1 h-5 w-20" />
+            <div className="h-3 w-14 animate-pulse rounded-sm bg-surface/80 motion-reduce:animate-none" />
+            <div className="mt-1 h-5 w-20 animate-pulse rounded-sm bg-surface/80 motion-reduce:animate-none" />
           </div>
         ) : (
           <div

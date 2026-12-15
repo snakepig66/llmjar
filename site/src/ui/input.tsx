@@ -1,5 +1,6 @@
 import { forwardRef, useState, type InputHTMLAttributes } from 'react'
 
+import { copy } from '@/copy'
 import { cn } from '@/lib/cn'
 
 export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
@@ -9,10 +10,10 @@ export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
 
 /* 48px field on a crisp white bed; focus is a cobalt border + 3px halo. */
 const inputBase = cn(
-  'h-12 w-full rounded-md border border-line bg-white px-4 text-body text-ink shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-[color,background-color,border-color,box-shadow]',
+  'h-12 w-full rounded-md border border-line bg-surface px-4 text-body text-ink shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-[color,background-color,border-color,box-shadow]',
   'placeholder:text-ink-3',
   'hover:border-line-strong',
-  'focus:border-brand focus:bg-white focus:outline-none focus:ring-[3px] focus:ring-brand/15',
+  'focus:border-brand focus:bg-surface focus:outline-none focus:ring-[3px] focus:ring-brand/15',
   'disabled:cursor-not-allowed disabled:bg-bg-soft disabled:text-ink-3',
   'aria-[invalid=true]:border-danger aria-[invalid=true]:focus:ring-danger/10',
 )
@@ -51,8 +52,7 @@ export const PasswordInput = forwardRef<HTMLInputElement, PasswordInputProps>(
         />
         <button
           type="button"
-          // TODO: move these two labels into copy.ts when the page layer touches forms.
-          aria-label={visible ? '隐藏密码' : '显示密码'}
+          aria-label={visible ? copy.common.hidePassword : copy.common.showPassword}
           aria-pressed={visible}
           onClick={() => setVisible((current) => !current)}
           className="absolute right-2 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-full text-ink-3 transition-colors hover:bg-brand-soft/70 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"

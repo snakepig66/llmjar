@@ -30,6 +30,7 @@ const SECTION_IDS = [
   'embeddings',
   'errors',
   'billing',
+  'balance',
   'clients',
   'seller',
 ] as const
@@ -77,7 +78,7 @@ function BaseUrl({
         type="button"
         onClick={() => void handleCopy()}
         className={cn(
-          'ml-auto shrink-0 rounded-lg border border-line bg-white/70 px-3 py-1 text-meta transition-colors',
+          'ml-auto shrink-0 rounded-lg border border-line bg-surface/70 px-3 py-1 text-meta transition-colors',
           state === 'failed'
             ? 'text-danger'
             : 'text-ink-2 hover:border-brand/40 hover:text-brand-ink',
@@ -313,6 +314,15 @@ export function DocsPage() {
         docs.billing.sellerFee,
         ...docs.billing.items,
       ].join(' '),
+      balance: [
+        docs.sections.balance,
+        docs.balance.body,
+        docs.balance.selfTitle,
+        docs.balance.selfBody,
+        docs.balance.walletTitle,
+        docs.balance.walletBody,
+        docs.balance.tokenNote,
+      ].join(' '),
       clients: [
         docs.sections.clients,
         docs.clients.body,
@@ -427,7 +437,7 @@ export function DocsPage() {
                   'rounded-lg px-3 py-1.5 text-body transition-colors',
                   active === id
                     ? 'bg-brand-soft font-medium text-brand-ink'
-                    : 'bg-white/80 text-ink-2 hover:bg-white/80 hover:text-ink',
+                    : 'bg-surface/80 text-ink-2 hover:bg-surface/80 hover:text-ink',
                 )}
               >
                 {docs.sections[id]}
@@ -594,6 +604,31 @@ export function DocsPage() {
                   <li key={item}>{item}</li>
                 ))}
               </ul>
+            </Section>
+
+            <Section id="balance" title={docs.sections.balance}>
+              <p>{docs.balance.body}</p>
+              <div className="space-y-4">
+                <div className="glass rounded-lg p-4">
+                  <h3 className="text-title font-semibold text-ink">{docs.balance.selfTitle}</h3>
+                  <p className="mt-1 text-body leading-6 text-ink-2">{docs.balance.selfBody}</p>
+                  <CodeBlock
+                    className="mt-3"
+                    code={'curl -H "Authorization: Bearer <????>" ' + window.location.origin + '/api/user/self'}
+                    label="curl"
+                  />
+                </div>
+                <div className="glass rounded-lg p-4">
+                  <h3 className="text-title font-semibold text-ink">{docs.balance.walletTitle}</h3>
+                  <p className="mt-1 text-body leading-6 text-ink-2">{docs.balance.walletBody}</p>
+                  <CodeBlock
+                    className="mt-3"
+                    code={'curl -H "Authorization: Bearer <????>" ' + window.location.origin + '/api/marketplace/wallet'}
+                    label="curl"
+                  />
+                </div>
+              </div>
+              <p className="text-meta leading-6 text-ink-3">{docs.balance.tokenNote}</p>
             </Section>
 
             <Section id="clients" title={docs.sections.clients}>

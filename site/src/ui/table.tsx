@@ -31,7 +31,7 @@ export function Table({ children, className, minWidth = 720, size = 'default' }:
       {/* `relative` anchors absolutely positioned descendants (the sr-only
           labels inside cells); without it they escape the scroll container and
           inflate the document's scrollWidth on 390px screens. */}
-      <div className="relative w-full overflow-x-auto rounded-lg border border-line bg-white">
+      <div className="relative w-full overflow-x-auto rounded-lg border border-line bg-surface">
         <table
           className={cn('w-full border-collapse text-body', className)}
           style={{ minWidth }}

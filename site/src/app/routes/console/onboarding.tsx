@@ -1,10 +1,11 @@
-import { Navigate, createFileRoute } from '@tanstack/react-router'
+import { createFileRoute } from '@tanstack/react-router'
 
+import { legacyRedirectComponent } from '../-legacy-redirect'
+
+/**
+ * @deprecated Legacy compatibility shell — 开通分享 已迁移到 `/console/listings`。
+ * Removal policy: see routes/-legacy-redirect.tsx.
+ */
 export const Route = createFileRoute('/console/onboarding')({
-  component: OnboardingRedirect,
+  component: legacyRedirectComponent('/console/listings'),
 })
-
-/** 开通分享 was merged into /console/listings; keep old links working. */
-function OnboardingRedirect() {
-  return <Navigate to="/console/listings" replace />
-}

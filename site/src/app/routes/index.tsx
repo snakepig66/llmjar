@@ -3,7 +3,6 @@ import { Link, createFileRoute } from '@tanstack/react-router'
 import { useId, useMemo, useState } from 'react'
 
 import { copy } from '@/copy'
-import { cn } from '@/lib/cn'
 import { publicStatsQuery, squareModelsQuery } from '@/features/market/api'
 import { CodeBlock } from '@/features/market/code-block'
 import { CopyButton } from '@/features/market/copy-button'
@@ -16,12 +15,13 @@ import { QueryError } from '@/features/market/query-error'
 import { currentBaseUrl } from '@/features/market/url'
 import { vendorLabel, vendorLogo } from '@/features/market/vendors'
 import { formatYuan } from '@/lib/money'
-import { Empty, Icon, PageContainer, Skeleton, StatusDot, buttonClasses } from '@/ui'
+import { Empty, StatusDot, buttonClasses } from '@/ui'
 
 export const Route = createFileRoute('/')({
   component: HomePage,
 })
 
+const CONTAINER = 'mx-auto w-full max-w-[1240px] px-5 sm:px-6'
 const SECTION = 'py-16 sm:py-20 lg:py-[104px]'
 
 /**
@@ -72,15 +72,13 @@ function FaqItem({ question, answer }: { question: string; answer: string }) {
           className="flex w-full items-center justify-between gap-4 py-5 text-left text-body font-medium text-ink transition-colors hover:text-brand"
         >
           <span>{question}</span>
-          <Icon
-            name="chevron"
-            size={16}
-            className={cn('text-ink-3 transition-transform', open && 'rotate-180')}
-          />
+          <span aria-hidden="true" className="text-h3 leading-none text-ink-3">
+            {open ? '−' : '+'}
+          </span>
         </button>
       </h3>
       {open ? (
-        <p id={panelId} className="faq-answer pb-5 pr-8 text-body leading-6 text-ink-2">
+        <p id={panelId} className="pb-5 pr-8 text-body leading-6 text-ink-2">
           {answer}
         </p>
       ) : null}
@@ -132,14 +130,14 @@ export function HomePage() {
   return (
     <div>
       <section className="relative overflow-hidden">
-        <PageContainer className="relative pb-14 pt-12 sm:pb-16 sm:pt-16 lg:pt-20">
+        <div className="relative mx-auto w-full max-w-[1240px] px-5 pb-14 pt-12 sm:px-6 sm:pb-16 sm:pt-16 lg:pt-20">
           <div className="mx-auto max-w-[840px] text-center">
-            <div className="inline-flex items-center gap-2 rounded-full border border-line bg-white/90 px-3.5 py-1 text-caption font-medium text-ink-2 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
-              <Icon name="sparkle" size={14} className="text-brand" />
+            <div className="inline-flex items-center gap-2 rounded-full border border-line bg-surface/90 px-3.5 py-1 text-caption font-medium text-ink-2 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+              <span className="text-brand" aria-hidden="true">✦</span>
               <span>{home.kicker} · 失败不计费</span>
             </div>
 
-            <h1 className="mt-5 text-[34px] font-semibold leading-[1.16] tracking-[-0.03em] text-ink sm:text-display-sm lg:text-display">
+            <h1 className="mt-5 text-[34px] font-semibold leading-[1.16] tracking-[-0.03em] text-ink sm:text-display">
               {headlineSplit.length === 2 ? (
                 <>
                   <span>{headlineSplit[0]}</span>
@@ -158,16 +156,16 @@ export function HomePage() {
             </p>
 
             <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
-              <Link to="/register" className={buttonClasses('primary', 'lg', 'px-7')}>
+              <Link to="/register" className={buttonClasses('primary', 'lg', 'rounded-full px-7')}>
                 {home.ctaStart}
               </Link>
-              <Link to="/models" className={buttonClasses('secondary', 'lg', 'px-7')}>
+              <Link to="/models" className={buttonClasses('secondary', 'lg', 'rounded-full px-7')}>
                 {copy.actions.browseModels}
               </Link>
             </div>
 
             {statItems.length > 0 ? (
-              <div className="mx-auto mt-8 inline-flex flex-wrap items-center justify-center gap-x-8 gap-y-3 rounded-full border border-line bg-white/90 px-6 py-2.5 shadow-[0_2px_10px_rgba(15,23,42,0.04)]">
+              <div className="mx-auto mt-8 inline-flex flex-wrap items-center justify-center gap-x-8 gap-y-3 rounded-full border border-line bg-surface/90 px-6 py-2.5 shadow-[0_2px_10px_rgba(15,23,42,0.04)]">
                 {statItems.map((item) => (
                   <div key={item.label} className="flex items-baseline gap-2">
                     <div className="text-title font-semibold tracking-tight tabular-nums text-brand-ink">
@@ -187,7 +185,7 @@ export function HomePage() {
               <div className="flex min-w-0 flex-col gap-4">
                 <RoutingTopologyDiagram />
 
-                <div className="flex min-w-0 flex-1 flex-col rounded-2xl border border-line bg-[#f8fafd] p-2.5">
+                <div className="flex min-w-0 flex-1 flex-col rounded-2xl border border-line bg-bg-soft p-2.5">
                   <div className="flex items-center justify-between gap-3 px-2 py-1">
                     <span className="shrink-0 text-caption font-medium text-ink-3">
                       {home.baseUrlLabel}
@@ -211,7 +209,7 @@ export function HomePage() {
               </div>
 
               {/* Right: Live Model Ticker Panel */}
-              <div className="flex min-w-0 flex-col justify-between rounded-2xl border border-line bg-[#fafcff] p-4 sm:p-5">
+              <div className="flex min-w-0 flex-col justify-between rounded-2xl border border-line bg-bg-soft p-4 sm:p-5">
                 <div>
                   <div className="flex items-center justify-between gap-3">
                     <div>
@@ -238,7 +236,11 @@ export function HomePage() {
                       />
                     ) : models.isPending ? (
                       Array.from({ length: 4 }, (_, index) => (
-                        <Skeleton key={index} className="h-14 rounded-xl border border-line" />
+                        <div
+                          key={index}
+                          className="h-14 animate-pulse rounded-xl border border-line bg-surface"
+                          aria-hidden="true"
+                        />
                       ))
                     ) : top.length === 0 ? (
                       <Empty
@@ -263,7 +265,7 @@ export function HomePage() {
                             key={model.model}
                             to="/models/$id"
                             params={{ id: model.model }}
-                            className="card-interactive group flex items-center justify-between gap-3 px-3.5 py-2.5"
+                            className="group flex items-center justify-between gap-3 rounded-xl border border-line bg-surface px-3.5 py-2.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-[border-color,box-shadow,transform] hover:-translate-y-0.5 hover:border-brand/35 hover:shadow-[0_10px_24px_-12px_rgba(59,91,255,0.22)]"
                           >
                             <div className="flex min-w-0 items-center gap-2.5">
                               {logo ? (
@@ -347,13 +349,13 @@ export function HomePage() {
               </ul>
             </div>
           ) : null}
-        </PageContainer>
+        </div>
       </section>
 
       <section className={SECTION}>
-        <PageContainer>
+        <div className={CONTAINER}>
           <div className="max-w-[640px]">
-            <h2 className="text-h1 font-semibold leading-snug tracking-tight text-ink">
+            <h2 className="text-h2 font-semibold leading-snug tracking-tight text-ink">
               {home.flow.title}
             </h2>
             <p className="mt-2 text-body leading-6 text-ink-2">{home.flow.hint}</p>
@@ -380,13 +382,13 @@ export function HomePage() {
               </li>
             ))}
           </ol>
-        </PageContainer>
+        </div>
       </section>
 
       <section className={SECTION}>
-        <PageContainer>
+        <div className={CONTAINER}>
           <div className="max-w-[640px]">
-            <h2 className="text-h1 font-semibold leading-snug tracking-tight text-ink">
+            <h2 className="text-h2 font-semibold leading-snug tracking-tight text-ink">
               {home.audience.title}
             </h2>
             <p className="mt-2 text-body leading-6 text-ink-2">{home.audience.hint}</p>
@@ -399,7 +401,7 @@ export function HomePage() {
             ].map(({ card, href, primary }) => (
               <div
                 key={card.label}
-                className="card flex flex-col p-6 sm:p-8"
+                className="card glass-lift flex flex-col rounded-2xl p-6 sm:p-8"
               >
                 <span className="w-fit rounded-full bg-bg-soft px-3 py-1 text-caption font-medium text-ink-2 ring-1 ring-line">
                   {card.label}
@@ -434,13 +436,13 @@ export function HomePage() {
               </div>
             ))}
           </div>
-        </PageContainer>
+        </div>
       </section>
 
       <section className={SECTION}>
-        <PageContainer>
+        <div className={CONTAINER}>
           <div className="max-w-[640px]">
-            <h2 className="text-h1 font-semibold leading-snug tracking-tight text-ink">
+            <h2 className="text-h2 font-semibold leading-snug tracking-tight text-ink">
               {home.examples.title}
             </h2>
             <p className="mt-2 text-body leading-6 text-ink-2">{home.examples.hint}</p>
@@ -466,13 +468,13 @@ export function HomePage() {
               />
             </div>
           </div>
-        </PageContainer>
+        </div>
       </section>
 
       <section className={SECTION}>
-        <PageContainer>
+        <div className={CONTAINER}>
           <div className="mx-auto max-w-[760px]">
-            <h2 className="text-h1 font-semibold leading-snug tracking-tight text-ink">
+            <h2 className="text-h2 font-semibold leading-snug tracking-tight text-ink">
               {home.faq.title}
             </h2>
             <p className="mt-2 text-body leading-6 text-ink-2">{home.faq.hint}</p>
@@ -482,13 +484,13 @@ export function HomePage() {
               ))}
             </div>
           </div>
-        </PageContainer>
+        </div>
       </section>
 
       <section className={SECTION}>
-        <PageContainer>
+        <div className={CONTAINER}>
           <div className="max-w-[640px]">
-            <h2 className="text-h1 font-semibold leading-snug tracking-tight text-ink">
+            <h2 className="text-h2 font-semibold leading-snug tracking-tight text-ink">
               {home.steps.title}
             </h2>
             <p className="mt-2 text-body leading-6 text-ink-2">{home.steps.hint}</p>
@@ -521,21 +523,21 @@ export function HomePage() {
               </li>
             ))}
           </ol>
-        </PageContainer>
+        </div>
       </section>
 
       <section className="pb-16 sm:pb-20 lg:pb-[120px]">
-        <PageContainer>
-          <div className="stage-card flex flex-col gap-6 px-6 py-8 sm:flex-row sm:items-center sm:justify-between sm:px-10 sm:py-10">
+        <div className={CONTAINER}>
+          <div className="stage-card flex flex-col gap-6 rounded-2xl px-6 py-8 sm:flex-row sm:items-center sm:justify-between sm:px-10 sm:py-10">
             <div className="min-w-0">
               <h2 className="text-h3 font-semibold tracking-tight text-ink">{home.seller.title}</h2>
               <p className="mt-2 max-w-[560px] text-body leading-6 text-ink-2">{home.seller.body}</p>
             </div>
-            <Link to="/share" className={buttonClasses('primary', 'md', 'shrink-0')}>
+            <Link to="/share" className={buttonClasses('primary', 'md', 'shrink-0 rounded-full')}>
               {home.ctaShare}
             </Link>
           </div>
-        </PageContainer>
+        </div>
       </section>
     </div>
   )

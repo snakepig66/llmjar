@@ -95,7 +95,7 @@ function VendorAvatar({ name, logo }: { name: string; logo: string }) {
     return (
       <span
         aria-hidden="true"
-        className="grid h-10 w-10 shrink-0 place-items-center rounded-md border border-line/60 bg-white/90"
+        className="grid h-10 w-10 shrink-0 place-items-center rounded-md border border-line/60 bg-surface/90"
       >
         <img
           src={withLogoVersion(logo)}

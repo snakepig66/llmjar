@@ -1,0 +1,46 @@
+# LLM Jar
+
+> LLM Jar is a marketplace of AI model API access behind one OpenAI-compatible
+> gateway. Buyers create a key in the console and call any listed model with
+> the same endpoint; sellers share spare upstream quota and earn per request.
+> Billing is per token of actual usage. Failed upstream requests and truncated
+> streams are never billed, and usage is recorded in a double-entry ledger.
+
+This file follows the llms.txt convention. The full API reference in plain
+Markdown lives at /docs.md. The interactive documentation is at /docs.
+
+## Quick facts
+
+- Base URL (OpenAI-compatible): https://llmjar.com/v1
+- Authentication: `Authorization: Bearer <your-key>` — keys are created under
+  the console at /console/keys
+- Model catalog with live prices and health: /models
+- Model ids are the exact strings listed on the model detail pages
+
+## Docs
+
+- [Full API reference (Markdown)](https://llmjar.com/docs.md): endpoints, auth,
+  client configuration for Claude Code / Cursor / OpenAI SDK, billing rules
+- [Text chat endpoints](https://llmjar.com/docs/text.md): chat/completions,
+  streaming, Claude-native /v1/messages
+- [Image generation](https://llmjar.com/docs/image.md): generations and edits
+- [Embeddings](https://llmjar.com/docs/embedding.md): text vectors
+- [Tool calling](https://llmjar.com/docs/tools.md): function calling passthrough
+- [Interactive documentation](https://llmjar.com/docs): quickstart with
+  copyable examples in curl, Python and Node
+- [Model market](https://llmjar.com/models): every callable model with prices
+
+## Examples
+
+```bash
+curl "https://llmjar.com/v1/chat/completions" \
+  -H "Authorization: Bearer <your-key>" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"<model-id>","messages":[{"role":"user","content":"你好"}]}'
+```
+
+```bash
+# Claude Code
+export ANTHROPIC_BASE_URL=https://llmjar.com
+export ANTHROPIC_AUTH_TOKEN=<your-key>
+```

@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AboutRouteImport } from './routes/about'
 import { Route as AdminRouteImport } from './routes/admin'
 import { Route as AgreementRouteImport } from './routes/agreement'
 import { Route as ConsoleRouteImport } from './routes/console'
@@ -39,14 +40,12 @@ import { Route as ConsoleListingsRouteImport } from './routes/console/listings'
 import { Route as ConsoleOnboardingRouteImport } from './routes/console/onboarding'
 import { Route as ConsoleOpsRouteImport } from './routes/console/ops'
 import { Route as ConsoleRecordsRouteImport } from './routes/console/records'
+import { Route as ConsoleReferralsRouteImport } from './routes/console/referrals'
 import { Route as ConsoleWalletRouteImport } from './routes/console/wallet'
 import { Route as ModelsIndexRouteImport } from './routes/models/index'
 import { Route as ModelsIdRouteImport } from './routes/models/$id'
 import { Route as OauthProviderRouteImport } from './routes/oauth/$provider'
 import { Route as SellerSplatRouteImport } from './routes/seller/$'
-import { Route as SellerOnboardingRouteImport } from './routes/seller/onboarding'
-import { Route as SellerPayoutsRouteImport } from './routes/seller/payouts'
-import { Route as SellerRecordsRouteImport } from './routes/seller/records'
 import { Route as UserResetRouteImport } from './routes/user/reset'
 import { Route as ConsoleEarningsIndexRouteImport } from './routes/console/earnings/index'
 import { Route as ConsoleEarningsPayoutsRouteImport } from './routes/console/earnings/payouts'
@@ -86,6 +85,11 @@ import { Route as ConsoleOpsToolsRiskRouteImport } from './routes/console/ops/to
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AboutRoute = AboutRouteImport.update({
+  id: '/about',
+  path: '/about',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AdminRoute = AdminRouteImport.update({
@@ -233,6 +237,11 @@ const ConsoleRecordsRoute = ConsoleRecordsRouteImport.update({
   path: '/records',
   getParentRoute: () => ConsoleRoute,
 } as any)
+const ConsoleReferralsRoute = ConsoleReferralsRouteImport.update({
+  id: '/referrals',
+  path: '/referrals',
+  getParentRoute: () => ConsoleRoute,
+} as any)
 const ConsoleWalletRoute = ConsoleWalletRouteImport.update({
   id: '/wallet',
   path: '/wallet',
@@ -256,21 +265,6 @@ const OauthProviderRoute = OauthProviderRouteImport.update({
 const SellerSplatRoute = SellerSplatRouteImport.update({
   id: '/$',
   path: '/$',
-  getParentRoute: () => SellerRoute,
-} as any)
-const SellerOnboardingRoute = SellerOnboardingRouteImport.update({
-  id: '/onboarding',
-  path: '/onboarding',
-  getParentRoute: () => SellerRoute,
-} as any)
-const SellerPayoutsRoute = SellerPayoutsRouteImport.update({
-  id: '/payouts',
-  path: '/payouts',
-  getParentRoute: () => SellerRoute,
-} as any)
-const SellerRecordsRoute = SellerRecordsRouteImport.update({
-  id: '/records',
-  path: '/records',
   getParentRoute: () => SellerRoute,
 } as any)
 const UserResetRoute = UserResetRouteImport.update({
@@ -454,6 +448,7 @@ const ConsoleOpsToolsRiskRoute = ConsoleOpsToolsRiskRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/about': typeof AboutRoute
   '/admin': typeof AdminRouteWithChildren
   '/agreement': typeof AgreementRoute
   '/console': typeof ConsoleRouteWithChildren
@@ -481,13 +476,11 @@ export interface FileRoutesByFullPath {
   '/console/onboarding': typeof ConsoleOnboardingRoute
   '/console/ops': typeof ConsoleOpsRouteWithChildren
   '/console/records': typeof ConsoleRecordsRoute
+  '/console/referrals': typeof ConsoleReferralsRoute
   '/console/wallet': typeof ConsoleWalletRoute
   '/models/$id': typeof ModelsIdRoute
   '/oauth/$provider': typeof OauthProviderRoute
   '/seller/$': typeof SellerSplatRoute
-  '/seller/onboarding': typeof SellerOnboardingRoute
-  '/seller/payouts': typeof SellerPayoutsRoute
-  '/seller/records': typeof SellerRecordsRoute
   '/user/reset': typeof UserResetRoute
   '/admin/': typeof AdminIndexRoute
   '/console/': typeof ConsoleIndexRoute
@@ -529,6 +522,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/about': typeof AboutRoute
   '/agreement': typeof AgreementRoute
   '/docs': typeof DocsRoute
   '/forgot-password': typeof ForgotPasswordRoute
@@ -551,13 +545,11 @@ export interface FileRoutesByTo {
   '/console/account': typeof ConsoleAccountRoute
   '/console/onboarding': typeof ConsoleOnboardingRoute
   '/console/records': typeof ConsoleRecordsRoute
+  '/console/referrals': typeof ConsoleReferralsRoute
   '/console/wallet': typeof ConsoleWalletRoute
   '/models/$id': typeof ModelsIdRoute
   '/oauth/$provider': typeof OauthProviderRoute
   '/seller/$': typeof SellerSplatRoute
-  '/seller/onboarding': typeof SellerOnboardingRoute
-  '/seller/payouts': typeof SellerPayoutsRoute
-  '/seller/records': typeof SellerRecordsRoute
   '/user/reset': typeof UserResetRoute
   '/admin': typeof AdminIndexRoute
   '/console': typeof ConsoleIndexRoute
@@ -597,6 +589,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/about': typeof AboutRoute
   '/admin': typeof AdminRouteWithChildren
   '/agreement': typeof AgreementRoute
   '/console': typeof ConsoleRouteWithChildren
@@ -624,13 +617,11 @@ export interface FileRoutesById {
   '/console/onboarding': typeof ConsoleOnboardingRoute
   '/console/ops': typeof ConsoleOpsRouteWithChildren
   '/console/records': typeof ConsoleRecordsRoute
+  '/console/referrals': typeof ConsoleReferralsRoute
   '/console/wallet': typeof ConsoleWalletRoute
   '/models/$id': typeof ModelsIdRoute
   '/oauth/$provider': typeof OauthProviderRoute
   '/seller/$': typeof SellerSplatRoute
-  '/seller/onboarding': typeof SellerOnboardingRoute
-  '/seller/payouts': typeof SellerPayoutsRoute
-  '/seller/records': typeof SellerRecordsRoute
   '/user/reset': typeof UserResetRoute
   '/admin/': typeof AdminIndexRoute
   '/console/': typeof ConsoleIndexRoute
@@ -674,6 +665,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/about'
     | '/admin'
     | '/agreement'
     | '/console'
@@ -701,13 +693,11 @@ export interface FileRouteTypes {
     | '/console/onboarding'
     | '/console/ops'
     | '/console/records'
+    | '/console/referrals'
     | '/console/wallet'
     | '/models/$id'
     | '/oauth/$provider'
     | '/seller/$'
-    | '/seller/onboarding'
-    | '/seller/payouts'
-    | '/seller/records'
     | '/user/reset'
     | '/admin/'
     | '/console/'
@@ -749,6 +739,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/about'
     | '/agreement'
     | '/docs'
     | '/forgot-password'
@@ -771,13 +762,11 @@ export interface FileRouteTypes {
     | '/console/account'
     | '/console/onboarding'
     | '/console/records'
+    | '/console/referrals'
     | '/console/wallet'
     | '/models/$id'
     | '/oauth/$provider'
     | '/seller/$'
-    | '/seller/onboarding'
-    | '/seller/payouts'
-    | '/seller/records'
     | '/user/reset'
     | '/admin'
     | '/console'
@@ -816,6 +805,7 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/about'
     | '/admin'
     | '/agreement'
     | '/console'
@@ -843,13 +833,11 @@ export interface FileRouteTypes {
     | '/console/onboarding'
     | '/console/ops'
     | '/console/records'
+    | '/console/referrals'
     | '/console/wallet'
     | '/models/$id'
     | '/oauth/$provider'
     | '/seller/$'
-    | '/seller/onboarding'
-    | '/seller/payouts'
-    | '/seller/records'
     | '/user/reset'
     | '/admin/'
     | '/console/'
@@ -892,6 +880,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AboutRoute: typeof AboutRoute
   AdminRoute: typeof AdminRouteWithChildren
   AgreementRoute: typeof AgreementRoute
   ConsoleRoute: typeof ConsoleRouteWithChildren
@@ -918,6 +907,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/about': {
+      id: '/about'
+      path: '/about'
+      fullPath: '/about'
+      preLoaderRoute: typeof AboutRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/admin': {
@@ -1123,6 +1119,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ConsoleRecordsRouteImport
       parentRoute: typeof ConsoleRoute
     }
+    '/console/referrals': {
+      id: '/console/referrals'
+      path: '/referrals'
+      fullPath: '/console/referrals'
+      preLoaderRoute: typeof ConsoleReferralsRouteImport
+      parentRoute: typeof ConsoleRoute
+    }
     '/console/wallet': {
       id: '/console/wallet'
       path: '/wallet'
@@ -1156,27 +1159,6 @@ declare module '@tanstack/react-router' {
       path: '/$'
       fullPath: '/seller/$'
       preLoaderRoute: typeof SellerSplatRouteImport
-      parentRoute: typeof SellerRoute
-    }
-    '/seller/onboarding': {
-      id: '/seller/onboarding'
-      path: '/onboarding'
-      fullPath: '/seller/onboarding'
-      preLoaderRoute: typeof SellerOnboardingRouteImport
-      parentRoute: typeof SellerRoute
-    }
-    '/seller/payouts': {
-      id: '/seller/payouts'
-      path: '/payouts'
-      fullPath: '/seller/payouts'
-      preLoaderRoute: typeof SellerPayoutsRouteImport
-      parentRoute: typeof SellerRoute
-    }
-    '/seller/records': {
-      id: '/seller/records'
-      path: '/records'
-      fullPath: '/seller/records'
-      preLoaderRoute: typeof SellerRecordsRouteImport
       parentRoute: typeof SellerRoute
     }
     '/user/reset': {
@@ -1582,6 +1564,7 @@ interface ConsoleRouteChildren {
   ConsoleOnboardingRoute: typeof ConsoleOnboardingRoute
   ConsoleOpsRoute: typeof ConsoleOpsRouteWithChildren
   ConsoleRecordsRoute: typeof ConsoleRecordsRoute
+  ConsoleReferralsRoute: typeof ConsoleReferralsRoute
   ConsoleWalletRoute: typeof ConsoleWalletRoute
   ConsoleIndexRoute: typeof ConsoleIndexRoute
   ConsoleKeysIdRoute: typeof ConsoleKeysIdRoute
@@ -1595,6 +1578,7 @@ const ConsoleRouteChildren: ConsoleRouteChildren = {
   ConsoleOnboardingRoute: ConsoleOnboardingRoute,
   ConsoleOpsRoute: ConsoleOpsRouteWithChildren,
   ConsoleRecordsRoute: ConsoleRecordsRoute,
+  ConsoleReferralsRoute: ConsoleReferralsRoute,
   ConsoleWalletRoute: ConsoleWalletRoute,
   ConsoleIndexRoute: ConsoleIndexRoute,
   ConsoleKeysIdRoute: ConsoleKeysIdRoute,
@@ -1606,16 +1590,10 @@ const ConsoleRouteWithChildren =
 
 interface SellerRouteChildren {
   SellerSplatRoute: typeof SellerSplatRoute
-  SellerOnboardingRoute: typeof SellerOnboardingRoute
-  SellerPayoutsRoute: typeof SellerPayoutsRoute
-  SellerRecordsRoute: typeof SellerRecordsRoute
 }
 
 const SellerRouteChildren: SellerRouteChildren = {
   SellerSplatRoute: SellerSplatRoute,
-  SellerOnboardingRoute: SellerOnboardingRoute,
-  SellerPayoutsRoute: SellerPayoutsRoute,
-  SellerRecordsRoute: SellerRecordsRoute,
 }
 
 const SellerRouteWithChildren =
@@ -1623,6 +1601,7 @@ const SellerRouteWithChildren =
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AboutRoute: AboutRoute,
   AdminRoute: AdminRouteWithChildren,
   AgreementRoute: AgreementRoute,
   ConsoleRoute: ConsoleRouteWithChildren,

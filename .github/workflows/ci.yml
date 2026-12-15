@@ -7,6 +7,10 @@ on:
     branches: [mp, main]
   pull_request:
     types: [opened, synchronize, closed]
+  # The marketplace ships from mp: direct pushes must pass the same gates as
+  # pull requests, otherwise a broken commit only surfaces at deploy time.
+  push:
+    branches: [mp]
 
 permissions:
   contents: read
@@ -53,8 +57,8 @@ jobs:
 
       - name: Create frontend embed placeholder
         run: |
-          mkdir -p web/dist
-          touch web/dist/index.html
+          mkdir -p web/dist site/dist
+          touch web/dist/index.html site/dist/index.html
 
       - name: Vet root module
         run: go vet ./...

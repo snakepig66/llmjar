@@ -1029,6 +1029,10 @@ type adminRequestTraceResponse struct {
 	RetryChain []RelayHop             `json:"retry_chain"`
 	Ledger     []adminLedgerTraceView `json:"ledger"`
 	Probes     []adminProbeTraceView  `json:"probes"`
+	// ReportCount is the number of buyer anomaly reports (ProbeTypeReport)
+	// the listing has accumulated. Reports are excluded from the evidence
+	// probes above but operators need the signal for review prioritization.
+	ReportCount int64 `json:"report_count"`
 }
 
 func toAdminRequestTraceView(r *Request) adminRequestTraceView {
@@ -1139,11 +1143,18 @@ func adminRequestTrace(c *gin.Context) {
 			})
 		}
 	}
+	var reportCount int64
+	if row.ListingID > 0 {
+		db.Model(&Probe{}).
+			Where("listing_id = ? AND type = ?", row.ListingID, ProbeTypeReport).
+			Count(&reportCount)
+	}
 	common.ApiSuccess(c, adminRequestTraceResponse{
-		Request:    toAdminRequestTraceView(&row),
-		RetryChain: hops,
-		Ledger:     ledger,
-		Probes:     probes,
+		Request:     toAdminRequestTraceView(&row),
+		RetryChain:  hops,
+		Ledger:      ledger,
+		Probes:      probes,
+		ReportCount: reportCount,
 	})
 }
 
@@ -1489,6 +1500,7 @@ type adminPoolModelView struct {
 	EnablePlaza          bool      `json:"enable_plaza"`
 	PlazaMultiplierMilli int64     `json:"plaza_multiplier_milli"`
 	PerCallPriceMicro    int64     `json:"per_call_price_micro"`
+	MaxOutputTokens      int64     `json:"max_output_tokens"`
 	CreatedAt            time.Time `json:"created_at"`
 	UpdatedAt            time.Time `json:"updated_at"`
 }
@@ -1506,6 +1518,7 @@ func toAdminPoolModelView(row ModelPool) adminPoolModelView {
 		EnablePlaza:          row.EnablePlaza,
 		PlazaMultiplierMilli: plazaMultiplier(row),
 		PerCallPriceMicro:    row.PerCallPriceMicro,
+		MaxOutputTokens:      row.MaxOutputTokens,
 		CreatedAt:            row.CreatedAt,
 		UpdatedAt:            row.UpdatedAt,
 	}
@@ -1577,6 +1590,7 @@ type adminPoolModelRequest struct {
 	EnablePlaza          *bool    `json:"enable_plaza"`
 	PlazaMultiplierMilli *int64   `json:"plaza_multiplier_milli"`
 	PerCallPriceMicro    *int64   `json:"per_call_price_micro"`
+	MaxOutputTokens      *int64   `json:"max_output_tokens"`
 }
 
 // adminPoolListModels serves GET /admin/pool/models.
@@ -1679,6 +1693,16 @@ func adminPoolPutModel(c *gin.Context) {
 			return
 		}
 		row.PerCallPriceMicro = *req.PerCallPriceMicro
+	}
+	if req.MaxOutputTokens != nil {
+		// The ceiling is a pre-freeze billing multiplier: keep it within the
+		// range of any real model so a typo cannot inflate or zero out the
+		// reservation estimate.
+		if *req.MaxOutputTokens < 0 || *req.MaxOutputTokens > 8<<20 {
+			common.ApiErrorStatus(c, http.StatusBadRequest, errors.New("max_output_tokens must be between 0 and 8M"))
+			return
+		}
+		row.MaxOutputTokens = *req.MaxOutputTokens
 	}
 	if status != "" {
 		row.Status = status

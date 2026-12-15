@@ -9,16 +9,8 @@
 import { useEffect, useRef } from 'react'
 
 import { copy } from '@/copy'
-import {
-  axisLabel,
-  bottomLegend,
-  categoryAxis,
-  chartColor,
-  chartPalette,
-  lightTooltip,
-  valueAxis,
-} from '@/lib/chart-theme'
 import { formatYuan } from '@/lib/money'
+import { readTokenColor, useTheme } from '@/lib/theme'
 
 import type { SellerOverviewDay, SellerOverviewModelSeries } from './api'
 
@@ -40,8 +32,17 @@ function modelLabel(model: string): string {
   return model === 'other' ? page.charts.other : model
 }
 
-const PALETTE = chartPalette
-const OTHER_COLOR = chartColor.muted
+const PALETTE = [
+  '#4d6bfe',
+  '#34c3a2',
+  '#f2a93b',
+  '#9a6bff',
+  '#4bb3ff',
+  '#f272a1',
+  '#7ac145',
+  '#c98a2d',
+]
+const OTHER_COLOR = '#a3a8b3'
 
 type Metric = 'tokens' | 'income_micro'
 
@@ -74,11 +75,17 @@ function StackedByModelChart({
   ariaLabel: string
 }) {
   const container = useRef<HTMLDivElement | null>(null)
+  const { dark } = useTheme()
 
   useEffect(() => {
     let disposed = false
     let chart: import('echarts/core').EChartsType | null = null
     let observer: ResizeObserver | null = null
+
+    const surface = readTokenColor('--color-surface', '#ffffff')
+    const line = readTokenColor('--color-line', '#eceef2')
+    const ink2 = readTokenColor('--color-ink-2', '#4b5160')
+    const ink3 = readTokenColor('--color-ink-3', '#8a909c')
 
     void (async () => {
       const [core, charts, components, renderers] = await Promise.all([
@@ -105,14 +112,24 @@ function StackedByModelChart({
           animationDuration: 260,
           grid: { left: 6, right: 10, top: 14, bottom: 34, containLabel: true },
           legend: {
-            ...bottomLegend,
             type: 'scroll',
+            bottom: 0,
             left: 0,
+            icon: 'roundRect',
+            itemWidth: 10,
+            itemHeight: 10,
             itemGap: 12,
+            textStyle: { color: ink3, fontSize: 12 },
           },
           tooltip: {
             trigger: 'axis',
-            ...lightTooltip,
+            backgroundColor: surface,
+            borderColor: line,
+            borderWidth: 1,
+            padding: [10, 12],
+            extraCssText: 'border-radius:12px;box-shadow:none;',
+            textStyle: { color: ink2, fontSize: 12 },
+            axisPointer: { type: 'shadow', shadowStyle: { color: 'rgba(77,107,254,0.06)' } },
             formatter: (params: unknown) => {
               const list = Array.isArray(params) ? (params as TooltipParam[]) : []
               const index = list[0]?.dataIndex ?? -1
@@ -134,14 +151,16 @@ function StackedByModelChart({
           xAxis: {
             type: 'category',
             data: labels,
-            ...categoryAxis,
-            axisLabel: { ...axisLabel(), interval: 4 },
+            axisLine: { lineStyle: { color: line } },
+            axisTick: { show: false },
+            axisLabel: { color: ink3, fontSize: 12, interval: 4 },
           },
           yAxis: {
             type: 'value',
-            ...valueAxis,
+            splitLine: { lineStyle: { color: line } },
             axisLabel: {
-              ...axisLabel(),
+              color: ink3,
+              fontSize: 12,
               formatter: (value: number) =>
                 metric === 'tokens' ? compactFormat.format(value) : formatYuan(Math.round(value)),
             },
@@ -176,7 +195,7 @@ function StackedByModelChart({
         // 画布不可用的环境里 dispose 也可能抛错，忽略即可。
       }
     }
-  }, [series, metric])
+  }, [series, metric, dark])
 
   return (
     <div

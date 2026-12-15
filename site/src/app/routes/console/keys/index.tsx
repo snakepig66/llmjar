@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import { copy } from '@/copy'
 import { formatDateTime } from '@/lib/time'
@@ -20,6 +20,14 @@ import { soonestExpiringKey } from '@/features/console/key-expiry'
 import { currentBaseUrl } from '@/features/market/url'
 
 export const Route = createFileRoute('/console/keys/')({
+  // The explicit optional return type keeps `create` optional for navigation;
+  // an inferred `1 | undefined` type would make the search object required in
+  // every Link to this page.
+  validateSearch: (search: Record<string, unknown>): { create?: 1 } => ({
+    // Deep link from the overview and empty states: /console/keys?create=1
+    // opens the creation dialog directly instead of making the user click twice.
+    create: search.create === 1 || search.create === '1' || search.create === true ? 1 : undefined,
+  }),
   component: KeysPage,
 })
 
@@ -29,7 +37,15 @@ export function KeysPage() {
   const keys = useQuery(consoleKeysQuery())
   const queryClient = useQueryClient()
   const navigate = useNavigate()
+  const { create } = Route.useSearch()
   const [wizardOpen, setWizardOpen] = useState(false)
+
+  useEffect(() => {
+    if (create !== 1) return
+    setWizardOpen(true)
+    // Strip the param so a refresh or back-navigation does not reopen the dialog.
+    void navigate({ to: '/console/keys', search: {}, replace: true })
+  }, [create, navigate])
 
   function handleCreated() {
     void queryClient.invalidateQueries({ queryKey: ['console', 'keys'] })

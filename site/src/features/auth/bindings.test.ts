@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError, api } from '@/lib/api'
+import { assignWindowLocation } from '@/lib/navigation'
 
 import { rememberOAuthRedirect } from './api'
 import {
@@ -14,6 +15,14 @@ vi.mock('./api', () => ({
   rememberOAuthRedirect: vi.fn(),
 }))
 
+vi.mock('@/lib/navigation', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/navigation')>()
+  return {
+    ...actual,
+    assignWindowLocation: vi.fn(),
+  }
+})
+
 vi.mock('@/lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/api')>()
   return {
@@ -25,6 +34,8 @@ vi.mock('@/lib/api', async (importOriginal) => {
     },
   }
 })
+
+const mockedAssign = vi.mocked(assignWindowLocation)
 
 const mockedGet = vi.mocked(api.get)
 const mockedPost = vi.mocked(api.post)
@@ -54,15 +65,9 @@ function mockProofAndFlow() {
 }
 
 describe('account bindings', () => {
-  const assign = vi.fn()
-
   beforeEach(() => {
     vi.clearAllMocks()
     window.sessionStorage.clear()
-    Object.defineProperty(window, 'location', {
-      configurable: true,
-      value: { ...window.location, origin: 'https://llmjar.com', assign },
-    })
   })
 
   afterEach(() => {
@@ -88,10 +93,11 @@ describe('account bindings', () => {
     )
     expect(rememberOAuthRedirect).toHaveBeenCalledWith('/console/account')
 
-    const url = assign.mock.calls[0]?.[0] as string
+    const url = mockedAssign.mock.calls[0]?.[0] as string
     expect(url.startsWith('https://github.com/login/oauth/authorize?')).toBe(true)
     expect(url).toContain('state=flow-token')
-    expect(url).toContain('redirect_uri=https%3A%2F%2Fllmjar.com%2Foauth%2Fgithub')
+    const expectedRedirect = encodeURIComponent(`${window.location.origin}/oauth/github`)
+    expect(url).toContain(`redirect_uri=${expectedRedirect}`)
 
     // The marker only matches the flow that started it.
     expect(takeOAuthBindCallback('other-state')).toBeNull()

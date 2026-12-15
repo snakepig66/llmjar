@@ -7,11 +7,16 @@ import type { ReactNode } from 'react'
 
 import { copy } from '@/copy'
 import { cn } from '@/lib/cn'
-import { Button, Empty, Field, Skeleton, type ToastOptions } from '@/ui'
+import { Button, Empty, type ToastOptions } from '@/ui'
 
-// Field and the placeholder block are the shared ui components; this module keeps
-// the seller's page-level compositions.
-export { Field, Skeleton }
+export function Skeleton({ className }: { className?: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={cn('block animate-pulse rounded-sm bg-surface/80', className)}
+    />
+  )
+}
 
 export function PageSkeleton({ rows = 5 }: { rows?: number }) {
   return (
@@ -75,6 +80,41 @@ export function AsyncError({
     />
   )
 }
+
+export function Field({
+  label,
+  htmlFor,
+  hint,
+  error,
+  children,
+  className,
+}: {
+  label: string
+  htmlFor?: string
+  hint?: ReactNode
+  error?: string
+  children: ReactNode
+  className?: string
+}) {
+  return (
+    <div className={cn('min-w-0', className)}>
+      <label htmlFor={htmlFor} className="block text-body font-medium text-ink">
+        {label}
+      </label>
+      <div className="mt-2">{children}</div>
+      {error ? (
+        <p className="mt-1 text-meta leading-5 text-danger" role="alert">
+          {error}
+        </p>
+      ) : hint ? (
+        <p className="mt-1 text-meta leading-5 text-ink-3">{hint}</p>
+      ) : null}
+    </div>
+  )
+}
+
+export const selectClass =
+  'h-12 w-full rounded-md border border-line-strong bg-surface/85 backdrop-blur-md px-4 text-body text-ink transition-colors focus:border-brand/60 focus:bg-surface focus:outline-none focus:ring-[3px] focus:ring-brand/20 disabled:cursor-not-allowed disabled:bg-bg-subtle disabled:text-ink-3'
 
 export function SectionHeading({
   title,

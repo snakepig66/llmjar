@@ -299,7 +299,7 @@ export function GatewayContent() {
             {services.length ? (
               <ul className="mt-3 space-y-2">
                 {services.map((service) => (
-                  <li key={service.name} className="flex h-9 min-w-0 items-center gap-2 rounded-md border border-line bg-white/70 px-2.5">
+                  <li key={service.name} className="flex h-9 min-w-0 items-center gap-2 rounded-md border border-line bg-surface/70 px-2.5">
                     <StatusDot level={service.ok ? 'available' : 'offline'} />
                     <span className="min-w-0 flex-1 truncate text-meta font-medium text-ink" title={service.name}>
                       {service.name}
@@ -324,7 +324,7 @@ export function GatewayContent() {
               <Link
                 to="/console/ops/channels"
                 search={{ filter: String(gateway.id) }}
-                className="group flex aspect-square min-w-0 flex-col rounded-lg border border-line bg-white/75 p-4 shadow-sm transition-[border-color,box-shadow,transform] hover:border-brand/40 hover:shadow-md focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-brand/20"
+                className="group flex aspect-square min-w-0 flex-col rounded-lg border border-line bg-surface/75 p-4 shadow-sm transition-[border-color,box-shadow,transform] hover:border-brand/40 hover:shadow-md focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-brand/20"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">

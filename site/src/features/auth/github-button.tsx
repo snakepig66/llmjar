@@ -18,6 +18,7 @@ export interface GithubButtonProps {
   redirectTo: string
   onError: (message: string) => void
   className?: string
+  aff?: string
 }
 
 /**
@@ -25,7 +26,7 @@ export interface GithubButtonProps {
  * provider is not configured so the option is discoverable, but it is
  * disabled with an explanation instead of failing after a click.
  */
-export function GithubButton({ redirectTo, onError, className }: GithubButtonProps) {
+export function GithubButton({ redirectTo, onError, className, aff }: GithubButtonProps) {
   const status = useQuery(systemStatusQuery())
   const [starting, setStarting] = useState(false)
   const enabled = status.data?.github_oauth === true
@@ -35,7 +36,7 @@ export function GithubButton({ redirectTo, onError, className }: GithubButtonPro
     if (disabled) return
     setStarting(true)
     try {
-      await startGithubLogin(redirectTo)
+      await startGithubLogin(redirectTo, aff)
     } catch (error) {
       setStarting(false)
       onError(error instanceof Error && error.message ? error.message : copy.pages.login.githubFailed)
@@ -49,7 +50,7 @@ export function GithubButton({ redirectTo, onError, className }: GithubButtonPro
         onClick={() => void handleClick()}
         disabled={disabled}
         className={cn(
-          'inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl border border-line bg-white/70 px-5 text-body font-medium text-ink transition-colors',
+          'inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl border border-line bg-surface/70 px-5 text-body font-medium text-ink transition-colors',
           'hover:bg-brand/[0.06] disabled:cursor-not-allowed disabled:opacity-50',
         )}
       >

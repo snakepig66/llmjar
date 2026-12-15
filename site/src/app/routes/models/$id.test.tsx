@@ -120,7 +120,8 @@ describe('model detail channels', () => {
     expect(screen.getByText('火山方舟 Coding Plan')).toBeTruthy()
     expect(screen.getAllByText('官方').length).toBeGreaterThan(0)
     expect(screen.getByText('套餐')).toBeTruthy()
-    expect(screen.getByText('已验真')).toBeTruthy()
+    // 已验真 appears both in the header trust row and the channels table.
+    expect(screen.getAllByText('已验真').length).toBeGreaterThan(0)
     expect(screen.getByText('未验真')).toBeTruthy()
     expect(screen.getByText('上下文 128K')).toBeTruthy()
     expect(screen.getByText('无图片')).toBeTruthy()

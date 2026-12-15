@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
 
 import { copy } from '@/copy'
+import { cn } from '@/lib/cn'
 import { formatYuan } from '@/lib/money'
 import {
   Empty,
@@ -346,20 +347,28 @@ function RecordsPage() {
         lead={isSeller ? sellerPageCopy.lead : page.lead}
       />
 
-      <div className="tab-strip mt-4">
+      <div className="mt-4 flex items-center gap-1.5 overflow-x-auto">
         <Link
           to="/console/records"
           search={{ view: 'usage', preset: '7d', page: 1, page_size: 20 }}
-          aria-current={!isSeller ? 'page' : undefined}
-          className="tab-item"
+          className={cn(
+            'inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-[10px] px-4 text-body font-medium transition-colors',
+            !isSeller
+              ? 'bg-brand text-white shadow-xs'
+              : 'text-ink-2 hover:bg-surface/80 hover:text-ink',
+          )}
         >
           我的调用（消费）
         </Link>
         <Link
           to="/console/records"
           search={{ view: 'sales', preset: '7d', page: 1, page_size: 20 }}
-          aria-current={isSeller ? 'page' : undefined}
-          className="tab-item"
+          className={cn(
+            'inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-[10px] px-4 text-body font-medium transition-colors',
+            isSeller
+              ? 'bg-brand text-white shadow-xs'
+              : 'text-ink-2 hover:bg-surface/80 hover:text-ink',
+          )}
         >
           渠道收益调用（分享）
         </Link>

@@ -3,7 +3,6 @@ import { useState } from 'react'
 
 import { copy } from '@/copy'
 import { systemStatusQuery, type AnnouncementInfo } from '@/features/auth/api'
-import { Icon, PageContainer } from '@/ui'
 
 const READ_KEY = 'mp:announcements.read'
 
@@ -70,8 +69,8 @@ export function AnnouncementBanner() {
 
   return (
     <div className="border-b border-brand/15 bg-brand-soft/60">
-      <PageContainer className="flex items-start gap-3 py-2.5">
-        <span className="mt-0.5 shrink-0 rounded-full bg-white/70 px-2 py-0.5 text-caption font-medium text-brand-ink">
+      <div className="mx-auto flex max-w-[1200px] items-start gap-3 px-5 py-2.5 sm:px-6">
+        <span className="mt-0.5 shrink-0 rounded-full bg-surface/70 px-2 py-0.5 text-caption font-medium text-brand-ink">
           {copy.announcement.badge}
         </span>
         <div className="min-w-0 flex-1 text-meta leading-5 text-ink-2">
@@ -94,11 +93,11 @@ export function AnnouncementBanner() {
           type="button"
           onClick={dismiss}
           aria-label={copy.announcement.close}
-          className="shrink-0 rounded p-1 text-ink-3 transition-colors hover:bg-white/80 hover:text-ink"
+          className="shrink-0 rounded p-1 text-ink-3 transition-colors hover:bg-surface/80 hover:text-ink"
         >
-          <Icon name="close" size={14} />
+          ×
         </button>
-      </PageContainer>
+      </div>
     </div>
   )
 }

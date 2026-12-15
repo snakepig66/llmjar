@@ -11,14 +11,8 @@ use(CanvasRenderer)
 import { useEffect, useRef } from 'react'
 
 import { copy } from '@/copy'
-import {
-  axisLabel,
-  categoryAxis,
-  chartColor,
-  darkTooltip,
-  valueAxis,
-} from '@/lib/chart-theme'
 import { formatYuan } from '@/lib/money'
+import { readTokenColor, useTheme } from '@/lib/theme'
 
 import type { UsageDayStat } from '../types'
 
@@ -55,10 +49,17 @@ function tooltipHtml(item: UsageDayStat): string {
 /** Daily trend area curve for one metric, rendered on demand. */
 export function UsageChart({ items, metric }: { items: UsageDayStat[]; metric: UsageMetric }) {
   const hostRef = useRef<HTMLDivElement | null>(null)
+  const { dark } = useTheme()
 
   useEffect(() => {
     const host = hostRef.current
     if (!host) return
+
+    const surface = readTokenColor('--color-surface', '#ffffff')
+    const line = readTokenColor('--color-line', '#e2e8f0')
+    const subtle = readTokenColor('--color-bg-subtle', '#eef2f8')
+    const ink3 = readTokenColor('--color-ink-3', '#64748b')
+    const brand = readTokenColor('--color-brand', '#3b5bff')
 
     let chart: EChartsType | null = null
     try {
@@ -70,9 +71,14 @@ export function UsageChart({ items, metric }: { items: UsageDayStat[]; metric: U
           trigger: 'axis',
           axisPointer: {
             type: 'line',
-            lineStyle: { color: chartColor.brandPointer, width: 1, type: 'dashed' },
+            lineStyle: { color: 'rgba(59, 91, 255, 0.35)', width: 1, type: 'dashed' },
           },
-          ...darkTooltip,
+          backgroundColor: '#0b0f19',
+          borderColor: 'rgba(255,255,255,0.12)',
+          borderWidth: 1,
+          padding: [10, 12],
+          extraCssText: 'border-radius:12px;box-shadow:0 12px 28px rgba(15,23,42,0.28);',
+          textStyle: { color: '#f8fafc', fontSize: 12 },
           formatter: (params: unknown) => {
             const list = Array.isArray(params) ? (params as TooltipParam[]) : []
             const index = list[0]?.dataIndex ?? -1
@@ -84,15 +90,15 @@ export function UsageChart({ items, metric }: { items: UsageDayStat[]; metric: U
           type: 'category',
           boundaryGap: false,
           data: items.map((item) => item.date.slice(5)),
-          ...categoryAxis,
-          axisLabel: axisLabel(),
+          axisTick: { show: false },
+          axisLine: { lineStyle: { color: line } },
+          axisLabel: { color: ink3, fontSize: 12 },
         },
         yAxis: {
           type: 'value',
           minInterval: 1,
-          ...valueAxis,
-          splitLine: { lineStyle: { color: chartColor.lineSoft, type: [3, 3] } },
-          axisLabel: { ...axisLabel(), formatter: (value: number) => axisText(value, metric) },
+          axisLabel: { color: ink3, fontSize: 12, formatter: (value: number) => axisText(value, metric) },
+          splitLine: { lineStyle: { color: subtle, type: [3, 3] } },
         },
         series: [
           {
@@ -103,8 +109,8 @@ export function UsageChart({ items, metric }: { items: UsageDayStat[]; metric: U
             symbolSize: 6,
             showSymbol: false,
             data: items.map((item) => metricValue(item, metric)),
-            lineStyle: { width: 2.5, color: chartColor.brand },
-            itemStyle: { color: chartColor.brand, borderColor: chartColor.surface, borderWidth: 2 },
+            lineStyle: { width: 2.5, color: brand },
+            itemStyle: { color: brand, borderColor: surface, borderWidth: 2 },
             areaStyle: {
               color: {
                 type: 'linear',
@@ -113,8 +119,8 @@ export function UsageChart({ items, metric }: { items: UsageDayStat[]; metric: U
                 x2: 0,
                 y2: 1,
                 colorStops: [
-                  { offset: 0, color: chartColor.brandAreaTop },
-                  { offset: 1, color: chartColor.brandAreaBottom },
+                  { offset: 0, color: 'rgba(59, 91, 255, 0.24)' },
+                  { offset: 1, color: 'rgba(59, 91, 255, 0.01)' },
                 ],
               },
             },
@@ -137,7 +143,7 @@ export function UsageChart({ items, metric }: { items: UsageDayStat[]; metric: U
       chart?.dispose()
       chart = null
     }
-  }, [items, metric])
+  }, [items, metric, dark])
 
   return (
     <div

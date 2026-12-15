@@ -89,7 +89,7 @@ export function ToastProvider({ children, duration = 4000 }: ToastProviderProps)
             </div>
             <ToastPrimitive.Close
               aria-label={copy.actions.close}
-              className="mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full text-ink-3 transition-colors hover:bg-white/70 hover:text-ink"
+              className="mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full text-ink-3 transition-colors hover:bg-surface/70 hover:text-ink"
             >
               <Icon name="close" size={11} />
             </ToastPrimitive.Close>

@@ -315,6 +315,29 @@ describe('models page', () => {
     expect(screen.getAllByText('glm-4-plus').length).toBeGreaterThan(0)
   })
 
+  it('filters by the long-context capability pill and syncs the URL', async () => {
+    const { router } = renderPage()
+    await screen.findByText('deepseek-chat')
+
+    fireEvent.click(screen.getByRole('button', { name: '长上下文' }))
+
+    await waitFor(() => {
+      expect(screen.queryByText('glm-4-plus')).toBeNull()
+    })
+    // deepseek-chat is the only fixture with context_length >= 128K.
+    expect(screen.getAllByText('deepseek-chat').length).toBeGreaterThan(0)
+    expect(screen.queryByText('deepseek-r1')).toBeNull()
+    expect(router.state.location.search).toMatchObject({ caps: 'longctx' })
+  })
+
+  it('filters reasoning models by name inference', async () => {
+    renderPage('/models?view=table&caps=reasoning')
+    await screen.findByText('deepseek-r1')
+
+    expect(screen.queryByText('deepseek-chat')).toBeNull()
+    expect(screen.queryByText('glm-4-plus')).toBeNull()
+  })
+
   it('expands a row in place with channels and reliability', async () => {
     renderPage()
     await screen.findByText('deepseek-chat')

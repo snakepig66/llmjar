@@ -34,6 +34,7 @@ func Migrate(db *gorm.DB) error {
 		&LedgerEntry{},
 		&Payout{},
 		&Notification{},
+		&NotifyChannel{},
 		&TrustPool{},
 		&TrustPoolAudit{},
 		&TrustPoolApproval{},

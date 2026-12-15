@@ -719,7 +719,7 @@ export function SellerListingsPage() {
       />
 
       {!payoutBound ? (
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-white/70 px-4 py-3">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface/70 px-4 py-3">
           <p className="text-meta text-ink-2">{page.payoutReminder}</p>
           <Link
             to="/console/earnings/payouts"

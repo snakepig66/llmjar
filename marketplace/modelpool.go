@@ -57,6 +57,10 @@ type ModelPool struct {
 	// new-api's ModelPrice (fixed price per call) instead of the token ratios,
 	// so one call costs the same whatever the upstream reports for usage.
 	PerCallPriceMicro int64 `gorm:"not null;default:0" json:"per_call_price_micro"`
+	// MaxOutputTokens is the model's maximum output tokens used for pre-freeze
+	// estimation (§3.7). 0 means unset: the estimate falls back to the
+	// hardcoded table and then to the 64K vendor-common default.
+	MaxOutputTokens int64 `gorm:"not null;default:0" json:"max_output_tokens"`
 
 	CreatedAt time.Time
 	UpdatedAt time.Time

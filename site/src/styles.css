@@ -1,7 +1,4 @@
 @import 'tailwindcss';
-@import './legacy/styles/tw-animate.css';
-@import './legacy/styles/shadcn-tailwind.css';
-@import './legacy/styles/legacy.css';
 @import '@fontsource-variable/inter';
 @import '@fontsource-variable/jetbrains-mono';
 
@@ -79,6 +76,33 @@
 }
 
 @layer base {
+  /*
+   * Dark theme: the same token architecture flipped to an obsidian canvas.
+   * Every utility that references a --color-* variable follows automatically;
+   * hardcoded component surfaces have explicit .dark overrides below.
+   */
+  .dark {
+    --color-bg: #0a0e17;
+    --color-bg-soft: #0f1626;
+    --color-bg-subtle: #1a2333;
+    --color-surface: #111a2c;
+    --color-ink: #e6edf3;
+    --color-ink-2: #9aa7bd;
+    --color-ink-3: #6b7a90;
+    --color-line: #24314a;
+    --color-line-strong: #35435f;
+    --color-brand: #5d77ff;
+    --color-brand-hover: #7489ff;
+    --color-brand-soft: #18223e;
+    --color-brand-ink: #92a5ff;
+    --color-cta: #e6edf3;
+    --color-cta-hover: #ffffff;
+    --color-brand-2: #7d94ff;
+    --color-danger: #f2555a;
+    --color-warn: #fbbf24;
+    --color-ok: #22c55e;
+  }
+
   html {
     color-scheme: light;
     -webkit-text-size-adjust: 100%;
@@ -90,6 +114,21 @@
       radial-gradient(46rem 24rem at 76% 0%, rgb(56 189 248 / 0.08), transparent 62%),
       linear-gradient(180deg, #f3f7ff 0%, #fafbfd 38%, #ffffff 100%);
     background-attachment: fixed;
+  }
+
+  html.dark {
+    color-scheme: dark;
+    background-color: #0a0e17;
+    background-image:
+      radial-gradient(64rem 34rem at 50% -8%, rgb(93 119 255 / 0.14), transparent 65%),
+      radial-gradient(46rem 24rem at 76% 0%, rgb(56 189 248 / 0.05), transparent 62%),
+      linear-gradient(180deg, #0d1424 0%, #0a0e17 38%, #080c14 100%);
+  }
+
+  html.dark body::before {
+    background-image:
+      linear-gradient(to right, rgb(53 67 95 / 0.28) 1px, transparent 1px),
+      linear-gradient(to bottom, rgb(53 67 95 / 0.28) 1px, transparent 1px);
   }
 
   body {
@@ -518,6 +557,110 @@
   .code-block {
     @apply overflow-x-auto rounded-md border border-[#1f242c] bg-[#0d1117] p-4 font-mono text-meta leading-6 text-[#e6edf3];
   }
+
+  /*
+   * Dark-surface overrides for component classes whose light theme is
+   * hardcoded white pearl. Kept in one block so the light theme above stays
+   * the single source of truth for shape, radius and spacing.
+   */
+  .dark .pill-nav-shell {
+    border-color: rgb(53 67 95 / 0.9);
+    background-color: rgb(17 26 44 / 0.88);
+    box-shadow:
+      0 10px 30px -10px rgb(0 0 0 / 0.5),
+      0 2px 6px -1px rgb(0 0 0 / 0.4),
+      inset 0 1px 0 rgb(230 237 243 / 0.08);
+  }
+
+  .dark .stage-card {
+    background-color: #111a2c;
+    box-shadow:
+      0 1px 2px rgb(0 0 0 / 0.3),
+      0 18px 44px -18px rgb(0 0 0 / 0.55),
+      inset 0 1px 0 rgb(230 237 243 / 0.06);
+  }
+
+  .dark .console-stage {
+    border-color: #24314a;
+    background-color: #111a2c;
+    box-shadow:
+      0 1px 3px rgb(0 0 0 / 0.3),
+      0 16px 40px -16px rgb(0 0 0 / 0.5);
+  }
+
+  .dark .glass {
+    background-color: rgb(17 26 44 / 0.92);
+    box-shadow:
+      0 1px 2px rgb(0 0 0 / 0.3),
+      0 12px 32px -14px rgb(0 0 0 / 0.5),
+      inset 0 1px 0 rgb(230 237 243 / 0.06);
+  }
+
+  .dark .glass-strong {
+    background-color: rgb(20 30 50 / 0.97);
+    box-shadow:
+      0 24px 60px -12px rgb(0 0 0 / 0.65),
+      0 4px 12px -2px rgb(0 0 0 / 0.4),
+      inset 0 1px 0 rgb(230 237 243 / 0.08);
+  }
+
+  .dark .glass-bar {
+    background-color: rgb(13 20 36 / 0.88);
+    box-shadow: 0 1px 20px rgb(0 0 0 / 0.3);
+  }
+
+  .dark .glass-inset {
+    border-color: #1c2941;
+    background-color: #0d1524;
+  }
+
+  .dark .card {
+    background-color: #111a2c;
+    box-shadow:
+      0 1px 2px rgb(0 0 0 / 0.3),
+      0 6px 18px -8px rgb(0 0 0 / 0.45);
+  }
+
+  /* The obsidian CTA inverts to pearl in dark mode so it keeps its contrast. */
+  .dark .btn-primary {
+    color: #0b0f19;
+    background-image: linear-gradient(180deg, #ffffff 0%, #dbe3ef 100%);
+    box-shadow:
+      0 1px 2px rgb(0 0 0 / 0.35),
+      0 8px 18px -6px rgb(0 0 0 / 0.5),
+      inset 0 1px 0 rgb(255 255 255 / 0.6);
+  }
+
+  .dark .btn-primary:hover {
+    background-image: linear-gradient(180deg, #ffffff 0%, #eef2f9 100%);
+    box-shadow:
+      0 2px 4px rgb(0 0 0 / 0.4),
+      0 12px 24px -8px rgb(0 0 0 / 0.55),
+      inset 0 1px 0 rgb(255 255 255 / 0.7);
+  }
+
+  .dark .btn-glass {
+    border-color: #2c3a56;
+    background-color: #16213a;
+    box-shadow:
+      0 1px 2px rgb(0 0 0 / 0.3),
+      0 4px 12px -4px rgb(0 0 0 / 0.4);
+  }
+
+  .dark .btn-glass:hover {
+    border-color: var(--color-line-strong);
+    background-color: #1c2947;
+    box-shadow:
+      0 2px 6px rgb(0 0 0 / 0.35),
+      0 8px 18px -6px rgb(0 0 0 / 0.45);
+  }
+
+  .dark .glass-lift:hover {
+    border-color: rgb(93 119 255 / 0.4);
+    box-shadow:
+      0 2px 6px rgb(0 0 0 / 0.3),
+      0 18px 38px -14px rgb(93 119 255 / 0.25);
+  }
 }
 
 @keyframes dialog-overlay-in {
@@ -634,9 +777,9 @@
 }
 
 /*
- * Ported new-api channel management (`src/legacy`) uses the shadcn token set.
- * Map it on top of the site brand palette; only shadcn names are introduced
- * here so the existing --color-* tokens stay untouched.
+ * shadcn-compatible token aliases mapped onto the site brand palette.
+ * Retained after the legacy console removal because live component classes
+ * resolve radius/color scale tokens through these names.
  */
 @theme inline {
   --color-background: var(--background);

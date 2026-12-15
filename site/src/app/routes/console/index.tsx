@@ -92,7 +92,7 @@ function ConsoleOverviewPage() {
         title={page.nav.overview}
         lead={page.lead}
         actions={
-          <Link to="/console/keys" className={buttonClasses('primary', 'sm')}>
+          <Link to="/console/keys" search={{ create: 1 }} className={buttonClasses('primary', 'sm')}>
             {copy.pages.consoleKeys.create}
           </Link>
         }
@@ -154,7 +154,7 @@ function ConsoleOverviewPage() {
                   </div>
                   <Link
                     to="/console/wallet"
-                    className="inline-flex h-8 shrink-0 items-center rounded-full border border-white/25 bg-white/15 px-3.5 text-meta font-medium text-white backdrop-blur-sm transition-colors hover:bg-white/25"
+                    className="inline-flex h-8 shrink-0 items-center rounded-full border border-white/25 bg-surface/15 px-3.5 text-meta font-medium text-white backdrop-blur-sm transition-colors hover:bg-surface/25"
                   >
                     {copy.pages.consoleWallet.recharge.title}
                   </Link>
@@ -267,7 +267,7 @@ function ConsoleOverviewPage() {
             reason={page.chart.emptyReason}
             next={page.chart.emptyNext}
             action={
-              <Link to="/console/keys" className={buttonClasses('secondary', 'sm')}>
+              <Link to="/console/keys" search={{ create: 1 }} className={buttonClasses('secondary', 'sm')}>
                 {copy.pages.consoleKeys.create}
               </Link>
             }
@@ -303,7 +303,7 @@ function ConsoleOverviewPage() {
             reason={page.recent.emptyReason}
             next={page.recent.emptyNext}
             action={
-              <Link to="/console/keys" className={buttonClasses('secondary', 'sm')}>
+              <Link to="/console/keys" search={{ create: 1 }} className={buttonClasses('secondary', 'sm')}>
                 {copy.pages.consoleKeys.create}
               </Link>
             }

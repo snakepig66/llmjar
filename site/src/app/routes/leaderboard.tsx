@@ -21,7 +21,7 @@ import { formatCount } from '@/features/market/format'
 import { QueryError } from '@/features/market/query-error'
 import { cn } from '@/lib/cn'
 import { formatYuan } from '@/lib/money'
-import { Empty, ModelName, PageContainer, PageHeader } from '@/ui'
+import { Empty, ModelName, PageHeader } from '@/ui'
 
 interface LeaderboardSearch {
   range?: LeaderboardRange
@@ -400,7 +400,7 @@ function BuyerBoard({
 }
 
 /** Board colors for the vendor share strip, cycling by rank. */
-const VENDOR_COLORS = ['#3b5bff', '#637dff', '#2641d4', '#16a34a', '#f59e0b', '#38bdf8', '#94a3c8']
+const VENDOR_COLORS = ['#4d6bfe', '#6a8bff', '#2f4bd8', '#16a34a', '#f59e0b', '#38bdf8', '#94a3c8']
 
 function vendorColor(rank: number): string {
   return VENDOR_COLORS[(rank - 1) % VENDOR_COLORS.length]
@@ -624,12 +624,16 @@ export function LeaderboardPage() {
   }
 
   return (
-    <PageContainer className="py-12 sm:py-16">
+    <div className="mx-auto w-full max-w-[1200px] px-5 py-12 sm:px-6 sm:py-16">
       <PageHeader
         title={page.title}
         lead={RANGE_LEADS[range]}
         actions={
-          <div role="tablist" aria-label={page.rangeAria} className="tab-strip">
+          <div
+            role="tablist"
+            aria-label={page.rangeAria}
+            className="inline-flex glass-inset p-1"
+          >
             {RANGES.map((value) => (
               <button
                 key={value}
@@ -637,7 +641,11 @@ export function LeaderboardPage() {
                 role="tab"
                 aria-selected={range === value}
                 onClick={() => selectRange(value)}
-                className="tab-item"
+                className={
+                  range === value
+                    ? 'rounded-md bg-surface/90 px-3 py-1.5 text-meta font-medium text-brand-ink shadow-2xs dark:bg-slate-800 dark:text-white'
+                    : 'rounded-md px-3 py-1.5 text-meta text-ink-2 transition-colors hover:text-ink'
+                }
               >
                 {RANGE_LABELS[value]}
               </button>
@@ -687,6 +695,6 @@ export function LeaderboardPage() {
           onRetry={() => void trend.refetch()}
         />
       </div>
-    </PageContainer>
+    </div>
   )
 }

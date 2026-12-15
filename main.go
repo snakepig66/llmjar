@@ -51,8 +51,9 @@ var buildFS embed.FS
 var indexPage []byte
 
 // MP-HOOK: standalone marketplace frontend (site/). Build it with
-// `cd site && bun install && bun run build`; site/dist/index.html stays in
-// the tree so `go build` also works before the first frontend build.
+// `cd site && bun install && bun run build`. Like web/dist, site/dist is
+// gitignored; on a fresh checkout create the embed placeholders first:
+// `mkdir -p site/dist web/dist && touch site/dist/index.html web/dist/index.html`.
 //
 //go:embed all:site/dist
 var siteBuildFS embed.FS
@@ -267,6 +268,12 @@ func main() {
 	defer cancel()
 	if err := srv.Shutdown(ctx); err != nil {
 		common.SysError(common.LogText("server forced to shutdown: %v", err))
+	}
+	// Drain marketplace background jobs within the same shutdown budget: each
+	// loop exits after its in-flight run finishes writing, so a deploy never
+	// kills a settlement, key wipe or metrics round mid-write.
+	if err := marketplace.StopJobs(ctx); err != nil {
+		common.SysError(common.LogText("marketplace jobs did not fully drain before the shutdown deadline: %v", err))
 	}
 	// 内存中的看板数据保存入库，避免重启丢失未落库数据 (issue #5679)
 	if common.DataExportEnabled {

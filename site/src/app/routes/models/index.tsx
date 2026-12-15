@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 
 import { copy } from '@/copy'
 import { squareModelsQuery, useSquareModelDetails } from '@/features/market/api'
+import { capabilitiesOf, type CapabilityKey } from '@/features/market/capabilities'
 import { ModelCard } from '@/features/market/ModelCard'
 import { COMPARE_MAX, ModelCompareDialog } from '@/features/market/ModelCompare'
 import { filterPickerModels } from '@/features/market/ModelPicker'
@@ -37,6 +38,7 @@ interface ModelsSearch {
   official?: boolean
   free?: boolean
   view?: ViewMode
+  caps?: string
 }
 
 const searchSchema = (search: Record<string, unknown>): ModelsSearch => {
@@ -54,6 +56,7 @@ const searchSchema = (search: Record<string, unknown>): ModelsSearch => {
     ...(search.official === true ? { official: true } : {}),
     ...(search.free === true ? { free: true } : {}),
     ...(view ? { view } : {}),
+    ...(typeof search.caps === 'string' && search.caps.trim() ? { caps: search.caps } : {}),
   }
 }
 
@@ -120,6 +123,26 @@ function FilterPill({
   )
 }
 
+const LONG_CONTEXT_MIN = 128_000
+type CapFilter = CapabilityKey | 'longctx'
+const CAP_FILTERS = ['reasoning', 'vision', 'tools', 'longctx'] as const
+
+/** Backend pool tags win when present; name heuristics fill the gaps. */
+function rowCapabilities(row: SquareModel): Set<string> {
+  const tags = new Set<string>(capabilitiesOf(row.model))
+  for (const cap of row.capabilities ?? []) tags.add(cap)
+  return tags
+}
+
+function matchesCaps(row: SquareModel, selected: readonly CapFilter[]): boolean {
+  if (selected.length === 0) return true
+  const tags = rowCapabilities(row)
+  return selected.some((cap) => {
+    if (cap === 'longctx') return (row.context_length ?? 0) >= LONG_CONTEXT_MIN
+    return tags.has(cap)
+  })
+}
+
 export function ModelsPage() {
   const modelsCopy = copy.pages.models
   const navigate = useNavigate()
@@ -130,6 +153,13 @@ export function ModelsPage() {
   const officialOnly = Boolean(search.official)
   const freeOnly = Boolean(search.free)
   const view = search.view ?? 'cards'
+  const selectedCaps = useMemo(
+    () =>
+      (search.caps ?? '')
+        .split(',')
+        .filter((cap): cap is CapFilter => (CAP_FILTERS as readonly string[]).includes(cap)),
+    [search.caps],
+  )
 
   const models = useQuery(squareModelsQuery())
   const vendors = useQuery(vendorsQuery())
@@ -168,8 +198,9 @@ export function ModelsPage() {
     let list = filterPickerModels(rows, vendor ?? 'all', search.q ?? '')
     if (officialOnly) list = list.filter((row) => Boolean(row.official_available))
     if (freeOnly) list = list.filter((row) => inputMicro(row) === 0)
+    if (selectedCaps.length > 0) list = list.filter((row) => matchesCaps(row, selectedCaps))
     return list
-  }, [rows, vendor, search.q, officialOnly, freeOnly])
+  }, [rows, vendor, search.q, officialOnly, freeOnly, selectedCaps])
 
   // Detail queries carry the official price and the per-channel reliability.
   const { details, loading: detailsLoading } = useSquareModelDetails(rows)
@@ -231,7 +262,7 @@ export function ModelsPage() {
     setCompareOpen(false)
   }
 
-  const hasFilters = vendor !== null || query.length > 0 || officialOnly || freeOnly
+  const hasFilters = vendor !== null || query.length > 0 || officialOnly || freeOnly || selectedCaps.length > 0
   const hasSort = sort !== 'price'
 
   function patchSearch(patch: Partial<ModelsSearch>) {
@@ -319,6 +350,30 @@ export function ModelsPage() {
             <FilterPill active={freeOnly} onClick={() => patchSearch({ free: !freeOnly || undefined })}>
               {modelsCopy.filters.freeOnly}
             </FilterPill>
+            <span className="shrink-0 whitespace-nowrap pl-2 text-meta text-ink-3" title={modelsCopy.filters.capHint}>
+              {modelsCopy.filters.capabilities}
+            </span>
+            {(
+              [
+                ['reasoning', modelsCopy.filters.capReasoning],
+                ['vision', modelsCopy.filters.capVision],
+                ['tools', modelsCopy.filters.capTools],
+                ['longctx', modelsCopy.filters.capLongContext],
+              ] as const
+            ).map(([value, label]) => (
+              <FilterPill
+                key={value}
+                active={selectedCaps.includes(value)}
+                onClick={() => {
+                  const next = selectedCaps.includes(value)
+                    ? selectedCaps.filter((cap) => cap !== value)
+                    : [...selectedCaps, value]
+                  patchSearch({ caps: next.length > 0 ? next.join(',') : undefined })
+                }}
+              >
+                {label}
+              </FilterPill>
+            ))}
           </div>
         </div>
 

@@ -8,8 +8,8 @@ COPY ./VERSION /build/VERSION
 RUN DISABLE_ESLINT_PLUGIN='true' VITE_REACT_APP_VERSION=$(cat /build/VERSION) bun run build
 
 # The marketplace frontend is embedded from site/dist. Build it in its own
-# stage: site/dist/assets is gitignored, so a clean checkout has only the HTML
-# shell and must never be embedded as-is.
+# stage: site/dist is fully gitignored, so a clean checkout has no built
+# frontend at all and the real bundle must be produced here.
 FROM oven/bun:1.4.0@sha256:5ff609364c049b54eb0ff560ec96319729a972078ef2c755d758f0c6ef89c2d6 AS site-builder
 
 WORKDIR /build/site

@@ -1,6 +1,11 @@
-import { Navigate, createFileRoute } from '@tanstack/react-router'
+import { createFileRoute } from '@tanstack/react-router'
 
-/** 旧按次计费已迁入 /console/ops/pricing/per-call。 */
+import { legacyRedirectComponent } from '../-legacy-redirect'
+
+/**
+ * @deprecated Legacy compatibility shell — 旧按次计价 已迁移到 `/console/ops/pricing/per-call`。
+ * Removal policy: see routes/-legacy-redirect.tsx.
+ */
 export const Route = createFileRoute('/admin/per-call-prices')({
-  component: () => <Navigate to="/console/ops/pricing/per-call" replace />,
+  component: legacyRedirectComponent('/console/ops/pricing/per-call'),
 })

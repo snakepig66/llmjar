@@ -33,7 +33,7 @@ describe('console navigation', () => {
   it('keeps wallet and earnings in the same 资金 group', () => {
     const groups = consoleGroups({ sellerActive: true, isAdmin: false })
     const funds = groups.find((group) => group.label === '资金')
-    expect(funds?.items.map((item) => item.label)).toEqual(['钱包', '收益与提现'])
+    expect(funds?.items.map((item) => item.label)).toEqual(['钱包', '邀请返利', '收益与提现'])
   })
 
   it('keeps one 分享 entry regardless of seller state', () => {
@@ -83,18 +83,21 @@ describe('console navigation', () => {
     expect(labels(groups)).toContain('账号设置')
     const ops = groups.find((group) => group.label === '运营')
     expect(ops?.collapsible).toBe(true)
-    expect(ops?.items.map((item) => item.label)).toEqual(
-      expect.arrayContaining([
-        '运营看板',
-        '团体工具',
-        '广场渠道',
-        '模型池',
-        '广场上架',
-        '发布审核',
-        '用户与充值',
-        '内置网关',
-        '系统设置',
-      ]),
-    )
+    expect(ops?.items.map((item) => item.label)).toEqual([
+      '实时面板',
+      '运营看板',
+      '日志排查',
+      '广场渠道',
+      '供给与定价',
+      '审核与风控',
+      '用户与充值',
+      '团体工具',
+      '内置网关',
+      '系统设置',
+    ])
+    // Entries reachable through in-page tab navigation must not clutter the
+    // sidebar: 明文日志 is a tab of 日志排查, 广场上架 a tab of 供给与定价.
+    expect(ops?.items.map((item) => item.to)).not.toContain('/console/ops/payload-logs')
+    expect(ops?.items.map((item) => item.to)).not.toContain('/console/ops/plaza')
   })
 })

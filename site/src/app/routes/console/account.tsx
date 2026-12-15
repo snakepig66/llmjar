@@ -17,7 +17,7 @@ import {
 import { ErrorBlock, Section, Skeleton } from '@/features/console/components/DataState'
 import { Notice } from '@/features/console/components/form'
 import { OAuthBindings } from '@/features/console/components/OAuthBindings'
-import { ApiError } from '@/lib/api'
+import { ApiError, api } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { useSession } from '@/lib/session'
 import { Button, Input, PageHeader, PasswordInput, useToast } from '@/ui'
@@ -93,9 +93,7 @@ function AccountPage() {
               {passwordCopy.title}
             </h2>
             <p className="mt-1.5 text-meta leading-6 text-ink-3">
-              {mode === 'password'
-                ? passwordCopy.hint
-                : '通过已绑定邮箱接收 6 位验证码直接设定新密码，免输入旧密码。'}
+              {mode === 'password' ? passwordCopy.hint : passwordCopy.emailModeHint}
             </p>
           </div>
           <div className="inline-flex rounded-lg border border-line bg-surface/60 p-1 text-meta">
@@ -144,7 +142,143 @@ function AccountPage() {
           <EmailPasswordForm email={profile.data.email} />
         )}
       </section>
+
+      <NotifyChannelCard />
     </>
+  )
+}
+
+// NotifyChannelCard is the external-notification binding (WS-D2): one webhook
+// or Telegram target per user, event-kind filtering and a live test button.
+// The target is write-only — the API only echoes a masked hint.
+function NotifyChannelCard() {
+  const notify = page.notify
+  const toast = useToast()
+  const [kind, setKind] = useState<'webhook' | 'telegram'>('webhook')
+  const [target, setTarget] = useState('')
+  const [events, setEvents] = useState<string[]>([])
+  const [enabled, setEnabled] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [testing, setTesting] = useState(false)
+  const [configuredHint, setConfiguredHint] = useState('')
+
+  const state = useQuery({
+    queryKey: ['account', 'notify-channel'],
+    queryFn: () =>
+      api.get<{
+        configured: boolean
+        channel?: { kind: 'webhook' | 'telegram'; target: string; events: string[]; enabled: boolean }
+      }>('/marketplace/notify-channel'),
+    staleTime: 60_000,
+  })
+  useEffect(() => {
+    const data = state.data
+    if (!data?.configured || !data.channel) return
+    setKind(data.channel.kind)
+    setEvents(data.channel.events ?? [])
+    setEnabled(data.channel.enabled)
+    setConfiguredHint(data.channel.target)
+  }, [state.data])
+
+  const eventKinds = [
+    ['listing_degraded', notify.eventListingDegraded],
+    ['balance_low', notify.eventBalanceLow],
+    ['review', notify.eventReview],
+    ['withdrawal', notify.eventWithdrawal],
+  ] as const
+
+  return (
+    <section className="mt-6 glass p-6">
+      <h2 className="text-title font-semibold tracking-tight text-ink">{notify.title}</h2>
+      <p className="mt-1.5 text-meta leading-6 text-ink-3">{notify.lead}</p>
+      <p className="mt-1 text-caption text-ink-3">
+        {configuredHint ? `${notify.configuredAs}: ${configuredHint}` : notify.notConfigured}
+      </p>
+
+      <div className="mt-5 space-y-4">
+        <label className="block">
+          <span className="text-meta text-ink-2">{notify.kind}</span>
+          <select
+            className="mt-1 w-full rounded-lg border border-line bg-surface px-3 py-2 text-meta text-ink"
+            value={kind}
+            onChange={(event) => setKind(event.target.value as 'webhook' | 'telegram')}
+          >
+            <option value="webhook">{notify.kindWebhook}</option>
+            <option value="telegram">{notify.kindTelegram}</option>
+          </select>
+        </label>
+
+        <label className="block">
+          <span className="text-meta text-ink-2">{notify.target}</span>
+          <Input
+            className="mt-1"
+            value={target}
+            placeholder={notify.targetPlaceholder}
+            onChange={(event) => setTarget(event.target.value)}
+          />
+        </label>
+
+        <div>
+          <span className="text-meta text-ink-2">{notify.events}</span>
+          <p className="mt-0.5 text-caption text-ink-3">{notify.allEvents}</p>
+          <div className="mt-2 flex flex-wrap gap-x-5 gap-y-2">
+            {eventKinds.map(([value, label]) => (
+              <label key={value} className="flex items-center gap-1.5 text-meta text-ink-2">
+                <input
+                  type="checkbox"
+                  checked={events.includes(value)}
+                  onChange={(event) =>
+                    setEvents((prev) =>
+                      event.target.checked ? [...prev, value] : prev.filter((item) => item !== value),
+                    )
+                  }
+                />
+                {label}
+              </label>
+            ))}
+          </div>
+        </div>
+
+        <label className="flex items-center gap-2 text-meta text-ink-2">
+          <input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />
+          {notify.enabled}
+        </label>
+
+        <div className="flex items-center gap-3">
+          <Button
+            disabled={saving || target.trim() === ''}
+            onClick={() => {
+              setSaving(true)
+              api
+                .put('/marketplace/notify-channel', { kind, target: target.trim(), events, enabled })
+                .then(() => {
+                  toast.show({ title: notify.saved, tone: 'success' })
+                  setConfiguredHint('')
+                  void state.refetch()
+                })
+                .catch((err) => toast.show({ title: err instanceof ApiError ? err.message : notify.saveFailed, tone: 'error' }))
+                .finally(() => setSaving(false))
+            }}
+          >
+            {saving ? notify.saving : notify.save}
+          </Button>
+          <Button
+            variant="secondary"
+            disabled={testing || !state.data?.configured}
+            onClick={() => {
+              setTesting(true)
+              api
+                .post('/marketplace/notify-channel/test', {})
+                .then(() => toast.show({ title: notify.testOk, tone: 'success' }))
+                .catch((err) => toast.show({ title: err instanceof ApiError ? err.message : notify.testFailed, tone: 'error' }))
+                .finally(() => setTesting(false))
+            }}
+          >
+            {testing ? notify.testing : notify.test}
+          </Button>
+        </div>
+      </div>
+    </section>
   )
 }
 
@@ -165,7 +299,7 @@ function IdentityRows({ profile }: { profile: SelfProfile }) {
         <dd className="mt-0.5 break-all text-ink">{displayName}</dd>
       </div>
       <div>
-        <dt className="text-meta text-ink-3">绑定邮箱</dt>
+        <dt className="text-meta text-ink-3">{page.identity.boundEmail}</dt>
         <dd className="mt-0.5 break-all text-ink">{email}</dd>
       </div>
       <p className="text-meta leading-6 text-ink-3 sm:col-span-3">
@@ -326,7 +460,7 @@ function EmailPasswordForm({ email }: { email?: string }) {
       toast.show({ title: passwordCopy.codeSent, tone: 'success' })
     } catch (error) {
       toast.show({
-        title: error instanceof ApiError ? error.message : '发送验证码失败',
+        title: error instanceof ApiError ? error.message : passwordCopy.sendCodeFailed,
         tone: 'error',
       })
     } finally {

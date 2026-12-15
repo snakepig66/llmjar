@@ -13,6 +13,7 @@ import { AddToKeyMenu } from '@/features/market/AddToKeyMenu'
 import { TrialDrawer } from '@/features/market/TrialDrawer'
 import { capabilitiesOf } from '@/features/market/capabilities'
 import { CodeBlock } from '@/features/market/code-block'
+import { latencyDisplay } from '@/features/market/ModelCardParts'
 import { CopyButton } from '@/features/market/copy-button'
 import { QueryError } from '@/features/market/query-error'
 import { currentBaseUrl } from '@/features/market/url'
@@ -23,11 +24,8 @@ import { formatYuan } from '@/lib/money'
 import {
   Button,
   Empty,
-  Icon,
   ModelName,
-  PageContainer,
   Price,
-  Skeleton,
   Table,
   TableBody,
   TableCell,
@@ -108,10 +106,10 @@ function ChannelKindTag({ channel }: { channel: SquareChannel }) {
 function DetailSkeleton() {
   return (
     <div className="space-y-6" aria-busy="true">
-      <Skeleton className="h-8 w-64" />
-      <Skeleton className="h-4 w-full max-w-xl" />
-      <Skeleton className="h-64 rounded-lg" />
-      <Skeleton className="h-40 rounded-lg" />
+      <div className="h-8 w-64 animate-pulse rounded-sm bg-line" />
+      <div className="h-4 w-full max-w-xl animate-pulse rounded-sm bg-line" />
+      <div className="h-64 animate-pulse rounded-lg bg-surface/80" />
+      <div className="h-40 animate-pulse rounded-lg bg-surface/80" />
     </div>
   )
 }
@@ -147,19 +145,19 @@ export function ModelDetailPage() {
 
   if (detail.isPending) {
     return (
-      <PageContainer className="py-12 sm:py-16">
+      <div className="mx-auto w-full max-w-[1200px] px-5 py-12 sm:px-6 sm:py-16">
         <p className="text-meta text-ink-3">{page.loading}</p>
         <div className="mt-8">
           <DetailSkeleton />
         </div>
-      </PageContainer>
+      </div>
     )
   }
 
   if (detail.isError) {
     const notFound = detail.error instanceof ApiError && detail.error.status === 404
     return (
-      <PageContainer className="py-12 sm:py-16">
+      <div className="mx-auto w-full max-w-[1200px] px-5 py-12 sm:px-6 sm:py-16">
         <h1 className="text-h1 font-semibold tracking-tight text-ink">{id}</h1>
         <div className="mt-8">
           {notFound ? (
@@ -182,7 +180,7 @@ export function ModelDetailPage() {
             />
           )}
         </div>
-      </PageContainer>
+      </div>
     )
   }
 
@@ -193,6 +191,23 @@ export function ModelDetailPage() {
   const officialOnly =
     data.buyer_price_source === 'official' || data.listing_count === 0
   const channels = data.channels ?? []
+  const trust = copy.pages.models.trust
+  const hasVerifiedChannel = channels.some((channel) => channel.verified)
+  const hasOfficialChannel = channels.some((channel) => channel.kind === 'official')
+  const metrics = data.metrics
+  const success24h =
+    metrics && metrics.success_rate_24h_milli >= 0
+      ? `${(metrics.success_rate_24h_milli / 10).toFixed(1)}%`
+      : null
+  const avgLatency = latencyDisplay(metrics?.latency_ms)
+  const healthTone: 'success' | 'warning' | 'danger' =
+    metrics?.status === 'available' ? 'success' : metrics?.status === 'degraded' ? 'warning' : 'danger'
+  const healthLabel =
+    metrics?.status === 'available'
+      ? trust.healthAvailable
+      : metrics?.status === 'degraded'
+        ? trust.healthDegraded
+        : trust.healthOffline
   const dimensions = [
     { key: 'input_micro_per_mtok' as const, label: page.dimensions.input },
     { key: 'output_micro_per_mtok' as const, label: page.dimensions.output },
@@ -208,7 +223,7 @@ export function ModelDetailPage() {
   }))
 
   return (
-    <PageContainer className="py-12 sm:py-16">
+    <div className="mx-auto w-full max-w-[1200px] px-5 py-12 sm:px-6 sm:py-16">
       <header>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <h1 className="text-h1 font-semibold leading-tight tracking-tight text-ink">
@@ -228,11 +243,22 @@ export function ModelDetailPage() {
             ))}
           </div>
         ) : null}
+        {hasVerifiedChannel || hasOfficialChannel || success24h || avgLatency || metrics ? (
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            {hasOfficialChannel && !isOfficialVendor(originVendor, vendorMeta) ? (
+              <Tag tone="brand">{trust.officialDirect}</Tag>
+            ) : null}
+            {hasVerifiedChannel ? <Tag tone="success">{trust.verified}</Tag> : null}
+            {success24h ? <Tag tone="neutral">{trust.success24h(success24h)}</Tag> : null}
+            {avgLatency ? <Tag tone="neutral">{trust.avgLatency(avgLatency)}</Tag> : null}
+            {metrics ? <Tag tone={healthTone}>{healthLabel}</Tag> : null}
+          </div>
+        ) : null}
       </header>
 
       <div className="mt-10 grid gap-8 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start">
         <div className="min-w-0 space-y-8">
-          <section className="card p-6 sm:p-8">
+          <section className="glass glass-lift rounded-lg p-6 sm:p-8">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div className="min-w-0">
                 <div className="text-meta text-ink-3">
@@ -254,11 +280,9 @@ export function ModelDetailPage() {
             <details className="group/official mt-8 border-t border-line pt-6" open>
               <summary className="flex cursor-pointer select-none items-center justify-between text-title font-semibold tracking-tight text-ink">
                 <span>{page.sections.official}</span>
-                <Icon
-                  name="chevron"
-                  size={16}
-                  className="text-ink-3 transition-transform group-open/official:rotate-180"
-                />
+                <span className="text-caption text-ink-3 transition-transform group-open/official:rotate-180">
+                  ▼
+                </span>
               </summary>
               <p className="mt-1 text-meta text-ink-3">{page.tierNote}</p>
 
@@ -295,17 +319,15 @@ export function ModelDetailPage() {
             </details>
           </section>
 
-          <details className="group/channels card p-6 sm:p-8" open>
+          <details className="group/channels glass glass-lift rounded-lg p-6 sm:p-8" open>
             <summary className="flex cursor-pointer select-none flex-wrap items-baseline justify-between gap-2">
               <div className="flex items-center gap-2">
                 <span className="text-h2 font-semibold tracking-tight text-ink">
                   {page.sections.channels}
                 </span>
-                <Icon
-                  name="chevron"
-                  size={16}
-                  className="text-ink-3 transition-transform group-open/channels:rotate-180"
-                />
+                <span className="text-caption text-ink-3 transition-transform group-open/channels:rotate-180">
+                  ▼
+                </span>
               </div>
               <span className="text-meta text-ink-3">
                 {page.channels.count(channels.length, data.listing_count)}
@@ -380,7 +402,7 @@ export function ModelDetailPage() {
         </div>
 
         <aside className="lg:sticky lg:top-24">
-          <div className="card p-6">
+          <div className="glass glass-lift rounded-lg p-6">
             <h2 className="text-title font-semibold tracking-tight text-ink">
               {page.access.title}
             </h2>
@@ -417,6 +439,6 @@ export function ModelDetailPage() {
           </div>
         </aside>
       </div>
-    </PageContainer>
+    </div>
   )
 }

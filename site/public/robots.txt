@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /console
+Disallow: /api
+Disallow: /user
+
+Sitemap: https://llmjar.com/sitemap.xml

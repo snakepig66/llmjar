@@ -175,26 +175,34 @@ export function PayoutAccountCard({
       </div>
 
       {/* 渠道切换选项卡 */}
-      <div className="tab-strip mt-5">
+      <div className="mt-5 flex gap-2 border-b border-line pb-3">
         <button
           type="button"
-          aria-pressed={channel === 'wechat'}
           onClick={() => {
             setChannel('wechat')
             setValidationError(null)
           }}
-          className="tab-item"
+          className={cn(
+            'flex items-center gap-2 rounded-md px-3.5 py-1.5 text-meta font-medium transition-colors',
+            channel === 'wechat'
+              ? 'bg-brand text-white shadow-sm'
+              : 'text-ink-2 hover:bg-surface/70 hover:text-ink',
+          )}
         >
           <span>{page.accountCard.channelWechat}</span>
         </button>
         <button
           type="button"
-          aria-pressed={channel === 'alipay'}
           onClick={() => {
             setChannel('alipay')
             setValidationError(null)
           }}
-          className="tab-item"
+          className={cn(
+            'flex items-center gap-2 rounded-md px-3.5 py-1.5 text-meta font-medium transition-colors',
+            channel === 'alipay'
+              ? 'bg-brand text-white shadow-sm'
+              : 'text-ink-2 hover:bg-surface/70 hover:text-ink',
+          )}
         >
           <span>{page.accountCard.channelAlipay}</span>
         </button>
@@ -242,7 +250,7 @@ export function PayoutAccountCard({
               />
               {qrCode ? (
                 <div className="flex items-center gap-4">
-                  <div className="relative h-32 w-32 overflow-hidden rounded-lg border border-line bg-white/70 p-1">
+                  <div className="relative h-32 w-32 overflow-hidden rounded-lg border border-line bg-surface/70 p-1">
                     <img
                       src={qrCode}
                       alt="微信收款码预览"

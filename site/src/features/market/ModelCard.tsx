@@ -3,7 +3,7 @@ import { Link } from '@tanstack/react-router'
 import { copy } from '@/copy'
 import { cn } from '@/lib/cn'
 
-import type { PlazaModel, SquareModel, SquareModelDetail } from './api'
+import type { SquareModel, SquareModelDetail } from './api'
 import { AddToKeyMenu } from './AddToKeyMenu'
 import {
   CapabilityBadges,
@@ -27,11 +27,8 @@ export interface ModelCardSelect {
 }
 
 export interface ModelCardProps {
-  /**
-   * A market-square row (supply counts, buyer price) or a plaza row (flat
-   * price plus the official base price). Both render through the same card.
-   */
-  model: SquareModel | PlazaModel
+  /** A market-square row: supply counts and the buyer price. */
+  model: SquareModel
   detail?: SquareModelDetail
   vendorMeta?: VendorLookup
   showAddToKey?: boolean
@@ -60,20 +57,18 @@ export function ModelCard({
   const origin = model.origin_vendor || model.vendor
   const logo = modelLogo(model.model) || vendorLogo(origin, vendorMeta)
 
-  // The square reports supply; the plaza is platform-operated and always on sale.
-  const isSquare = 'listing_count' in model
-  const prices = isSquare ? model.prices.flat : model.prices
-  const basePrices = isSquare ? undefined : model.base_prices
-  const onSale = isSquare
-    ? model.listing_count > 0 && model.buyer_price_source !== 'official'
-    : true
-  const channelCount = isSquare ? model.channel_count : undefined
+  // The square reports supply; pricing is a single flat buyer price.
+  const prices = model.prices.flat
+  const basePrices = undefined
+  const onSale = model.listing_count > 0 && model.buyer_price_source !== 'official'
+  const channelCount = model.channel_count
   const discount = prices ? discountPercent(prices, basePrices) : null
 
   return (
     <div
       className={cn(
-        'card-interactive group relative flex flex-col justify-between p-5',
+        'group relative flex flex-col justify-between rounded-2xl border border-line bg-surface p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-[transform,box-shadow,border-color] duration-200',
+        'hover:-translate-y-0.5 hover:border-brand/35 hover:shadow-[0_14px_34px_-14px_rgba(59,91,255,0.18)]',
         select?.selected && 'border-brand ring-2 ring-brand/25',
         className,
       )}
@@ -96,9 +91,14 @@ export function ModelCard({
           <CapabilityBadges model={model.model} capabilities={model.capabilities} />
         </div>
 
-        {/* Subtitle: Vendor */}
-        <p className="mt-1 text-caption text-ink-3">
+        {/* Subtitle: Vendor + trust signals */}
+        <p className="mt-1 flex items-center gap-1.5 text-caption text-ink-3">
           {vendorLabel(origin, vendorMeta)}
+          {model.official_available ? (
+            <span className="rounded-full bg-brand-soft px-1.5 py-px text-[10px] font-medium text-brand-ink">
+              {copy.pages.models.trust.officialDirect}
+            </span>
+          ) : null}
         </p>
 
         {/* Pricing Rows */}
@@ -153,7 +153,7 @@ export function ModelCard({
                 {select.selected ? compare.selectedLabel : compare.toggle}
               </button>
             ) : null}
-            {showAddToKey && isSquare && (
+            {showAddToKey && (
               <div onClick={(e) => e.stopPropagation()}>
                 <AddToKeyMenu model={model.model} hasSupply={model.listing_count > 0} />
               </div>

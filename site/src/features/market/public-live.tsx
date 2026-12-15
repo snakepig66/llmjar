@@ -8,18 +8,9 @@ import {
   type PublicLiveIncident,
   type PublicLivePoint,
 } from '@/features/market/api'
-import {
-  axisLabel,
-  bottomLegend,
-  categoryAxis,
-  chartColor,
-  lightTooltip,
-  valueAxis,
-} from '@/lib/chart-theme'
+import { readTokenColor, useTheme } from '@/lib/theme'
 import { formatTime } from '@/lib/time'
-import { Skeleton, Stat, Tag } from '@/ui'
-
-import { QueryError } from './query-error'
+import { Stat, Tag } from '@/ui'
 
 const compactFormatter = new Intl.NumberFormat('zh-CN', {
   notation: 'compact',
@@ -38,11 +29,18 @@ function minuteLabel(minute: number): string {
 function LiveChart({ points }: { points: PublicLivePoint[] }) {
   const container = useRef<HTMLDivElement | null>(null)
   const liveCopy = copy.pages.home.live
+  const { dark } = useTheme()
 
   useEffect(() => {
     let disposed = false
     let chart: import('echarts/core').EChartsType | null = null
     let observer: ResizeObserver | null = null
+
+    const surface = readTokenColor('--color-surface', '#ffffff')
+    const line = readTokenColor('--color-line', '#eceef2')
+    const ink2 = readTokenColor('--color-ink-2', '#4b5160')
+    const ink3 = readTokenColor('--color-ink-3', '#8a909c')
+    const brand = readTokenColor('--color-brand', '#4d6bfe')
 
     void (async () => {
       const [core, charts, components, renderers] = await Promise.all([
@@ -64,19 +62,35 @@ function LiveChart({ points }: { points: PublicLivePoint[] }) {
       chart.setOption({
         animationDuration: 180,
         grid: { left: 4, right: 8, top: 14, bottom: 30, containLabel: true },
-        legend: bottomLegend,
-        tooltip: { trigger: 'axis', ...lightTooltip },
+        legend: {
+          bottom: 0,
+          icon: 'roundRect',
+          itemWidth: 10,
+          itemHeight: 10,
+          textStyle: { color: ink3, fontSize: 12 },
+        },
+        tooltip: {
+          trigger: 'axis',
+          backgroundColor: surface,
+          borderColor: line,
+          borderWidth: 1,
+          padding: [8, 10],
+          extraCssText: 'border-radius:10px;box-shadow:none;',
+          textStyle: { color: ink2, fontSize: 12 },
+          axisPointer: { type: 'shadow', shadowStyle: { color: 'rgba(77,107,254,0.06)' } },
+        },
         xAxis: {
           type: 'category',
           data: points.map((point) => minuteLabel(point.minute)),
-          ...categoryAxis,
-          axisLabel: { ...axisLabel(11), interval: 9 },
+          axisTick: { show: false },
+          axisLine: { lineStyle: { color: line } },
+          axisLabel: { color: ink3, fontSize: 11, interval: 9 },
         },
         yAxis: {
           type: 'value',
           minInterval: 1,
-          ...valueAxis,
-          axisLabel: axisLabel(11),
+          splitLine: { lineStyle: { color: line } },
+          axisLabel: { color: ink3, fontSize: 11 },
         },
         series: [
           {
@@ -85,7 +99,7 @@ function LiveChart({ points }: { points: PublicLivePoint[] }) {
             stack: 'requests',
             data: points.map((point) => Math.max(0, point.requests - point.abnormal)),
             barMaxWidth: 12,
-            itemStyle: { color: chartColor.brand },
+            itemStyle: { color: brand },
           },
           {
             name: liveCopy.abnormalSeries,
@@ -93,7 +107,7 @@ function LiveChart({ points }: { points: PublicLivePoint[] }) {
             stack: 'requests',
             data: points.map((point) => point.abnormal),
             barMaxWidth: 12,
-            itemStyle: { color: chartColor.danger, borderRadius: [3, 3, 0, 0] },
+            itemStyle: { color: '#f27272', borderRadius: [3, 3, 0, 0] },
           },
         ],
       })
@@ -109,7 +123,7 @@ function LiveChart({ points }: { points: PublicLivePoint[] }) {
       observer?.disconnect()
       chart?.dispose()
     }
-  }, [liveCopy.abnormalSeries, liveCopy.normal, points])
+  }, [liveCopy.abnormalSeries, liveCopy.normal, points, dark])
 
   return <div ref={container} className="h-full min-h-[260px] w-full" role="img" aria-label={liveCopy.chartTitle} />
 }
@@ -122,23 +136,14 @@ export function PublicLivePanel() {
     refetchIntervalInBackground: true,
   })
 
-  if (live.isError) {
-    return (
-      <section className="py-10 sm:py-12">
-        <QueryError
-          title={liveCopy.error.title}
-          reason={liveCopy.error.reason}
-          onRetry={() => void live.refetch()}
-          retrying={live.isFetching}
-        />
-      </section>
-    )
-  }
+  if (live.isError) return null
 
   if (live.isPending || !live.data) {
     return (
       <section className="py-10" aria-busy="true">
-        <Skeleton className="h-[330px] w-full rounded-lg" />
+        <div className="mx-auto w-full max-w-[1200px] px-5 sm:px-6">
+          <div className="glass h-[330px] animate-pulse rounded-lg" />
+        </div>
       </section>
     )
   }
@@ -149,7 +154,8 @@ export function PublicLivePanel() {
 
   return (
     <section className="py-10 sm:py-12">
-      <div className="card p-5 sm:p-7">
+      <div className="mx-auto w-full max-w-[1240px] px-5 sm:px-6">
+        <div className="card rounded-2xl p-5 sm:p-7">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
             <div>
               <div className="flex items-center gap-2">
@@ -183,7 +189,7 @@ export function PublicLivePanel() {
             <div className="flex min-w-0 flex-col">
               <h3 className="text-body font-semibold text-ink">{liveCopy.incidentsTitle}</h3>
               {data.incidents.length === 0 ? (
-                <div className="mt-3 rounded-md tint-ok border border-[var(--tint-ring)] px-4 py-5 text-meta">
+                <div className="mt-3 rounded-md border border-emerald-200/70 bg-emerald-50 px-4 py-5 text-meta text-emerald-700">
                   {liveCopy.noIncidents}
                 </div>
               ) : (
@@ -191,6 +197,7 @@ export function PublicLivePanel() {
               )}
             </div>
           </div>
+        </div>
       </div>
     </section>
   )
@@ -215,7 +222,7 @@ function IncidentList({ incidents }: { incidents: PublicLiveIncident[] }) {
         {shown.map((incident) => (
           <li
             key={`${incident.created_at}-${incident.model}-${incident.kind}`}
-            className="flex items-center gap-3 rounded-md bg-white/75 px-3 py-2 ring-1 ring-inset ring-line"
+            className="flex items-center gap-3 rounded-md bg-surface/75 px-3 py-2 ring-1 ring-inset ring-line"
           >
             <Tag tone={incident.kind === 'stream_error' ? 'danger' : 'warning'} dot className="shrink-0">
               {liveCopy.kinds[incident.kind]}
@@ -233,7 +240,7 @@ function IncidentList({ incidents }: { incidents: PublicLiveIncident[] }) {
         <button
           type="button"
           onClick={() => setExpanded(true)}
-          className="mt-auto flex w-full items-center justify-center gap-1 rounded-md border border-dashed border-line-strong px-3 py-2 text-meta text-ink-3 transition-colors hover:border-brand/40 hover:bg-white/80 hover:text-ink"
+          className="mt-auto flex w-full items-center justify-center gap-1 rounded-md border border-dashed border-line-strong px-3 py-2 text-meta text-ink-3 transition-colors hover:border-brand/40 hover:bg-surface/80 hover:text-ink"
         >
           {liveCopy.moreIncidents(hidden)}
         </button>

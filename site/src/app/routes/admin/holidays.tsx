@@ -1,6 +1,11 @@
-import { Navigate, createFileRoute } from '@tanstack/react-router'
+import { createFileRoute } from '@tanstack/react-router'
 
-/** 旧节假日日历已迁入 /console/ops/tools。 */
+import { legacyRedirectComponent } from '../-legacy-redirect'
+
+/**
+ * @deprecated Legacy compatibility shell — 旧节假日日历 已迁移到 `/console/ops/tools`。
+ * Removal policy: see routes/-legacy-redirect.tsx.
+ */
 export const Route = createFileRoute('/admin/holidays')({
-  component: () => <Navigate to="/console/ops/tools" replace />,
+  component: legacyRedirectComponent('/console/ops/tools'),
 })

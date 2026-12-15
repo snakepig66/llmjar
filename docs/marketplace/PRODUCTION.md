@@ -77,22 +77,56 @@ curl -s https://llmjar.com/leaderboard | sha256sum
 
 ## 数据库备份
 
+在线热备已自动化：systemd 定时器每 6 小时执行一次 sqlite3 在线备份，
+全程不停机、不锁库（sqlite3 backup API 逐页拷贝，写入方无感知）。
+脚本、服务与定时器单元在仓库 `deploy/backup/` 下：
+
+- `sqlite_backup.py`：备份到 `/opt/llmjar/backups/one-api.db.<时间戳>`，
+  拷贝完成后先 `PRAGMA quick_check` 校验，通过才纳入轮转（保留 14 份，
+  覆盖约 3.5 天历史），坏副本直接丢弃绝不动旧备份；副本已转回
+  rollback-journal 单文件形态，可直接拷走恢复。
+- `llmjar-backup.service` / `llmjar-backup.timer`：oneshot 服务 +
+  6 小时定时器，低 I/O 优先级运行，systemd 保证不并发重入。
+
+安装（首次或脚本更新后）：
+
 ```bash
 ssh <SERVER> '
-  cd /opt/llmjar
-  python3 - <<"PY"
-import sqlite3
-src = sqlite3.connect("one-api.db")
-dst = sqlite3.connect("/opt/llmjar/one-api.db.bak")
-with dst:
-    src.backup(dst)
-src.close(); dst.close()
-PY
-  chown llmjar:llmjar /opt/llmjar/one-api.db.bak
+  set -e
+  mkdir -p /opt/llmjar/backup /opt/llmjar/backups
+  chown -R llmjar:llmjar /opt/llmjar/backups
+'
+scp deploy/backup/sqlite_backup.py <SERVER>:/opt/llmjar/backup/
+scp deploy/backup/llmjar-backup.service deploy/backup/llmjar-backup.timer \
+  <SERVER>:/tmp/
+ssh <SERVER> '
+  set -e
+  mv /tmp/llmjar-backup.service /tmp/llmjar-backup.timer /etc/systemd/system/
+  chown llmjar:llmjar /opt/llmjar/backup/sqlite_backup.py
+  chmod 0755 /opt/llmjar/backup/sqlite_backup.py
+  systemctl daemon-reload
+  systemctl enable --now llmjar-backup.timer
+  systemctl start llmjar-backup.service   # 立即验证一次
+  journalctl -u llmjar-backup -n 5 --no-pager
+  ls -l /opt/llmjar/backups/
 '
 ```
 
-恢复时先停服务，替换 `one-api.db`，确认属主为 `llmjar:llmjar` 后启动。
+验证与巡检：
+
+```bash
+ssh <SERVER> 'systemctl list-timers llmjar-backup.timer; journalctl -u llmjar-backup --since today --no-pager'
+# 校验最新备份完整性
+ssh <SERVER> 'python3 -c "import sqlite3,glob; db=sorted(glob.glob(\"/opt/llmjar/backups/one-api.db.2*\"))[-1]; print(sqlite3.connect(f\"file:{db}?mode=ro\",uri=True).execute(\"PRAGMA quick_check\").fetchone()[0])"'
+```
+
+恢复时先停服务，从 `/opt/llmjar/backups/` 选最新通过校验的副本替换
+`one-api.db`，确认属主为 `llmjar:llmjar` 后启动，并核对关键表行数
+（如 `users`、`channels`、`mp_requests`）与备份时间点的预期一致。
+
+脚本验收测试在 `deploy/backup/sqlite_backup_test.py`（模拟 4 线程并发
+写入下执行备份，断言写入零中断、副本 `integrity_check` 通过、轮转正确），
+本地运行：`python deploy/backup/sqlite_backup_test.py`。
 
 ## 内部网关
 
@@ -111,8 +145,52 @@ PY
     'certbot renew --dry-run && systemctl list-timers | grep certbot'
   ```
 - Cloudflare 如果以后打开橙云代理，SSL/TLS 模式需要设为 **Full (strict)**；当前保持 DNS only。
-- 支付配置（`PayAddress` / `EpayId` / `EpayKey`）和 SMTP 目前为空，充值、忘记密码入口保持关闭；配置后 epay 回调地址为 `<ServerAddress>/api/user/epay/notify`。
+- 支付与 SMTP 目前均未配置，充值、忘记密码入口保持关闭；各支付通道的启用方式与回调地址见「支付与邮件通知」一节。
 - 生产机安全组只需放行 22、80、443；不要对公网开放 3000，nginx 已负责反代。
+
+## 支付与邮件通知
+
+以下配置全部为数据库 options（管理后台系统设置维护），**不在** `/etc/llmjar.env`；改动后无需重启，
+但修改前建议先备份 `one-api.db` 的 `options` 表。当前生产的真实状态：**全部未配置**，
+因此买家充值、忘记密码/邮件验证入口均保持关闭，本节是启用时的操作参考而非现状描述。
+
+### 支付宝直充（当面付/电脑网站支付）
+
+代码通道已内置（`controller/topup_alipay.go`，smartwalle/alipay v3 SDK）。启用需要：
+
+| 配置键 | 说明 |
+| --- | --- |
+| `AlipayEnabled` | 总开关，true 后前台出现支付宝充值入口 |
+| `AlipayAppId` | 支付宝开放平台应用 AppID |
+| `AlipayPrivateKey` | 应用私钥（RSA2 应用私钥，**属于高危秘钥，改动同 `MP_KEY_SECRET` 级别管理**） |
+| `AlipayPublicKey` | 支付宝公钥（用于验签回调） |
+| `AlipaySandbox` | 沙箱开关；生产必须 false（SDK 以 `!AlipaySandbox` 决定正式环境） |
+| `AlipayMinTopUp` | 单笔最低充值金额，默认 1 |
+
+- 支付下单：`POST /api/user/alipay/pay`；异步通知回调在支付宝开放平台应用里配置为
+  `<ServerAddress>/api/alipay/notify`（即 `https://llmjar.com/api/alipay/notify`）。
+- 结算以 `AlipayNotify` 回调为准，浏览器回跳的状态查询只加速展示，不作为入账依据；
+  回调验签失败或订单金额不符都不会入账，排查先看 `journalctl -u llmjar` 中的支付日志。
+- 另有易支付通道（`PayAddress` / `EpayId` / `EpayKey`），回调为 `<ServerAddress>/api/user/epay/notify`；
+  与支付宝直充二选一即可，不要同时挂同一批订单来源。
+
+### 邮件（SMTP 与异常通知）
+
+SMTP 未配置时：注册/登录不需要邮箱验证码的入口保持可用，但忘记密码、邮箱绑定、
+邮件验证相关入口全部隐藏或报错，这是预期行为而非缺陷。启用需要：
+
+| 配置键 | 说明 |
+| --- | --- |
+| `SMTPServer` / `SMTPPort` | 中继主机与端口（默认 587） |
+| `SMTPSSLEnabled` / `SMTPStartTLSEnabled` | 加密方式，按服务商要求二选一 |
+| `SMTPAccount` / `SMTPToken` | 登录账号与授权码/密码 |
+| `SMTPFrom` | 发件人地址（多数服务商要求与登录账号一致） |
+| `SMTPInsecureSkipVerify` / `SMTPForceAuthLogin` | 证书跳过与强制 LOGIN 认证，仅老服务商需要 |
+
+- 配置后务必用忘记密码或邮箱绑定流程发一封真实邮件验证；发信失败记录在 `journalctl -u llmjar`。
+- **本系统目前没有独立的「异常邮件通知」通道**：支付异常、任务失败、巡检降级都写在
+  服务日志（`journalctl -u llmjar`）与运营控制台内，不会主动发邮件。依赖邮件告警时需要
+  在外部用 journalctl 关键字订阅或日志采集自行桥接，不要误以为配置 SMTP 后系统会自动告警。
 
 ## 零停机部署（socket 激活）
 

@@ -21,7 +21,7 @@ import {
 } from '@/ui'
 
 import { ADMIN_LOGS_PAGE_SIZE, adminLogsQuery } from '@/features/admin/logs-api'
-import { ErrorBlock, TableSkeleton, TextInput } from '@/features/admin/components'
+import { ErrorBlock, OpsTabNav, TableSkeleton, TextInput, type OpsTabLink } from '@/features/admin/components'
 import { AdminLogDetailDrawer } from '@/features/admin/log-detail-drawer'
 import type { AdminLog } from '@/features/admin/logs-api'
 import {
@@ -36,6 +36,11 @@ import { fetchQuotaPerUnit } from '@/features/admin/users-api'
 export const Route = createFileRoute('/console/ops/logs')({
   component: LogsPage,
 })
+
+const tabs: readonly OpsTabLink[] = [
+  { to: '/console/ops/logs', label: '调用记录' },
+  { to: '/console/ops/payload-logs', label: '明文日志' },
+]
 
 type Scope = 'all' | 'self'
 type Preset = 'today' | '7d' | '30d'
@@ -165,6 +170,7 @@ function LogsPage() {
 
   return (
     <div className="space-y-4">
+      <OpsTabNav tabs={tabs} ariaLabel="日志排查导航" />
       <PageHeader
         title="调用记录"
         lead="全站所有用户的调用明细。默认显示全部用户，可切换为仅自己；时间范围为自然日。"

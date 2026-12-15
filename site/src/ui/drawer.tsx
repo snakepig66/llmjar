@@ -80,7 +80,7 @@ export function Drawer({
               </DialogPrimitive.Description>
             </div>
             <DialogPrimitive.Close
-              className="-mr-2 grid h-8 w-8 shrink-0 place-items-center rounded-full text-ink-3 transition-colors hover:bg-white/70 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+              className="-mr-2 grid h-8 w-8 shrink-0 place-items-center rounded-full text-ink-3 transition-colors hover:bg-surface/70 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
               aria-label={copy.actions.close}
             >
               <Icon name="close" size={14} />

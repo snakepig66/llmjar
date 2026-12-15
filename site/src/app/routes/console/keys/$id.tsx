@@ -520,7 +520,7 @@ function KeyLimitsSection({ tokenId, token }: { tokenId: number; token: TokenRec
             id="key-limits-allow-ips"
             rows={3}
             spellCheck={false}
-            className="w-full resize-y rounded-md border border-line-strong bg-white/85 backdrop-blur-md px-3 py-2 font-mono text-meta text-ink transition-colors placeholder:text-ink-3 focus:border-brand/60 focus:bg-white focus:outline-none focus:ring-[3px] focus:ring-brand/20"
+            className="w-full resize-y rounded-md border border-line-strong bg-surface/85 backdrop-blur-md px-3 py-2 font-mono text-meta text-ink transition-colors placeholder:text-ink-3 focus:border-brand/60 focus:bg-surface focus:outline-none focus:ring-[3px] focus:ring-brand/20"
             placeholder={page.limits.allowIpsPlaceholder}
             value={allowIps}
             onChange={(event) => setAllowIps(event.target.value)}
@@ -722,7 +722,7 @@ function ScopeButton({
       onClick={onClick}
       className={`rounded-sm px-3 py-1.5 text-meta font-medium transition-colors ${
         active
-          ? 'bg-white/90 text-brand-ink shadow-sm'
+          ? 'bg-surface/90 text-brand-ink shadow-sm'
           : 'text-ink-3 hover:text-ink'
       }`}
     >

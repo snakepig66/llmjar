@@ -6,19 +6,14 @@
 import { useEffect, useRef } from 'react'
 
 import { copy } from '@/copy'
-import {
-  axisLabel,
-  categoryAxis,
-  chartColor,
-  lightTooltip,
-  valueAxis,
-} from '@/lib/chart-theme'
 import { formatYuan } from '@/lib/money'
+import { readTokenColor, useTheme } from '@/lib/theme'
 
 import type { SellerDailyIncome } from './api'
 
 export function IncomeChart({ daily }: { daily: SellerDailyIncome[] }) {
   const container = useRef<HTMLDivElement | null>(null)
+  const { dark } = useTheme()
 
   useEffect(() => {
     let disposed = false
@@ -42,6 +37,12 @@ export function IncomeChart({ daily }: { daily: SellerDailyIncome[] }) {
 
       const values = daily.map((day) => Number(day.income_micro))
       const labels = daily.map((day) => day.date.slice(5))
+      const surface = readTokenColor('--color-surface', '#ffffff')
+      const line = readTokenColor('--color-line', '#eceef2')
+      const ink2 = readTokenColor('--color-ink-2', '#4b5160')
+      const ink3 = readTokenColor('--color-ink-3', '#8a909c')
+      const brand = readTokenColor('--color-brand', '#4d6bfe')
+      const brandHover = readTokenColor('--color-brand-hover', '#3b58f0')
 
       chart = core.init(container.current, undefined, { renderer: 'canvas' })
       chart.setOption({
@@ -49,7 +50,13 @@ export function IncomeChart({ daily }: { daily: SellerDailyIncome[] }) {
         grid: { left: 6, right: 10, top: 14, bottom: 6, containLabel: true },
         tooltip: {
           trigger: 'axis',
-          ...lightTooltip,
+          backgroundColor: surface,
+          borderColor: line,
+          borderWidth: 1,
+          padding: [10, 12],
+          extraCssText: 'border-radius:12px;box-shadow:none;',
+          textStyle: { color: ink2, fontSize: 12 },
+          axisPointer: { type: 'shadow', shadowStyle: { color: 'rgba(77,107,254,0.06)' } },
           formatter: (params: unknown) => {
             const list = Array.isArray(params) ? params : [params]
             const first = list[0] as { axisValue?: string; value?: number | string } | undefined
@@ -62,14 +69,16 @@ export function IncomeChart({ daily }: { daily: SellerDailyIncome[] }) {
         xAxis: {
           type: 'category',
           data: labels,
-          ...categoryAxis,
-          axisLabel: { ...axisLabel(), interval: 4 },
+          axisLine: { lineStyle: { color: line } },
+          axisTick: { show: false },
+          axisLabel: { color: ink3, fontSize: 12, interval: 4 },
         },
         yAxis: {
           type: 'value',
-          ...valueAxis,
+          splitLine: { lineStyle: { color: line } },
           axisLabel: {
-            ...axisLabel(),
+            color: ink3,
+            fontSize: 12,
             formatter: (value: number) => formatYuan(Math.round(value)),
           },
         },
@@ -79,8 +88,8 @@ export function IncomeChart({ daily }: { daily: SellerDailyIncome[] }) {
             type: 'bar',
             data: values,
             barMaxWidth: 16,
-            itemStyle: { color: chartColor.brand, borderRadius: [4, 4, 0, 0] },
-            emphasis: { itemStyle: { color: chartColor.brandHover } },
+            itemStyle: { color: brand, borderRadius: [4, 4, 0, 0] },
+            emphasis: { itemStyle: { color: brandHover } },
           },
         ],
       })
@@ -94,7 +103,7 @@ export function IncomeChart({ daily }: { daily: SellerDailyIncome[] }) {
       observer?.disconnect()
       chart?.dispose()
     }
-  }, [daily])
+  }, [daily, dark])
 
   return (
     <div

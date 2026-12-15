@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/QuantumNous/new-api/tokenkit"
 )
@@ -45,4 +46,39 @@ func TestModelMaxOutputTokens(t *testing.T) {
 	assert.Equal(t, int64(64<<10), ModelMaxOutputTokens("deepseek-flash"))
 	assert.Equal(t, int64(64<<10), ModelMaxOutputTokens("deepseek-v4-pro"))
 	assert.Equal(t, int64(64<<10), ModelMaxOutputTokens("some-future-model"))
+}
+
+// ModelMaxOutputTokensDB prefers the pool-configured ceiling, falls back to
+// the hardcoded table for unpooled names and to the 64K default otherwise.
+func TestModelMaxOutputTokensDB(t *testing.T) {
+	db := newTestDB(t)
+	migrateAll(t, db)
+
+	// Pool row with an explicit small ceiling wins over everything.
+	require.NoError(t, db.Create(&ModelPool{
+		Name: "mini-chat", OriginVendor: "test", Status: PoolStatusActive,
+		MaxOutputTokens: 4096,
+	}).Error)
+	assert.Equal(t, int64(4096), ModelMaxOutputTokensDB(db, "mini-chat"))
+
+	// Alias resolution reaches the same row.
+	require.NoError(t, db.Create(&ModelPool{
+		Name: "alias-target", OriginVendor: "test", Status: PoolStatusActive,
+		Aliases: `["Alias-Name"]`, MaxOutputTokens: 8192,
+	}).Error)
+	assert.Equal(t, int64(8192), ModelMaxOutputTokensDB(db, "alias-name"))
+
+	// A pooled model without a configured ceiling uses the 64K default and
+	// skips the legacy hardcoded table.
+	require.NoError(t, db.Create(&ModelPool{
+		Name: "pooled-plain", OriginVendor: "test", Status: PoolStatusActive,
+	}).Error)
+	assert.Equal(t, int64(defaultModelMaxOutputTokens), ModelMaxOutputTokensDB(db, "pooled-plain"))
+
+	// Unpooled names keep the legacy behavior.
+	assert.Equal(t, int64(64<<10), ModelMaxOutputTokensDB(db, "deepseek-flash"))
+	assert.Equal(t, int64(64<<10), ModelMaxOutputTokensDB(db, "unknown-model"))
+
+	// A nil db degrades to the pure table lookup.
+	assert.Equal(t, int64(64<<10), ModelMaxOutputTokensDB(nil, "mini-chat"))
 }

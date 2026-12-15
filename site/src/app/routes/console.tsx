@@ -14,7 +14,7 @@ import { meQuery } from '@/features/seller/api'
 import { isSellerActive } from '@/features/seller/status'
 import { ensureAuth, logout, useAuth } from '@/lib/auth'
 import { formatYuan } from '@/lib/money'
-import { Button, Icon, Logo, Segmented } from '@/ui'
+import { Button, Logo, Segmented } from '@/ui'
 
 export const Route = createFileRoute('/console')({
   beforeLoad: async ({ location }) => {
@@ -144,7 +144,7 @@ function SidebarChrome({
         <Link
           to="/models"
           onClick={onNavigate}
-          className="inline-flex h-7 shrink-0 items-center rounded-md border border-line bg-white px-2.5 text-caption font-medium text-ink-2 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-colors hover:border-line-strong hover:text-ink"
+          className="inline-flex h-7 shrink-0 items-center rounded-full border border-line bg-surface px-2.5 text-caption font-medium text-ink-2 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-colors hover:border-line-strong hover:text-ink"
         >
           ← 市场
         </Link>
@@ -171,7 +171,7 @@ function SidebarChrome({
           type="button"
           onClick={() => void copyEndpoint()}
           title={`点击复制接口地址：${baseUrl}`}
-          className="flex w-full items-center justify-between gap-2 rounded-[10px] border border-line bg-white/85 px-3 py-2 text-left transition-colors hover:border-line-strong hover:bg-white"
+          className="flex w-full items-center justify-between gap-2 rounded-[10px] border border-line bg-surface/85 px-3 py-2 text-left transition-colors hover:border-line-strong hover:bg-surface"
         >
           <span className="truncate font-mono text-[12px] text-ink-2">{shortHost}</span>
           <span className="shrink-0 text-caption font-medium text-brand-ink">
@@ -179,7 +179,7 @@ function SidebarChrome({
           </span>
         </button>
 
-        <div className="rounded-xl border border-line bg-white/90 p-3 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+        <div className="rounded-xl border border-line bg-surface/90 p-3 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
           <div className="flex items-center gap-2.5">
             <span
               aria-hidden="true"
@@ -225,7 +225,7 @@ function SidebarChrome({
 }
 
 function ConsoleLayout() {
-  const { user, isAdmin, isRoot, isLoggedIn } = useAuth()
+  const { user, isAdmin, isLoggedIn } = useAuth()
   const navigate = useNavigate()
   const pathname = useRouterState({ select: (state) => state.location.pathname })
   const search = useRouterState({
@@ -258,8 +258,8 @@ function ConsoleLayout() {
     : false
 
   const allGroups = useMemo(
-    () => consoleGroups({ sellerActive, isAdmin, isRoot, onboardingPending }),
-    [sellerActive, isAdmin, isRoot, onboardingPending],
+    () => consoleGroups({ sellerActive, isAdmin, onboardingPending }),
+    [sellerActive, isAdmin, onboardingPending],
   )
   const visibleGroups = useMemo(() => scopeGroups(allGroups, roleScope), [allGroups, roleScope])
 
@@ -341,8 +341,8 @@ function ConsoleLayout() {
         </DialogPrimitive.Root>
 
         {/* Right elevated white workspace stage */}
-        <div className="console-stage flex min-w-0 flex-1 flex-col overflow-hidden lg:h-full lg:rounded-xl">
-          <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-line bg-white/95 px-4 backdrop-blur-md sm:px-6 lg:px-8">
+        <div className="console-stage flex min-w-0 flex-1 flex-col overflow-hidden lg:h-full lg:rounded-[20px]">
+          <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-line bg-surface/95 px-4 backdrop-blur-md sm:px-6 lg:px-8">
             <div className="flex min-w-0 items-center gap-2.5">
               <Button
                 variant="secondary"
@@ -375,11 +375,14 @@ function ConsoleLayout() {
                 type="button"
                 onClick={openCommandPalette}
                 aria-label="打开全局搜索 (⌘K)"
-                className="inline-flex h-8 items-center gap-2 rounded-md border border-line bg-bg-soft px-3 text-meta text-ink-3 transition-colors hover:border-line-strong hover:bg-white hover:text-ink"
+                className="inline-flex h-8 items-center gap-2 rounded-full border border-line bg-bg-soft px-3 text-meta text-ink-3 transition-colors hover:border-line-strong hover:bg-surface hover:text-ink"
               >
-                <Icon name="search" size={14} />
+                <svg width="14" height="14" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                  <circle cx="9" cy="9" r="6" stroke="currentColor" strokeWidth="1.6" />
+                  <path d="m13.5 13.5 3.5 3.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+                </svg>
                 <span className="hidden sm:inline">快速跳转</span>
-                <kbd className="rounded bg-white px-1.5 py-0.5 font-sans text-[11px] font-medium leading-none text-ink-3 ring-1 ring-line">
+                <kbd className="rounded bg-surface px-1.5 py-0.5 font-sans text-[11px] font-medium leading-none text-ink-3 ring-1 ring-line">
                   ⌘K
                 </kbd>
               </button>

@@ -24,10 +24,10 @@ interface PaletteItem {
 
 const PUBLIC_ITEMS: PaletteItem[] = [
   { id: 'pub-home', group: '页面', label: copy.nav.home, hint: '门户与快速接入', to: '/' },
-  { id: 'pub-plaza', group: '页面', label: copy.nav.plaza, hint: '官方精选直连渠道', to: '/plaza' },
-  { id: 'pub-models', group: '页面', label: copy.nav.models, hint: '全网模型价格与渠道对比', to: '/models' },
+  { id: 'pub-models', group: '页面', label: copy.nav.models, hint: '全网模型价格与渠道对比', keywords: '广场 plaza', to: '/models' },
   { id: 'pub-leader', group: '页面', label: copy.nav.leaderboard, hint: '调用量与响应排行', to: '/leaderboard' },
   { id: 'pub-docs', group: '页面', label: copy.nav.docs, hint: 'SDK、接口协议与计费规则', to: '/docs' },
+  { id: 'pub-about', group: '页面', label: copy.footer.trust, hint: '验真、巡检、零扣费与 T+7 结算机制', keywords: 'about 安全 验真', to: '/about' },
   { id: 'pub-share', group: '页面', label: copy.nav.seller, hint: '共享闲置算力额度赚取收益', to: '/share' },
 ]
 
@@ -170,7 +170,7 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
         pressedOutsideRef.current = false
       }}
       className={cn(
-        'm-auto w-[min(92dvw,600px)] max-w-none overflow-hidden rounded-2xl border border-line bg-white p-0 text-ink shadow-[0_28px_70px_-14px_rgba(15,23,42,0.24)]',
+        'm-auto w-[min(92dvw,600px)] max-w-none overflow-hidden rounded-2xl border border-line bg-surface p-0 text-ink shadow-[0_28px_70px_-14px_rgba(15,23,42,0.24)]',
         'backdrop:bg-ink/30 backdrop:backdrop-blur-[3px]',
       )}
     >

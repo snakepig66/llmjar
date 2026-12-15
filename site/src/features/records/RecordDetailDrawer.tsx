@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 
 import { copy } from '@/copy'
+import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { formatYuan } from '@/lib/money'
 import { formatDateTime } from '@/lib/time'
@@ -15,6 +16,7 @@ import { CopyButton } from '@/features/market/copy-button'
 import { shareRecordQuery, type ShareRecordDetail } from '@/features/seller/api'
 
 import { getFirstTokenColor, getTotalLatencyColor } from './latency-colors'
+import { SellerRouteActions } from './SellerRouteActions'
 
 const text = copy.pages.records.detail
 
@@ -108,6 +110,17 @@ export function RecordDetailContent({ detail, view }: RecordDetailContentProps) 
   const sellerRecord = detail as ShareRecordDetail
   const record = buyer ? buyerRecord : sellerRecord
   const raw = detail.retry_chain?.trim() ?? ''
+  // Quick seller-routing actions need a live key behind the record; the token
+  // id is optional in the API shape, so narrow it once here. A truthy check
+  // both narrows the type and excludes deleted/unknown keys (0).
+  const recordTokenId = buyer ? buyerRecord.token_id : undefined
+  const routeTokenId =
+    recordTokenId &&
+    buyerRecord.source !== 'plaza' &&
+    buyerRecord.seller_id > 0 &&
+    buyerRecord.token_name
+      ? recordTokenId
+      : null
 
   return (
     <div className="space-y-7">
@@ -166,6 +179,14 @@ export function RecordDetailContent({ detail, view }: RecordDetailContentProps) 
             label={text.group}
             value={(buyer ? buyerRecord.token_group : sellerRecord.channel_group) || text.dash}
           />
+          {routeTokenId !== null ? (
+            <div className="min-w-0 sm:col-span-2">
+              <dt className="text-ink-3">{text.route.label}</dt>
+              <dd className="mt-1">
+                <SellerRouteActions tokenId={routeTokenId} sellerId={buyerRecord.seller_id} />
+              </dd>
+            </div>
+          ) : null}
           <Info label={text.type} value={record.is_stream ? text.stream : text.nonStream} />
           {record.tier && record.tier !== 'flat' ? (
             <Info label={text.tier} value={text.legacyTier} />
@@ -274,7 +295,70 @@ export function RecordDetailContent({ detail, view }: RecordDetailContentProps) 
           </ol>
         )}
       </section>
+
+      {buyer && buyerRecord.source !== 'plaza' && buyerRecord.seller_id > 0 ? (
+        <ReportSection requestId={record.request_id} />
+      ) : null}
     </div>
+  )
+}
+
+// ReportSection is the buyer's anomaly-report entry (ProbeTypeReport closed
+// loop): an inline form posting to the records report endpoint. Repeat
+// submissions are idempotent server-side, so the done state is terminal here.
+function ReportSection({ requestId }: { requestId: string }) {
+  const [open, setOpen] = useState(false)
+  const [reason, setReason] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+  const [done, setDone] = useState(false)
+  const [failed, setFailed] = useState(false)
+
+  if (done) {
+    return <p className="text-meta text-ink-3">{text.reportDone}</p>
+  }
+  if (!open) {
+    return (
+      <button
+        type="button"
+        className="text-meta text-ink-3 underline-offset-2 hover:text-ink hover:underline"
+        onClick={() => setOpen(true)}
+      >
+        {text.reportAction}
+      </button>
+    )
+  }
+  return (
+    <section>
+      <h3 className="border-b border-line pb-1.5 text-meta font-medium text-ink">
+        {text.reportAction}
+      </h3>
+      <textarea
+        className="mt-3 h-24 w-full rounded-lg border border-line bg-surface px-3 py-2 text-meta text-ink placeholder:text-ink-3 focus:border-brand focus:outline-none"
+        placeholder={text.reportReasonPlaceholder}
+        value={reason}
+        maxLength={500}
+        onChange={(event) => setReason(event.target.value)}
+      />
+      {failed ? <p className="mt-1 text-caption text-danger">{text.reportFailed}</p> : null}
+      <div className="mt-2 flex justify-end">
+        <button
+          type="button"
+          disabled={submitting || reason.trim() === ''}
+          className="rounded-lg bg-brand px-3 py-1.5 text-meta font-medium text-white disabled:opacity-50"
+          onClick={() => {
+            setSubmitting(true)
+            setFailed(false)
+            api
+              .post(`/marketplace/records/usage/${encodeURIComponent(requestId)}/report`, { reason: reason.trim() })
+              .then(() => setDone(true))
+              .catch(() => setFailed(true))
+              .finally(() => setSubmitting(false))
+          }}
+        >
+          {submitting ? text.reportSubmitting : text.reportSubmit}
+        </button>
+      </div>
+    </section>
   )
 }
 

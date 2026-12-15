@@ -9,8 +9,6 @@ import {
 
 import { cn } from '@/lib/cn'
 
-import { Icon } from './icon'
-
 export interface SwitchProps
   extends Omit<
     ButtonHTMLAttributes<HTMLButtonElement>,
@@ -84,20 +82,40 @@ export const Switch = forwardRef<HTMLButtonElement, SwitchProps>(function Switch
         onClick={handleClick}
         className={cn(
           'relative inline-flex h-6 w-10 shrink-0 items-center rounded-full border transition-colors',
-          'focus-visible:border-brand focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-brand/30',
-          value ? 'border-brand bg-brand' : 'border-line-strong bg-white/80',
+          'focus-visible:border-brand focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-brand-soft',
+          value ? 'border-brand bg-brand' : 'border-line-strong bg-surface/80',
           locked && 'cursor-not-allowed opacity-50',
           switchClassName,
         )}
       >
         <span
           className={cn(
-            'pointer-events-none grid h-4 w-4 place-items-center rounded-full bg-white shadow-[0_1px_3px_rgba(15,17,21,0.18)] transition-transform',
+            'pointer-events-none grid h-4 w-4 place-items-center rounded-full bg-surface shadow-[0_1px_3px_rgba(15,17,21,0.18)] transition-transform',
             value ? 'translate-x-[19px]' : 'translate-x-[3px]',
           )}
         >
           {loading ? (
-            <Icon name="spinner" size={12} className="text-ink-3" />
+            <svg
+              className="h-3 w-3 animate-spin text-ink-3"
+              viewBox="0 0 16 16"
+              fill="none"
+              aria-hidden="true"
+            >
+              <circle
+                cx="8"
+                cy="8"
+                r="6"
+                stroke="currentColor"
+                strokeOpacity="0.25"
+                strokeWidth="2"
+              />
+              <path
+                d="M14 8a6 6 0 0 0-6-6"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+              />
+            </svg>
           ) : null}
         </span>
       </button>

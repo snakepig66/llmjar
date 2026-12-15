@@ -47,6 +47,7 @@ jobs:
           go-version-file: go.mod
       - name: Build Backend (amd64)
         run: |
+          mkdir -p site/dist && touch site/dist/index.html
           go mod download
           go build -pgo="$(go list -m -f '{{.Dir}}' github.com/Calcium-Ion/moejs)/default.pgo" -ldflags "-s -w -X 'github.com/QuantumNous/new-api/common.Version=$VERSION' -extldflags '-static'" -o new-api-$VERSION
       - name: Build Backend (arm64)
@@ -101,6 +102,7 @@ jobs:
           go-version-file: go.mod
       - name: Build Backend
         run: |
+          mkdir -p site/dist && touch site/dist/index.html
           go mod download
           go build -pgo="$(go list -m -f '{{.Dir}}' github.com/Calcium-Ion/moejs)/default.pgo" -ldflags "-X 'github.com/QuantumNous/new-api/common.Version=$VERSION'" -o new-api-macos-$VERSION
       - name: Generate checksums
@@ -152,6 +154,7 @@ jobs:
           go-version-file: go.mod
       - name: Build Backend
         run: |
+          mkdir -p site/dist && touch site/dist/index.html
           go mod download
           go build -pgo="$(go list -m -f '{{.Dir}}' github.com/Calcium-Ion/moejs)/default.pgo" -ldflags "-s -w -X 'github.com/QuantumNous/new-api/common.Version=$VERSION'" -o new-api-$VERSION.exe
       - name: Generate checksums

@@ -244,7 +244,7 @@ describe('CreateKeyDialog', () => {
     expect(screen.getAllByText(baseUrl).length).toBeGreaterThan(0)
     await waitFor(() => {
       const texts = preTexts()
-      expect(texts).toHaveLength(3)
+      expect(texts).toHaveLength(5)
       const claude = texts.find((text) => text.includes('ANTHROPIC_BASE_URL')) ?? ''
       // The Anthropic SDK appends /v1/messages itself, so this base URL stays
       // at the origin while OpenAI-compatible clients use /v1.
@@ -253,6 +253,10 @@ describe('CreateKeyDialog', () => {
       expect(claude).toContain('ANTHROPIC_MODEL="deepseek-flash"')
       expect(screen.getByText('填根地址，不要加 /v1')).toBeTruthy()
       expect(texts.some((text) => text.includes('API Key: sk-new-key'))).toBe(true)
+      const codex = texts.find((text) => text.includes('model_providers.llmjar')) ?? ''
+      expect(codex).toContain('wire_api = "chat"')
+      expect(codex).toContain('LLMJAR_API_KEY="sk-new-key"')
+      expect(texts.some((text) => text.includes('OPENAI_API_KEY="sk-new-key"'))).toBe(true)
     })
     expect(screen.queryByText('先充值才能调用')).toBeNull()
   })

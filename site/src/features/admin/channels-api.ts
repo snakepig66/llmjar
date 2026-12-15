@@ -91,6 +91,7 @@ export interface ChannelListParams {
   pageSize: number
   keyword?: string
   status?: 'enabled' | 'disabled'
+  group?: string
 }
 
 export interface ChannelListResult {
@@ -103,6 +104,7 @@ function paramsToQuery(params: ChannelListParams) {
     p: params.page,
     page_size: params.pageSize,
     ...(params.status ? { status: params.status } : {}),
+    ...(params.group ? { group: params.group } : {}),
   }
 }
 
@@ -164,6 +166,7 @@ export interface ChannelInput {
   setting?: string
   other?: string
   settings?: string
+  remark?: string
 }
 
 /** POST /api/channel — body is { mode: 'single', channel }. */
@@ -182,6 +185,11 @@ export function deleteChannel(id: number): Promise<unknown> {
 
 export function updateChannelStatus(id: number, status: number): Promise<unknown> {
   return api.post<unknown>(`/channel/${id}/status`, { status })
+}
+
+/** POST /api/channel/status/batch — one status flip for many channels. */
+export function batchUpdateChannelStatus(ids: number[], status: number): Promise<unknown> {
+  return api.post<unknown>('/channel/status/batch', { ids, status })
 }
 
 export interface ChannelTestResult {

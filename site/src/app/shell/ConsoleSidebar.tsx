@@ -1,8 +1,11 @@
 import { Link, useRouterState } from '@tanstack/react-router'
 import { useEffect, useState, type ReactNode } from 'react'
 
+import { copy } from '@/copy'
 import { cn } from '@/lib/cn'
 import { Icon } from '@/ui'
+
+import { ThemeToggle } from './ThemeToggle'
 
 export interface ConsoleNavItem {
   to: string
@@ -122,6 +125,17 @@ export function getConsoleNavIcon(to: string): ReactNode {
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
           <polyline points="17 5.5 11 11.5 7.5 8 2.5 13" />
           <polyline points="12.5 5.5 17 5.5 17 10" />
+        </svg>
+      )
+
+    case '/console/referrals':
+      // 邀请返利: share / referral nodes
+      return (
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="5.5" cy="10" r="2.5" />
+          <circle cx="14.5" cy="4.5" r="2.5" />
+          <circle cx="14.5" cy="15.5" r="2.5" />
+          <path d="m7.7 8.8 4.1-3M7.7 11.2l4.1 3" />
         </svg>
       )
 
@@ -270,16 +284,6 @@ export function getConsoleNavIcon(to: string): ReactNode {
         </svg>
       )
 
-    case '/seller/records':
-      return (
-        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M12.5 2.5H5.5a1.5 1.5 0 0 0-1.5 1.5v12a1.5 1.5 0 0 0 1.5 1.5h9a1.5 1.5 0 0 0 1.5-1.5V6.5L12.5 2.5Z" />
-          <polyline points="12.5 2.5 12.5 6.5 16 6.5" />
-          <line x1="7" y1="10.5" x2="13" y2="10.5" />
-          <line x1="7" y1="13.5" x2="11" y2="13.5" />
-        </svg>
-      )
-
     case '/models':
       return (
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
@@ -342,8 +346,8 @@ function SidebarNavLink({
   const className = cn(
     'group flex h-9 items-center gap-2.5 rounded-[10px] px-3 text-body transition-[color,background-color,box-shadow]',
     active
-      ? 'bg-white font-medium text-brand-ink shadow-[0_1px_3px_rgba(15,23,42,0.07)] ring-1 ring-line/90'
-      : 'text-ink-2 hover:bg-white/75 hover:text-ink',
+      ? 'bg-surface font-medium text-brand-ink shadow-[0_1px_3px_rgba(15,23,42,0.07)] ring-1 ring-line/90'
+      : 'text-ink-2 hover:bg-surface/75 hover:text-ink',
   )
 
   const content = (
@@ -500,6 +504,12 @@ export function ConsoleSidebar({
           </section>
         )
       })}
+      <div className="flex items-center justify-between border-t border-line/60 px-3 pt-3">
+        <span className="text-caption font-medium uppercase tracking-[0.12em] text-ink-3">
+          {copy.nav.themeLabel}
+        </span>
+        <ThemeToggle />
+      </div>
     </nav>
   )
 }

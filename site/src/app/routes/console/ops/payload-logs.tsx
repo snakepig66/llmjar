@@ -19,7 +19,7 @@ import {
   Tag,
 } from '@/ui'
 
-import { ErrorBlock, TableSkeleton, TextInput } from '@/features/admin/components'
+import { ErrorBlock, OpsTabNav, TableSkeleton, TextInput, type OpsTabLink } from '@/features/admin/components'
 import {
   PAYLOAD_LOGS_PAGE_SIZE,
   payloadLogDetailQuery,
@@ -30,6 +30,11 @@ import {
 export const Route = createFileRoute('/console/ops/payload-logs')({
   component: PayloadLogsPage,
 })
+
+const tabs: readonly OpsTabLink[] = [
+  { to: '/console/ops/logs', label: '调用记录' },
+  { to: '/console/ops/payload-logs', label: '明文日志' },
+]
 
 function todayLocal(): string {
   const now = new Date()
@@ -155,6 +160,7 @@ function PayloadLogsPage() {
 
   return (
     <div className="space-y-4">
+      <OpsTabNav tabs={tabs} ariaLabel="日志排查导航" />
       <PageHeader
         title="明文日志"
         lead="管理员专用的请求/响应明文诊断记录。按日期读取本地 JSONL 文件，全文搜索会匹配请求和响应内容。"

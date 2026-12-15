@@ -122,7 +122,7 @@ export const Segmented = forwardRef<HTMLDivElement, SegmentedProps>(function Seg
               'rounded-[8px] border font-medium transition-[color,background-color,border-color,box-shadow] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand',
               size === 'sm' ? 'h-7 px-2.5 text-caption' : 'h-8 px-3 text-meta',
               selected
-                ? 'border-line/70 bg-white text-ink shadow-[0_1px_3px_rgba(15,23,42,0.08)]'
+                ? 'border-line/70 bg-surface text-ink shadow-[0_1px_3px_rgba(15,23,42,0.08)]'
                 : 'border-transparent text-ink-3 hover:text-ink',
               locked && 'cursor-not-allowed',
             )}
