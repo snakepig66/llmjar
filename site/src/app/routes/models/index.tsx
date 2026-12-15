@@ -66,13 +66,23 @@ export const Route = createFileRoute('/models/')({
 })
 
 /**
- * The square is contractually one row per standard model. Models with no
- * channels or listings are hidden from the square.
+ * A model sold by the platform at its official price, with or without seller
+ * supply. This is the plaza's notion of an official model.
  */
-function uniqueByModel(rows: SquareModel[]): SquareModel[] {
+function isPlatformSold(row: SquareModel): boolean {
+  return row.buyer_price_source === 'official'
+}
+
+/**
+ * The market view lists one row per standard model that has supply. Models
+ * with no channels and no listings belong to the official plaza: they are
+ * sold by the platform's own channels, so the official view keeps them.
+ */
+function uniqueByModel(rows: SquareModel[], includeUnlisted: boolean): SquareModel[] {
   const byModel = new Map<string, SquareModel>()
   for (const row of rows) {
-    if ((row.channel_count ?? 0) <= 0 || (row.listing_count ?? 0) <= 0) continue
+    const hasSupply = (row.channel_count ?? 0) > 0 || (row.listing_count ?? 0) > 0
+    if (!hasSupply && !(includeUnlisted && isPlatformSold(row))) continue
     const current = byModel.get(row.model)
     if (!current || row.listing_count > current.listing_count) byModel.set(row.model, row)
   }
@@ -172,7 +182,12 @@ export function ModelsPage() {
     setSearchInput(search.q ?? '')
   }, [search.q])
 
-  const rows = useMemo(() => uniqueByModel(models.data ?? []), [models.data])
+  // The official view (the former plaza) lists every platform-sold model even
+  // when no seller currently offers it; the market view only lists supply.
+  const rows = useMemo(
+    () => uniqueByModel(models.data ?? [], officialOnly),
+    [models.data, officialOnly],
+  )
   const vendorMeta = useMemo(() => toVendorLookup(vendors.data ?? []), [vendors.data])
 
   const vendorCounts = useMemo(() => {
@@ -196,7 +211,11 @@ export function ModelsPage() {
 
   const filtered = useMemo(() => {
     let list = filterPickerModels(rows, vendor ?? 'all', search.q ?? '')
-    if (officialOnly) list = list.filter((row) => Boolean(row.official_available))
+    // The official view is the former plaza: every listed platform-sold model
+    // belongs to it, whether or not a channel is currently flagged official.
+    // Requiring official_available here emptied the plaza on a site whose
+    // supply comes from the operator's own channels.
+    if (officialOnly) list = list.filter(isPlatformSold)
     if (freeOnly) list = list.filter((row) => inputMicro(row) === 0)
     if (selectedCaps.length > 0) list = list.filter((row) => matchesCaps(row, selectedCaps))
     return list

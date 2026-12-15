@@ -114,6 +114,27 @@ const squareItems = [
     generated_at: '2030-01-01T00:00:00+08:00',
   },
   {
+    // A platform-sold model with no seller listing and no channel flagged
+    // official — the shape of every plaza model in production. The official
+    // view keeps it; the market view hides it.
+    model: 'glm-official-unsold',
+    origin_vendor: 'zhipu',
+    vendor: 'zhipu',
+    prices: {
+      flat: {
+        input_micro_per_mtok: 8_000_000,
+        output_micro_per_mtok: 28_000_000,
+        cache_read_micro_per_mtok: 0,
+        cache_write_micro_per_mtok: 0,
+      },
+    },
+    listing_count: 0,
+    channel_count: 0,
+    official_available: false,
+    buyer_price_source: 'official',
+    generated_at: '2030-01-01T00:00:00+08:00',
+  },
+  {
     model: 'doubao-pro',
     origin_vendor: 'volcengine-ark',
     vendor: 'volcengine-ark',
@@ -279,6 +300,8 @@ describe('models page', () => {
     expect(screen.getByText('glm-4-plus')).toBeTruthy()
     // Models without channels are hidden
     expect(screen.queryByText('glm-zero-channel')).toBeNull()
+    // Officially sold models are hidden too when no seller offers them
+    expect(screen.queryByText('glm-official-unsold')).toBeNull()
   })
 
   it('filters by a vendor pill, syncs the URL, and shows the vendor model row', async () => {
@@ -362,7 +385,13 @@ describe('models page', () => {
 
   it('filters to official supply from the URL', async () => {
     renderPage('/models?official=true')
-    await screen.findByText('deepseek-chat')
+    // The official view is the former plaza: a platform-sold model shows even
+    // when no seller lists it and no channel is flagged official, or the
+    // plaza would be empty on a site whose supply comes from the operator's
+    // own channels.
+    await screen.findByText('glm-official-unsold')
+    // Seller-supplied market models do not belong to the official view.
+    expect(screen.queryByText('deepseek-chat')).toBeNull()
     expect(screen.queryByText('glm-4-plus')).toBeNull()
     expect(screen.queryByText('doubao-pro')).toBeNull()
   })
