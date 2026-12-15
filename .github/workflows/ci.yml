@@ -2,15 +2,12 @@ name: CI
 
 on:
   # This repository commits directly to mp (and main); without a push trigger a
-  # direct commit runs no gate at all.
+  # direct commit runs no gate at all. mp also carries the marketplace, which
+  # ships straight from the branch.
   push:
     branches: [mp, main]
   pull_request:
     types: [opened, synchronize, closed]
-  # The marketplace ships from mp: direct pushes must pass the same gates as
-  # pull requests, otherwise a broken commit only surfaces at deploy time.
-  push:
-    branches: [mp]
 
 permissions:
   contents: read
