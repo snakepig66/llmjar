@@ -459,7 +459,7 @@ function TopUpsPanel({ userNames }: { userNames: Map<number, string> }) {
   const [page, setPage] = useState(1)
   const [completeTarget, setCompleteTarget] = useState<AdminTopUp | null>(null)
 
-  const topups = useQuery(adminTopUpsQuery(page, 20, search))
+  const topups = useQuery(adminTopUpsQuery(page, 20, search, status === 'all' ? '' : status))
 
   function refresh() {
     void queryClient.invalidateQueries({ queryKey: ['admin', 'topups'] })
@@ -475,8 +475,9 @@ function TopUpsPanel({ userNames }: { userNames: Map<number, string> }) {
     onError: (error) => toast.show({ title: adminErrorMessage(error), tone: 'error' }),
   })
 
-  const all = topups.data?.items ?? []
-  const rows = status === 'all' ? all : all.filter((item) => item.status === status)
+  // Status is filtered on the server so total and pagination describe the
+  // filtered set instead of the current page.
+  const rows = topups.data?.items ?? []
   const total = topups.data?.total ?? 0
 
   return (

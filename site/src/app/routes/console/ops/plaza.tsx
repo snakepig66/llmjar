@@ -1,9 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { createFileRoute, redirect } from '@tanstack/react-router'
+import { createFileRoute } from '@tanstack/react-router'
 import { useMemo, useState } from 'react'
 
 import { cn } from '@/lib/cn'
-import { ROLE_ADMIN_USER, getSession } from '@/lib/auth'
 import { formatYuan } from '@/lib/money'
 import {
   Empty,
@@ -34,14 +33,10 @@ import {
   type OpsTabLink,
 } from '@/features/admin/components'
 import { adminErrorMessage } from '@/features/admin/errors'
+import { requireRootRole } from '@/app/routes/console/ops/-root-only'
 
 export const Route = createFileRoute('/console/ops/plaza')({
-  beforeLoad: () => {
-    const role = getSession()?.user?.role ?? 0
-    if (role < ROLE_ADMIN_USER) {
-      throw redirect({ to: '/console', replace: true })
-    }
-  },
+  beforeLoad: requireRootRole,
   component: PlazaListingPage,
 })
 

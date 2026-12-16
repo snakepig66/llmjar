@@ -39,8 +39,10 @@ import {
   perCallFormToInput,
   type PerCallFormValues,
 } from '@/features/admin/schemas'
+import { requireRootRole } from '@/app/routes/console/ops/-root-only'
 
 export const Route = createFileRoute('/console/ops/pricing/per-call')({
+  beforeLoad: requireRootRole,
   component: PerCallPricesContent,
 })
 

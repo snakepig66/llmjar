@@ -36,8 +36,10 @@ import {
   type CacheShaveStats,
   type OptionMap,
 } from '@/features/admin/settings-api'
+import { requireRootRole } from '@/app/routes/console/ops/-root-only'
 
 export const Route = createFileRoute('/console/ops/settings')({
+  beforeLoad: requireRootRole,
   component: SettingsPage,
 })
 
@@ -244,13 +246,16 @@ function SettingsContent() {
   const channels = useQuery(channelsQuery({ page: 1, pageSize: 100 }))
   const poolModels = useQuery(channelPoolModelsQuery())
   const cacheShaveStats = useQuery(cacheShaveStatsQuery(24))
-  const quotaPerUnit = status.data ?? 500_000
+  // Wait for the real quota_per_unit before converting the stored quota into
+  // yuan: initializing with a fallback would lock the form to the wrong unit
+  // when the options response arrives first.
+  const quotaPerUnit = status.data
 
   const [initial, setInitial] = useState<Initial | null>(null)
   const [forms, setForms] = useState<Initial | null>(null)
 
   useEffect(() => {
-    if (!options.data || initial) return
+    if (!options.data || quotaPerUnit === undefined || initial) return
     const next = initialFrom(options.data, quotaPerUnit)
     setInitial(next)
     setForms(next)
@@ -278,7 +283,7 @@ function SettingsContent() {
   }
 
   async function handleSave(scope: Scope) {
-    if (!initial || !forms) return
+    if (!initial || !forms || quotaPerUnit === undefined) return
     const entries = changedEntries(initial[scope], forms[scope], SECRET_FIELDS[scope])
     if (entries.length === 0) {
       toast.show({ title: '没有需要保存的修改' })
@@ -663,7 +668,7 @@ function SettingsContent() {
 
         <Section
           title="新用户"
-          hint={`按金额填写，1 元 = ${quotaPerUnit.toLocaleString()} 额度`}
+          hint={`按金额填写，1 元 = ${(quotaPerUnit ?? 500_000).toLocaleString()} 额度`}
           action={
             <Button
               type="button"

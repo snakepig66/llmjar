@@ -80,6 +80,11 @@ export interface SquareModel {
   on_plaza?: boolean
   /** `official` when prices are the official price book (no market supply). */
   buyer_price_source: BuyerPriceSource
+  /**
+   * Per-call price in 微元/次 with the plaza multiplier applied. Present for
+   * image/video models that have no token price; `prices` is then empty.
+   */
+  per_call_price_micro?: number
   generated_at: string
   /** Capability tags from the model pool, e.g. ["text","tools","cache"]. */
   capabilities?: string[]

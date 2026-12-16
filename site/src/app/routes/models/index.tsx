@@ -190,37 +190,42 @@ export function ModelsPage() {
     () => uniqueByModel(models.data ?? [], officialOnly),
     [models.data, officialOnly],
   )
+  // In the official view the counts, pills and lowest price must describe the
+  // plaza list itself, not every pool row the endpoint returned.
+  const baseRows = useMemo(
+    () => (officialOnly ? rows.filter(isPlazaModel) : rows),
+    [rows, officialOnly],
+  )
   const vendorMeta = useMemo(() => toVendorLookup(vendors.data ?? []), [vendors.data])
 
   const vendorCounts = useMemo(() => {
     const counts = new Map<string, number>()
-    for (const row of rows) {
+    for (const row of baseRows) {
       const origin = originVendorOf(row)
       counts.set(origin, (counts.get(origin) ?? 0) + 1)
     }
     return counts
-  }, [rows])
+  }, [baseRows])
 
   const pillOptions = useMemo(
     () =>
-      vendorOptions(rows.map((row) => originVendorOf(row)), vendorMeta).map((option) => ({
+      vendorOptions(baseRows.map((row) => originVendorOf(row)), vendorMeta).map((option) => ({
         ...option,
         logoUrl: vendorLogo(option.value, vendorMeta),
         count: vendorCounts.get(option.value) ?? 0,
       })),
-    [rows, vendorMeta, vendorCounts],
+    [baseRows, vendorMeta, vendorCounts],
   )
 
   const filtered = useMemo(() => {
-    let list = filterPickerModels(rows, vendor ?? 'all', search.q ?? '')
+    let list = filterPickerModels(baseRows, vendor ?? 'all', search.q ?? '')
     // The official view is the former plaza: the models the operator listed
     // on it, whether or not a seller currently offers them. Requiring
     // seller supply here emptied the plaza, whose models are platform-sold.
-    if (officialOnly) list = list.filter(isPlazaModel)
     if (freeOnly) list = list.filter((row) => inputMicro(row) === 0)
     if (selectedCaps.length > 0) list = list.filter((row) => matchesCaps(row, selectedCaps))
     return list
-  }, [rows, vendor, search.q, officialOnly, freeOnly, selectedCaps])
+  }, [baseRows, vendor, search.q, freeOnly, selectedCaps])
 
   // Detail queries carry the official price and the per-channel reliability.
   const { details, loading: detailsLoading } = useSquareModelDetails(rows)
@@ -246,7 +251,7 @@ export function ModelsPage() {
 
   const lowestPrice = useMemo(() => {
     let lowest: number | null = null
-    for (const model of rows) {
+    for (const model of baseRows) {
       // The lowest on-sale price: plaza models count, they are sold by the
       // platform even though no seller lists them.
       if (!isOnSale(model)) continue
@@ -255,7 +260,7 @@ export function ModelsPage() {
       if (lowest === null || value < lowest) lowest = value
     }
     return lowest
-  }, [rows])
+  }, [baseRows])
 
   // Comparison keeps its own list, independent of the current filter: a model
   // picked before a filter change stays selected until it is removed.
@@ -324,9 +329,9 @@ export function ModelsPage() {
         title={modelsCopy.title}
         lead={
           detailsLoading
-            ? modelsCopy.count(rows.length)
+            ? modelsCopy.count(baseRows.length)
             : modelsCopy.leadSummary(
-                rows.length,
+                baseRows.length,
                 lowestPrice === null ? null : formatYuan(lowestPrice),
               )
         }
@@ -344,7 +349,7 @@ export function ModelsPage() {
             active={vendor}
             onSelect={selectVendor}
             allLabel={modelsCopy.allVendors}
-            allCount={rows.length}
+            allCount={baseRows.length}
             ariaLabel={modelsCopy.vendorAria}
           />
           <div className="mt-3 flex flex-nowrap items-center gap-2 overflow-x-auto pb-1 [scrollbar-width:none] lg:flex-wrap lg:overflow-visible lg:pb-0 [&::-webkit-scrollbar]:hidden">
@@ -484,7 +489,7 @@ export function ModelsPage() {
           ) : (
             <ModelTable models={[]} loading skeletonRows={8} />
           )
-        ) : rows.length === 0 ? (
+        ) : baseRows.length === 0 ? (
           <Empty
             title={modelsCopy.empty.title}
             reason={modelsCopy.empty.reason}
@@ -515,7 +520,7 @@ export function ModelsPage() {
           <>
             {hasFilters || hasSort ? (
               <p className="mb-3 text-meta text-ink-3">
-                {modelsCopy.filteredCount(sorted.length, rows.length)}
+                {modelsCopy.filteredCount(sorted.length, baseRows.length)}
               </p>
             ) : null}
             {view === 'cards' || compareMode ? (

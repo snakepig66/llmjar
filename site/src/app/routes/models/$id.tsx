@@ -4,6 +4,7 @@ import { useState } from 'react'
 
 import { copy } from '@/copy'
 import {
+  isOnSale,
   squareModelQuery,
   type SquareChannel,
   type SquareModelDetail,
@@ -188,8 +189,7 @@ export function ModelDetailPage() {
   const originVendor = data.origin_vendor || data.vendor
   const price = currentPrices(data)
   const capabilities = capabilitiesOf(data.model)
-  const officialOnly =
-    data.buyer_price_source === 'official' || data.listing_count === 0
+  const onSale = isOnSale(data)
   const channels = data.channels ?? []
   const trust = copy.pages.models.trust
   const hasVerifiedChannel = channels.some((channel) => channel.verified)
@@ -264,8 +264,12 @@ export function ModelDetailPage() {
                 <div className="text-meta text-ink-3">
                   {page.buyerPrice}
                 </div>
-                {officialOnly ? (
+                {!onSale ? (
                   <p className="mt-2 text-title font-semibold text-ink-3">暂未开售</p>
+                ) : (data.per_call_price_micro ?? 0) > 0 ? (
+                  <div className="mt-2 text-title font-semibold text-ink">
+                    按次 {formatYuan(data.per_call_price_micro ?? 0)} / 次
+                  </div>
                 ) : price ? (
                   <div className="mt-2">
                     <Price value={price.input_micro_per_mtok} size="lg" />
@@ -286,7 +290,7 @@ export function ModelDetailPage() {
               </summary>
               <p className="mt-1 text-meta text-ink-3">{page.tierNote}</p>
 
-              {officialOnly || !price ? (
+              {!onSale || !price ? (
                 <div className="mt-3">
                   <Empty
                     title={page.noOfficial.title}
@@ -336,9 +340,9 @@ export function ModelDetailPage() {
             <div className="mt-4">
               {channels.length === 0 ? (
                 <Empty
-                  title={page.channels.empty.title}
-                  reason={page.channels.empty.reason}
-                  next={page.channels.empty.next}
+                  title={onSale ? page.channels.empty.title : page.channels.emptyUnsold.title}
+                  reason={onSale ? page.channels.empty.reason : page.channels.emptyUnsold.reason}
+                  next={onSale ? page.channels.empty.next : page.channels.emptyUnsold.next}
                 />
               ) : (
                 <Table minWidth={640} size="compact">
@@ -419,7 +423,7 @@ export function ModelDetailPage() {
 
             <AddToKeyMenu
               model={data.model}
-              hasSupply={data.listing_count > 0}
+              hasSupply={onSale}
               size="lg"
               className="mt-5 w-full"
             />

@@ -78,7 +78,7 @@ export function AnnouncementBanner() {
             <span className="mr-1 font-medium text-ink">{latest.title}：</span>
           ) : null}
           <span className="line-clamp-2 break-words">{latest.content}</span>
-          {latest.link ? (
+          {isSafeExternalLink(latest.link) ? (
             <a
               href={latest.link}
               target="_blank"
@@ -100,4 +100,15 @@ export function AnnouncementBanner() {
       </div>
     </div>
   )
+}
+
+/** Announcements are operator-editable; only plain web links may render. */
+function isSafeExternalLink(link: string | undefined | null): link is string {
+  if (!link) return false
+  try {
+    const url = new URL(link, window.location.origin)
+    return url.protocol === 'http:' || url.protocol === 'https:'
+  } catch {
+    return false
+  }
 }

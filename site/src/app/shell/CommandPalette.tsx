@@ -3,7 +3,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { copy } from '@/copy'
-import { squareModelsQuery } from '@/features/market/api'
+import { isOnSale, squareModelsQuery } from '@/features/market/api'
 import { vendorLabel } from '@/features/market/vendors'
 import { useAuth } from '@/lib/auth'
 import { cn } from '@/lib/cn'
@@ -73,7 +73,7 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
     }
 
     const modelRows = (models.data ?? [])
-      .filter((m) => (m.channel_count ?? 0) > 0 && (m.listing_count ?? 0) > 0)
+      .filter(isOnSale)
       .slice(0, q ? 40 : 6)
 
     for (const model of modelRows) {

@@ -229,13 +229,13 @@ export interface AdminTopUpPage {
   items: AdminTopUp[]
 }
 
-export const adminTopUpsQuery = (page = 1, pageSize = 20, keyword = '') => {
+export const adminTopUpsQuery = (page = 1, pageSize = 20, keyword = '', status = '') => {
   const trimmed = keyword.trim()
   return queryOptions({
-    queryKey: ['admin', 'topups', page, pageSize, trimmed],
+    queryKey: ['admin', 'topups', page, pageSize, trimmed, status],
     queryFn: async (): Promise<AdminTopUpPage> => {
       const raw = await api.get<unknown>('/user/topup', {
-        query: { p: page, page_size: pageSize, keyword: trimmed || undefined },
+        query: { p: page, page_size: pageSize, keyword: trimmed || undefined, status: status || undefined },
       })
       const envelope = record(raw)
       const items = Array.isArray(raw) ? raw : envelope.items

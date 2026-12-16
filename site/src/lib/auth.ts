@@ -94,6 +94,10 @@ export function ensureAuth(): Promise<boolean> {
         await fetchSelf({ silent: true })
         return true
       } catch {
+        // The refresh minted a token but the server still refuses it. Keeping
+        // it would make the /login guard (isLoggedIn) bounce straight back to
+        // /console, so drop it and let the login page render.
+        clearSession()
         return false
       }
     } finally {

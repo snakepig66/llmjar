@@ -7,7 +7,7 @@ import { cn } from '@/lib/cn'
 import { Button, Empty, Input, ModelName, Skeleton } from '@/ui'
 
 import { parseMultiplierToMilli } from '@/features/console/format'
-import { squareModelsQuery, type SquareModel, type SquareTierPrices } from './api'
+import { isOnSale, squareModelsQuery, type SquareModel, type SquareTierPrices } from './api'
 import { originVendorOf } from './model-table'
 import { VendorPills } from './VendorPills'
 import { toVendorLookup, vendorLogo, vendorOptions, vendorShortLabel } from './vendors'
@@ -140,7 +140,9 @@ export function ModelPicker({
     }))
   }, [allModels, lookup, originVendors])
   const filtered = useMemo(
-    () => filterPickerModels(allModels, vendor, search),
+    // A key can only be pointed at a model that is actually on sale; listing a
+    // model without supply would be rejected when the key is saved.
+    () => filterPickerModels(allModels.filter(isOnSale), vendor, search),
     [allModels, vendor, search],
   )
   const groups = useMemo(() => groupPickerModels(filtered, labelFor), [filtered, lookup])

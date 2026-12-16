@@ -32,6 +32,7 @@ import {
   Tag,
   useToast,
 } from '@/ui'
+import { requireRootRole } from '@/app/routes/console/ops/-root-only'
 
 const text = copy.pages.opsChannels
 
@@ -43,6 +44,7 @@ const channelsSearchSchema = z.object({
 })
 
 export const Route = createFileRoute('/console/ops/channels')({
+  beforeLoad: requireRootRole,
   validateSearch: (search) => channelsSearchSchema.parse(search),
   component: OpsChannelsPage,
 })

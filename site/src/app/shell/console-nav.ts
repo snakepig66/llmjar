@@ -63,19 +63,24 @@ export function consoleGroups({
             label: '运营',
             collapsible: true,
             items: [
+              // Read-only monitoring is open to every administrator.
               { to: '/console/ops/live', label: '实时面板' },
               { to: '/console/ops/metrics', label: '运营看板' },
               { to: '/console/ops/logs', label: '日志排查' },
-              { to: '/console/ops/channels', label: '广场渠道' },
-              { to: '/console/ops/models', label: '供给与定价' },
-              { to: '/console/ops/review', label: '审核与风控' },
               { to: '/console/ops/users', label: '用户与充值' },
-              { to: '/console/ops/tools', label: '团体工具' },
               { to: '/console/ops/gateway', label: '内置网关' },
-              { to: '/console/ops/settings', label: '系统设置' },
-              // 任务插件能改网关行为，只给 root。
+              // Supply, pricing, review, tools, settings and task plugins are
+              // root-only on the API side; showing them to a plain admin only
+              // leads to a 403 page, so they are listed for root alone.
               ...(isRoot
-                ? [{ to: '/console/ops/task-plugins', label: '任务插件' }]
+                ? [
+                    { to: '/console/ops/channels', label: '广场渠道' },
+                    { to: '/console/ops/models', label: '供给与定价' },
+                    { to: '/console/ops/review', label: '审核与风控' },
+                    { to: '/console/ops/tools', label: '团体工具' },
+                    { to: '/console/ops/settings', label: '系统设置' },
+                    { to: '/console/ops/task-plugins', label: '任务插件' },
+                  ]
                 : []),
             ],
           },

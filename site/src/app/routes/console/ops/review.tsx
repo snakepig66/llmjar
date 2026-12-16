@@ -2,8 +2,10 @@ import { Outlet, createFileRoute } from '@tanstack/react-router'
 
 import { copy } from '@/copy'
 import { OpsTabNav, type OpsTabLink } from '@/features/admin/components'
+import { requireRootRole } from '@/app/routes/console/ops/-root-only'
 
 export const Route = createFileRoute('/console/ops/review')({
+  beforeLoad: requireRootRole,
   component: ReviewLayout,
 })
 

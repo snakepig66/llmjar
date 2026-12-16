@@ -2,6 +2,7 @@ import { Link } from '@tanstack/react-router'
 
 import { copy } from '@/copy'
 import { cn } from '@/lib/cn'
+import { formatYuan } from '@/lib/money'
 
 import { isOnSale, type SquareModel, type SquareModelDetail } from './api'
 import { AddToKeyMenu } from './AddToKeyMenu'
@@ -59,6 +60,7 @@ export function ModelCard({
 
   // The square reports supply; pricing is a single flat buyer price.
   const prices = model.prices.flat
+  const perCallMicro = model.per_call_price_micro ?? 0
   const basePrices = undefined
   const onSale = isOnSale(model)
   const channelCount = model.channel_count
@@ -105,6 +107,10 @@ export function ModelCard({
         <div className="mt-4">
           {!onSale ? (
             <p className="text-meta text-ink-3">暂未开售</p>
+          ) : perCallMicro > 0 ? (
+            <p className="text-body font-medium text-ink">
+              按次 {formatYuan(perCallMicro)} / 次
+            </p>
           ) : prices ? (
             <>
               <PriceRows prices={prices} basePrices={discount ? basePrices : undefined} />

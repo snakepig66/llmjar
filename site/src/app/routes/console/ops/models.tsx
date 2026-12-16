@@ -43,6 +43,8 @@ import { adminErrorMessage } from '@/features/admin/errors'
 import { defaultEffectiveAt, shanghaiDateTimeToRfc3339 } from '@/features/admin/schemas'
 import { withLogoVersion } from '@/features/market/model-logo'
 import { vendorLabel, vendorLogo } from '@/features/market/vendors'
+import { requireRootRole } from '@/app/routes/console/ops/-root-only'
+import { parseYuanToMicro } from '@/features/console/format'
 
 function formatContext(tokens?: number): string {
   if (!tokens) return '—'
@@ -51,6 +53,7 @@ function formatContext(tokens?: number): string {
 }
 
 export const Route = createFileRoute('/console/ops/models')({
+  beforeLoad: requireRootRole,
   component: ModelPoolPage,
 })
 
@@ -235,23 +238,20 @@ function ModelPoolPage() {
     const hasInputPrice = form.input_yuan.trim().length > 0
     const hasOutputPrice = form.output_yuan.trim().length > 0
     const perCallRaw = form.per_call_yuan.trim()
-    const perCallMicro = perCallRaw ? Math.round(Number(perCallRaw) * 1_000_000) : 0
+    const perCallMicro = perCallRaw ? (parseYuanToMicro(perCallRaw) ?? 0) : 0
 
     if (perCallRaw) {
-      const val = Number(perCallRaw)
-      if (Number.isNaN(val) || val <= 0) next.per_call_yuan = '请输入大于 0 的数字'
+      if (perCallMicro <= 0) next.per_call_yuan = '请输入大于 0 的数字'
     }
     if (perCallRaw && (hasInputPrice || hasOutputPrice)) {
       next.per_call_yuan = '按次价与 token 基价只能二选一'
     }
 
-    if (hasInputPrice) {
-      const val = Number(form.input_yuan)
-      if (Number.isNaN(val) || val <= 0) next.input_yuan = '请输入大于 0 的数字'
+    if (hasInputPrice && (parseYuanToMicro(form.input_yuan) ?? 0) <= 0) {
+      next.input_yuan = '请输入大于 0 的数字'
     }
-    if (hasOutputPrice) {
-      const val = Number(form.output_yuan)
-      if (Number.isNaN(val) || val <= 0) next.output_yuan = '请输入大于 0 的数字'
+    if (hasOutputPrice && (parseYuanToMicro(form.output_yuan) ?? 0) <= 0) {
+      next.output_yuan = '请输入大于 0 的数字'
     }
 
     const contextRaw = form.context_k.trim()
@@ -274,13 +274,16 @@ function ModelPoolPage() {
       // exists would be rejected with 「请先配置模型池基价再上架广场」.
       const base = editing
       if (!perCallRaw && hasInputPrice && hasOutputPrice) {
-        const inputMicro = Math.round(Number(form.input_yuan) * 1_000_000)
-        const outputMicro = Math.round(Number(form.output_yuan) * 1_000_000)
-        const cacheReadMicro = form.cache_read_yuan ? Math.round(Number(form.cache_read_yuan) * 1_000_000) : 0
+        const inputMicro = parseYuanToMicro(form.input_yuan) ?? 0
+        const outputMicro = parseYuanToMicro(form.output_yuan) ?? 0
+        const cacheReadMicro = form.cache_read_yuan ? (parseYuanToMicro(form.cache_read_yuan) ?? 0) : 0
+        // The price row must be keyed by the same origin vendor the model row
+        // carries; an empty origin falls back to the model name on both sides.
+        const priceVendor = origin || base?.origin_vendor || name
 
         await createAdminPrice({
           model: name,
-          vendor: origin || base?.origin_vendor || 'custom',
+          vendor: priceVendor,
           tier: 'flat',
           input_micro_per_mtok: inputMicro,
           output_micro_per_mtok: outputMicro,
@@ -294,7 +297,7 @@ function ModelPoolPage() {
       // edited model (or the original form defaults when creating).
       await putAdminPoolModel({
         name,
-        origin_vendor: origin || base?.origin_vendor || '',
+        origin_vendor: origin || base?.origin_vendor || name,
         context_length: contextRaw ? Math.round(Number(contextRaw) * 1000) : 0,
         capabilities: base?.capabilities ?? [],
         aliases: base?.aliases ?? [],

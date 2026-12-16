@@ -396,6 +396,12 @@ export function ModelTable({
                         <div className="leading-tight">
                           <span className="text-meta text-ink-3">暂未开售</span>
                         </div>
+                      ) : (model.per_call_price_micro ?? 0) > 0 ? (
+                        <div className="leading-tight tabular-nums">
+                          <div className="text-ink">
+                            按次 {formatYuan(model.per_call_price_micro ?? 0)} / 次
+                          </div>
+                        </div>
                       ) : row ? (
                         <div className="leading-tight tabular-nums">
                           <div className="text-ink">{formatYuan(row.input_micro_per_mtok)}</div>

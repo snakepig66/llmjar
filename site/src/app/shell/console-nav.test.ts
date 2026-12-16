@@ -69,7 +69,7 @@ describe('console navigation', () => {
   })
 
   it('gives admins a collapsible 运营 group and hides buyer-facing help links', () => {
-    const groups = consoleGroups({ sellerActive: false, isAdmin: true })
+    const groups = consoleGroups({ sellerActive: false, isAdmin: true, isRoot: true })
     expect(groups.map((group) => group.label)).toEqual([
       undefined,
       '使用',
@@ -87,17 +87,30 @@ describe('console navigation', () => {
       '实时面板',
       '运营看板',
       '日志排查',
+      '用户与充值',
+      '内置网关',
       '广场渠道',
       '供给与定价',
       '审核与风控',
-      '用户与充值',
       '团体工具',
-      '内置网关',
       '系统设置',
+      '任务插件',
     ])
     // Entries reachable through in-page tab navigation must not clutter the
     // sidebar: 明文日志 is a tab of 日志排查, 广场上架 a tab of 供给与定价.
     expect(ops?.items.map((item) => item.to)).not.toContain('/console/ops/payload-logs')
     expect(ops?.items.map((item) => item.to)).not.toContain('/console/ops/plaza')
+
+    // A plain administrator keeps the read-only monitoring pages but not the
+    // root-only supply/pricing/settings pages, which answer 403.
+    const adminOnly = consoleGroups({ sellerActive: false, isAdmin: true })
+    const adminOps = adminOnly.find((group) => group.label === '运营')
+    expect(adminOps?.items.map((item) => item.label)).toEqual([
+      '实时面板',
+      '运营看板',
+      '日志排查',
+      '用户与充值',
+      '内置网关',
+    ])
   })
 })
