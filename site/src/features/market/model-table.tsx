@@ -16,6 +16,7 @@ import {
   type StatusLevel,
 } from '@/ui'
 
+import { isOnSale } from './api'
 import type {
   SquareModel,
   SquareModelDetail,
@@ -391,7 +392,7 @@ export function ModelTable({
                       </div>
                     </TableCell>
                     <TableCell numeric>
-                      {model.buyer_price_source === 'official' || model.listing_count === 0 ? (
+                      {!isOnSale(model) ? (
                         <div className="leading-tight">
                           <span className="text-meta text-ink-3">暂未开售</span>
                         </div>

@@ -3,7 +3,7 @@ import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useEffect, useMemo, useState } from 'react'
 
 import { copy } from '@/copy'
-import { squareModelsQuery, useSquareModelDetails } from '@/features/market/api'
+import { isOnSale, squareModelsQuery, useSquareModelDetails } from '@/features/market/api'
 import { capabilitiesOf, type CapabilityKey } from '@/features/market/capabilities'
 import { ModelCard } from '@/features/market/ModelCard'
 import { COMPARE_MAX, ModelCompareDialog } from '@/features/market/ModelCompare'
@@ -66,23 +66,25 @@ export const Route = createFileRoute('/models/')({
 })
 
 /**
- * A model sold by the platform at its official price, with or without seller
- * supply. This is the plaza's notion of an official model.
+ * A model that belongs to the plaza. The plaza is sold by the platform's own
+ * channels, so its models carry no seller listing; the backend computes the
+ * rule (switched on, priced, served by an enabled channel).
  */
-function isPlatformSold(row: SquareModel): boolean {
-  return row.buyer_price_source === 'official'
+function isPlazaModel(row: SquareModel): boolean {
+  return row.on_plaza === true
 }
 
 /**
- * The market view lists one row per standard model that has supply. Models
- * with no channels and no listings belong to the official plaza: they are
- * sold by the platform's own channels, so the official view keeps them.
+ * The market view lists one row per standard model that has supply. Plaza
+ * models are platform-sold and carry no seller listing, so only the official
+ * view keeps them — exactly the models the plaza page showed before the two
+ * merged.
  */
-function uniqueByModel(rows: SquareModel[], includeUnlisted: boolean): SquareModel[] {
+function uniqueByModel(rows: SquareModel[], includePlaza: boolean): SquareModel[] {
   const byModel = new Map<string, SquareModel>()
   for (const row of rows) {
     const hasSupply = (row.channel_count ?? 0) > 0 || (row.listing_count ?? 0) > 0
-    if (!hasSupply && !(includeUnlisted && isPlatformSold(row))) continue
+    if (!hasSupply && !(includePlaza && isPlazaModel(row))) continue
     const current = byModel.get(row.model)
     if (!current || row.listing_count > current.listing_count) byModel.set(row.model, row)
   }
@@ -211,11 +213,10 @@ export function ModelsPage() {
 
   const filtered = useMemo(() => {
     let list = filterPickerModels(rows, vendor ?? 'all', search.q ?? '')
-    // The official view is the former plaza: every listed platform-sold model
-    // belongs to it, whether or not a channel is currently flagged official.
-    // Requiring official_available here emptied the plaza on a site whose
-    // supply comes from the operator's own channels.
-    if (officialOnly) list = list.filter(isPlatformSold)
+    // The official view is the former plaza: the models the operator listed
+    // on it, whether or not a seller currently offers them. Requiring
+    // seller supply here emptied the plaza, whose models are platform-sold.
+    if (officialOnly) list = list.filter(isPlazaModel)
     if (freeOnly) list = list.filter((row) => inputMicro(row) === 0)
     if (selectedCaps.length > 0) list = list.filter((row) => matchesCaps(row, selectedCaps))
     return list
@@ -246,7 +247,9 @@ export function ModelsPage() {
   const lowestPrice = useMemo(() => {
     let lowest: number | null = null
     for (const model of rows) {
-      if (model.listing_count === 0) continue
+      // The lowest on-sale price: plaza models count, they are sold by the
+      // platform even though no seller lists them.
+      if (!isOnSale(model)) continue
       const value = inputMicro(model)
       if (value === null) continue
       if (lowest === null || value < lowest) lowest = value

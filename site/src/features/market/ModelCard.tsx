@@ -3,7 +3,7 @@ import { Link } from '@tanstack/react-router'
 import { copy } from '@/copy'
 import { cn } from '@/lib/cn'
 
-import type { SquareModel, SquareModelDetail } from './api'
+import { isOnSale, type SquareModel, type SquareModelDetail } from './api'
 import { AddToKeyMenu } from './AddToKeyMenu'
 import {
   CapabilityBadges,
@@ -60,7 +60,7 @@ export function ModelCard({
   // The square reports supply; pricing is a single flat buyer price.
   const prices = model.prices.flat
   const basePrices = undefined
-  const onSale = model.listing_count > 0 && model.buyer_price_source !== 'official'
+  const onSale = isOnSale(model)
   const channelCount = model.channel_count
   const discount = prices ? discountPercent(prices, basePrices) : null
 

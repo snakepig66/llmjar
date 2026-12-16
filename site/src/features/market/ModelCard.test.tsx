@@ -115,6 +115,35 @@ describe('ModelCard', () => {
     expect(screen.queryByText('¥1')).toBeNull()
   })
 
+  it('shows the price for a plaza model that has no seller listing', () => {
+    // The plaza is sold by the platform's own channels: no seller listing and
+    // no market channel, yet the model is on sale at its official price.
+    const model: SquareModel = {
+      model: 'glm-5.4',
+      origin_vendor: 'zhipu',
+      vendor: 'zhipu',
+      prices: {
+        flat: {
+          input_micro_per_mtok: 2_000_000,
+          output_micro_per_mtok: 8_000_000,
+          cache_read_micro_per_mtok: 0,
+          cache_write_micro_per_mtok: 0,
+        },
+      },
+      listing_count: 0,
+      channel_count: 0,
+      buyer_price_source: 'official',
+      on_plaza: true,
+      generated_at: '2026-11-01T00:00:00Z',
+    }
+
+    render(<ModelCard model={model} />)
+
+    expect(screen.getByText('glm-5.4')).toBeDefined()
+    expect(screen.queryByText('暂未开售')).toBeNull()
+    expect(screen.getByText('¥2')).toBeDefined()
+  })
+
   it('copies model name on copy button click', async () => {
     const model: SquareModel = {
       model: 'glm-5.3',

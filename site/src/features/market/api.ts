@@ -73,6 +73,11 @@ export interface SquareModel {
   multiplier_min_milli?: number
   /** True when an official-kind, verified channel serves live/canary supply. */
   official_available?: boolean
+  /**
+   * The plaza's own rule in one flag: switched on for the plaza, priced, and
+   * served by an enabled platform channel. The official view shows these.
+   */
+  on_plaza?: boolean
   /** `official` when prices are the official price book (no market supply). */
   buyer_price_source: BuyerPriceSource
   generated_at: string
@@ -82,6 +87,16 @@ export interface SquareModel {
   context_length?: number
   /** 1h/24h/7d reliability; absent when the model has no request history. */
   metrics?: SquareMetrics
+}
+
+/**
+ * Whether a buyer can call the model at the listed price. A plaza model is
+ * sold by the platform's own channels, so it is on sale without any seller
+ * listing; a market model is on sale only while a seller supplies it.
+ */
+export function isOnSale(model: SquareModel): boolean {
+  if (model.on_plaza === true) return true
+  return model.listing_count > 0 && model.buyer_price_source !== 'official'
 }
 
 /** One grouped channel listing on the model detail page. */

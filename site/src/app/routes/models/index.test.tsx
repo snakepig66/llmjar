@@ -111,6 +111,9 @@ const squareItems = [
     channel_count: 0,
     official_available: false,
     buyer_price_source: 'official',
+    // Priced but not on the plaza: no enabled channel serves it, so it
+    // stays out of both views.
+    on_plaza: false,
     generated_at: '2030-01-01T00:00:00+08:00',
   },
   {
@@ -132,6 +135,7 @@ const squareItems = [
     channel_count: 0,
     official_available: false,
     buyer_price_source: 'official',
+    on_plaza: true,
     generated_at: '2030-01-01T00:00:00+08:00',
   },
   {
@@ -390,6 +394,9 @@ describe('models page', () => {
     // plaza would be empty on a site whose supply comes from the operator's
     // own channels.
     await screen.findByText('glm-official-unsold')
+    // Only models switched on for the plaza belong to it: an official-priced
+    // pool model the operator did not list stays out.
+    expect(screen.queryByText('glm-zero-channel')).toBeNull()
     // Seller-supplied market models do not belong to the official view.
     expect(screen.queryByText('deepseek-chat')).toBeNull()
     expect(screen.queryByText('glm-4-plus')).toBeNull()

@@ -84,6 +84,12 @@ type squareModelEntry struct {
 	NextSwitch   *time.Time                  `json:"next_switch"`
 	ListingCount int                         `json:"listing_count"`
 	ChannelCount int                         `json:"channel_count"`
+	// OnPlaza is the plaza's own rule, in one flag: the operator switched the
+	// model on for the plaza, an enabled platform channel can serve it right
+	// now, and its price is known. The market's official view shows exactly
+	// these models — the same list the plaza page showed before the two
+	// merged. Disabling the last channel that serves a model takes it off.
+	OnPlaza bool `json:"on_plaza"`
 	// MultiplierMinMilli is the lowest multiplier among live/canary supply;
 	// 0 when nothing is on sale right now.
 	MultiplierMinMilli int64 `json:"multiplier_min_milli"`
@@ -548,6 +554,7 @@ func listSquareModels(c *gin.Context) {
 		common.SysError(common.LogText("marketplace: square metrics: %s", err.Error()))
 		metrics = nil
 	}
+	served := plazaServedModels(db)
 	items := make([]squareModelEntry, 0, len(pool))
 	for _, model := range pool {
 		entry, ok := buildSquareEntry(db, cal, model, supply[model.Name], now)
@@ -557,6 +564,10 @@ func listSquareModels(c *gin.Context) {
 			common.SysError(common.LogText("marketplace: square: no covering price for %s, hidden from square", model.Name))
 			continue
 		}
+		// The plaza lists a model when it is switched on, priced (buildSquareEntry
+		// already refused an unpriceable one) and served by an enabled platform
+		// channel — the same three conditions listPlazaModels applies.
+		entry.OnPlaza = model.EnablePlaza && served[model.Name]
 		if metrics != nil {
 			entry.Metrics = metrics[model.Name]
 		}
