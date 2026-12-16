@@ -14,6 +14,12 @@
 - systemd：`llmjar.service`，运行用户 `llmjar`
 - nginx：`/etc/nginx/sites-available/llmjar`；80 全量 301 到 `https://llmjar.com`，443 → `127.0.0.1:3000`
 - 证书：Let's Encrypt，`/etc/letsencrypt/live/llmjar.com/`，certbot 自动续期
+- API 入口域名（网关不校验 Host，全部反代到同一个后端，Key/模型/计费通用）：
+  - `https://llmjar.com/v1`、`https://www.llmjar.com/v1` — 站点配置 `/etc/nginx/sites-available/llmjar`
+  - `https://api.llmjar.com/v1` — `/etc/nginx/sites-available/llmjar-api`，灰云直连 `156.238.225.132`，长请求首选
+  - `https://api.tipig.cloud/v1` — 同文件，测试/上游用
+  - `https://openllm.ccwu.cc/v1` — `/etc/nginx/sites-available/openllm.ccwu.cc`（2026-12-16 新增），域名走 Cloudflare 代理，证书 `/etc/letsencrypt/live/openllm.ccwu.cc/`；注意 Cloudflare 约 100 秒超时会中断超长流式请求
+  - 新增一个入口只需加 DNS A 记录指向 `156.238.225.132`、照抄 `llmjar-api` 写 nginx 站点并 `certbot certonly --webroot -w /var/www/acme -d <域名>`，无需改代码或发版
 - 日志：`journalctl -u llmjar -f`
 
 ## 常用命令
