@@ -148,3 +148,13 @@ func RecordExist(err error) (bool, error) {
 func shouldUpdateRedis(fromDB bool, err error) bool {
 	return common.RedisEnabled && fromDB && err == nil
 }
+
+// FlushBatchUpdates persists any pending in-memory quota/usage deltas. It is
+// a no-op when batch updates are disabled or no deltas are queued; shutdown
+// calls it before closing the database so the last interval is not lost.
+func FlushBatchUpdates() {
+	if !common.BatchUpdateEnabled {
+		return
+	}
+	batchUpdate()
+}

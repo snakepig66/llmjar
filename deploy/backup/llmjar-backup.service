@@ -10,6 +10,9 @@ ConditionPathExists=/opt/llmjar/one-api.db
 Type=oneshot
 User=llmjar
 Group=llmjar
+# The copies contain password hashes and encrypted credentials; never create
+# them world-readable even if the host's default umask is permissive.
+UMask=0077
 ExecStart=/usr/bin/python3 /opt/llmjar/backup/sqlite_backup.py /opt/llmjar/one-api.db /opt/llmjar/backups --keep 14
 # Backups are I/O heavy but not urgent; never let them starve the gateway.
 Nice=10

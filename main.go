@@ -269,16 +269,23 @@ func main() {
 	if err := srv.Shutdown(ctx); err != nil {
 		common.SysError(common.LogText("server forced to shutdown: %v", err))
 	}
-	// Drain marketplace background jobs within the same shutdown budget: each
-	// loop exits after its in-flight run finishes writing, so a deploy never
-	// kills a settlement, key wipe or metrics round mid-write.
-	if err := marketplace.StopJobs(ctx); err != nil {
+	// Drain marketplace background jobs with their own small budget: reusing
+	// ctx here means an exhausted Shutdown deadline skips the drain and the
+	// deferred CloseDB then closes the database under a running job. The
+	// budget stays well inside TimeoutStopSec even after a full drain.
+	jobDrain := time.Duration(common.GetEnvOrDefault("MP_JOB_DRAIN_TIMEOUT_SECONDS", 15)) * time.Second
+	jobCtx, jobCancel := context.WithTimeout(context.Background(), jobDrain)
+	if err := marketplace.StopJobs(jobCtx); err != nil {
 		common.SysError(common.LogText("marketplace jobs did not fully drain before the shutdown deadline: %v", err))
 	}
+	jobCancel()
 	// 内存中的看板数据保存入库，避免重启丢失未落库数据 (issue #5679)
 	if common.DataExportEnabled {
 		model.SaveQuotaDataCache()
 	}
+	// Batch-updated quota/usage lives only in memory between ticks; flush it
+	// before the deferred CloseDB or the last interval is lost on restart.
+	model.FlushBatchUpdates()
 	common.SysLog(common.LogText("server exited"))
 }
 

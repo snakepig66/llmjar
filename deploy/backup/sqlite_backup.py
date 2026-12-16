@@ -15,6 +15,7 @@ The script writes one journald-friendly line per step to stdout/stderr.
 
 import argparse
 import re
+import os
 import sqlite3
 import sys
 import time
@@ -45,6 +46,12 @@ def run_backup(source: Path, backup_dir: Path, keep: int) -> int:
     if not source.is_file():
         return fail(f"source database not found: {source}")
     backup_dir.mkdir(parents=True, exist_ok=True)
+    # The database holds password hashes and encrypted credentials; keep the
+    # directory and every copy private even under a permissive umask.
+    try:
+        os.chmod(backup_dir, 0o700)
+    except OSError as exc:
+        return fail(f"cannot tighten backup directory permissions: {exc}")
 
     # UTC stamps keep rotation order unambiguous across DST transitions.
     # Second resolution can still collide when a run repeats quickly
@@ -104,6 +111,7 @@ def run_backup(source: Path, backup_dir: Path, keep: int) -> int:
         except OSError:
             pass
 
+    os.chmod(tmp_copy, 0o600)
     tmp_copy.rename(final_copy)
     elapsed = time.monotonic() - start
     size_mb = final_copy.stat().st_size / (1024 * 1024)

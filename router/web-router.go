@@ -40,7 +40,9 @@ func SetWebRouter(router *gin.Engine, assets WebAssets, pluginDispatcher gin.Han
 		middleware.Cache(),
 		middleware.ServeFrontendFiles(frontendFS),
 		func(c *gin.Context) {
-			if strings.HasPrefix(c.Request.RequestURI, "/v1") || strings.HasPrefix(c.Request.RequestURI, "/api") || strings.HasPrefix(c.Request.RequestURI, "/assets") {
+			if strings.HasPrefix(c.Request.RequestURI, "/v1") || strings.HasPrefix(c.Request.RequestURI, "/api") ||
+				strings.HasPrefix(c.Request.RequestURI, "/assets") || strings.HasPrefix(c.Request.RequestURI, "/pg") ||
+				strings.HasPrefix(c.Request.RequestURI, "/mj") || strings.HasPrefix(c.Request.RequestURI, "/dashboard") {
 				controller.RelayNotFound(c)
 				return
 			}
@@ -96,7 +98,13 @@ func siteFrontendCacheHeaders() gin.HandlerFunc {
 		switch {
 		case strings.HasPrefix(path, "/assets/"):
 			c.Header("Cache-Control", "public, max-age=31536000, immutable")
-		case path == "/" || path == "/index.html":
+		case strings.HasPrefix(path, "/vendors/"):
+			// Vendor logos are stable but not content-hashed; a week is fine.
+			c.Header("Cache-Control", "public, max-age=604800")
+		default:
+			// index.html and every unhashed text asset (llms.txt, docs.md,
+			// robots.txt, manifest) must revalidate or docs go stale after a
+			// deploy.
 			c.Header("Cache-Control", "no-cache")
 		}
 		c.Next()

@@ -11,7 +11,7 @@
 - 源码目录：生产机当前没有 `/opt/llmjar/src`，也没有安装 Go；不要按旧流程在生产机编译
 - SQLite：`/opt/llmjar/one-api.db`
 - 环境文件：`/etc/llmjar.env`（含 `MP_KEY_SECRET`，权限 `600 root:root`）
-- systemd：`llmjar.service`，运行用户 `llmjar`
+- systemd：`llmjar-app.service`（socket activation，监听 127.0.0.1:3001），运行用户 `llmjar`
 - nginx：`/etc/nginx/sites-available/llmjar`；80 全量 301 到 `https://llmjar.com`，443 → `127.0.0.1:3000`
 - 证书：Let's Encrypt，`/etc/letsencrypt/live/llmjar.com/`，certbot 自动续期
 - API 入口域名（网关不校验 Host，全部反代到同一个后端，Key/模型/计费通用）：
@@ -20,14 +20,14 @@
   - `https://api.tipig.cloud/v1` — 同文件，测试/上游用
   - `https://openllm.ccwu.cc/v1` — `/etc/nginx/sites-available/openllm.ccwu.cc`（2026-12-16 新增），域名走 Cloudflare 代理，证书 `/etc/letsencrypt/live/openllm.ccwu.cc/`；注意 Cloudflare 约 100 秒超时会中断超长流式请求
   - 新增一个入口只需加 DNS A 记录指向 `156.238.225.132`、照抄 `llmjar-api` 写 nginx 站点并 `certbot certonly --webroot -w /var/www/acme -d <域名>`，无需改代码或发版
-- 日志：`journalctl -u llmjar -f`
+- 日志：`journalctl -u llmjar-app -f`
 
 ## 常用命令
 
 ```bash
-systemctl status llmjar
-systemctl restart llmjar
-journalctl -u llmjar -n 100 --no-pager
+systemctl status llmjar-app
+systemctl restart llmjar-app
+journalctl -u llmjar-app -n 100 --no-pager
 nginx -t && systemctl reload nginx
 curl -s http://127.0.0.1:3000/api/status
 ```
@@ -39,9 +39,9 @@ curl -s http://127.0.0.1:3000/api/status
 1. 先同步远端：`git fetch origin && git status -sb`。本地分支必须包含最新 `origin/mp`；落后时先 merge 或 rebase，解决冲突后再构建。
 2. 部署前记录线上状态：
    ```bash
-   ssh <SERVER> 'sha256sum /opt/llmjar/new-api-linux; ls -l /opt/llmjar/new-api-linux*; systemctl is-active llmjar'
+   ssh <SERVER> 'sha256sum /opt/llmjar/new-api-linux; ls -l /opt/llmjar/new-api-linux*; systemctl is-active llmjar-app'
    ```
-3. 如果线上二进制、备份文件或服务状态和预期不一致，先停止部署，核对 `.bak*`、`journalctl -u llmjar` 和登录日志；确认合并基线后才能继续。
+3. 如果线上二进制、备份文件或服务状态和预期不一致，先停止部署，核对 `.bak*`、`journalctl -u llmjar-app` 和登录日志；确认合并基线后才能继续。
 4. 替换二进制前必须保留当前文件为 `.bak-<用途>-<时间戳>`；涉及数据库或环境配置时先备份对应文件。
 5. 只能部署从“已同步并合并后的源码”构建出的二进制。部署后必须验证二进制哈希、`/api/status` 和本次影响的关键页面/API。
 
@@ -51,6 +51,8 @@ curl -s http://127.0.0.1:3000/api/status
 
 ```bash
 cd site && bun run build && cd ..
+# 干净检出里 web/dist 只有占位文件；需要 /ops-legacy 时先构建它：
+# (cd web && bun install --frozen-lockfile && bun run build)
 
 # macOS / Linux；Windows PowerShell 需分别设置 GOOS、GOARCH、CGO_ENABLED
 GOOS=linux GOARCH=amd64 CGO_ENABLED=0 \
@@ -67,8 +69,8 @@ ssh <SERVER> '
   chown llmjar:llmjar new-api-linux.new
   chmod 0755 new-api-linux.new
   mv -fT new-api-linux.new new-api-linux
-  systemctl restart llmjar
-  systemctl is-active llmjar
+  systemctl restart llmjar-app
+  systemctl is-active llmjar-app
 '
 ```
 
@@ -113,7 +115,7 @@ ssh <SERVER> '
   systemctl daemon-reload
   systemctl enable --now llmjar-backup.timer
   systemctl start llmjar-backup.service   # 立即验证一次
-  journalctl -u llmjar-backup -n 5 --no-pager
+  journalctl -u llmjar-app-backup -n 5 --no-pager
   ls -l /opt/llmjar/backups/
 '
 ```
@@ -121,7 +123,7 @@ ssh <SERVER> '
 验证与巡检：
 
 ```bash
-ssh <SERVER> 'systemctl list-timers llmjar-backup.timer; journalctl -u llmjar-backup --since today --no-pager'
+ssh <SERVER> 'systemctl list-timers llmjar-backup.timer; journalctl -u llmjar-app-backup --since today --no-pager'
 # 校验最新备份完整性
 ssh <SERVER> 'python3 -c "import sqlite3,glob; db=sorted(glob.glob(\"/opt/llmjar/backups/one-api.db.2*\"))[-1]; print(sqlite3.connect(f\"file:{db}?mode=ro\",uri=True).execute(\"PRAGMA quick_check\").fetchone()[0])"'
 ```
@@ -129,6 +131,10 @@ ssh <SERVER> 'python3 -c "import sqlite3,glob; db=sorted(glob.glob(\"/opt/llmjar
 恢复时先停服务，从 `/opt/llmjar/backups/` 选最新通过校验的副本替换
 `one-api.db`，确认属主为 `llmjar:llmjar` 后启动，并核对关键表行数
 （如 `users`、`channels`、`mp_requests`）与备份时间点的预期一致。
+
+**替换前必须删除同目录的 `one-api.db-wal`、`one-api.db-shm`、`one-api.db-journal`**：
+生产库运行在 WAL 模式，残留的旧 WAL 会在启动时被回放，把恢复的数据再改成
+崩溃瞬间的状态。确认目录里没有 sidecar 后再启动。
 
 脚本验收测试在 `deploy/backup/sqlite_backup_test.py`（模拟 4 线程并发
 写入下执行备份，断言写入零中断、副本 `integrity_check` 通过、轮转正确），
@@ -176,7 +182,7 @@ ssh <SERVER> 'python3 -c "import sqlite3,glob; db=sorted(glob.glob(\"/opt/llmjar
 - 支付下单：`POST /api/user/alipay/pay`；异步通知回调在支付宝开放平台应用里配置为
   `<ServerAddress>/api/alipay/notify`（即 `https://llmjar.com/api/alipay/notify`）。
 - 结算以 `AlipayNotify` 回调为准，浏览器回跳的状态查询只加速展示，不作为入账依据；
-  回调验签失败或订单金额不符都不会入账，排查先看 `journalctl -u llmjar` 中的支付日志。
+  回调验签失败或订单金额不符都不会入账，排查先看 `journalctl -u llmjar-app` 中的支付日志。
 - 另有易支付通道（`PayAddress` / `EpayId` / `EpayKey`），回调为 `<ServerAddress>/api/user/epay/notify`；
   与支付宝直充二选一即可，不要同时挂同一批订单来源。
 
@@ -193,15 +199,15 @@ SMTP 未配置时：注册/登录不需要邮箱验证码的入口保持可用�
 | `SMTPFrom` | 发件人地址（多数服务商要求与登录账号一致） |
 | `SMTPInsecureSkipVerify` / `SMTPForceAuthLogin` | 证书跳过与强制 LOGIN 认证，仅老服务商需要 |
 
-- 配置后务必用忘记密码或邮箱绑定流程发一封真实邮件验证；发信失败记录在 `journalctl -u llmjar`。
+- 配置后务必用忘记密码或邮箱绑定流程发一封真实邮件验证；发信失败记录在 `journalctl -u llmjar-app`。
 - **本系统目前没有独立的「异常邮件通知」通道**：支付异常、任务失败、巡检降级都写在
-  服务日志（`journalctl -u llmjar`）与运营控制台内，不会主动发邮件。依赖邮件告警时需要
+  服务日志（`journalctl -u llmjar-app`）与运营控制台内，不会主动发邮件。依赖邮件告警时需要
   在外部用 journalctl 关键字订阅或日志采集自行桥接，不要误以为配置 SMTP 后系统会自动告警。
 
 ## 零停机部署（socket 激活）
 
-生产环境的监听端口由 systemd 持有，应用只负责 accept：`llmjar.socket`
-监听 `127.0.0.1:3001`，`llmjar.service` 通过 `Requires=llmjar.socket` 获得
+生产环境的监听端口由 systemd 持有，应用只负责 accept：`llmjar-app.socket`
+监听 `127.0.0.1:3001`，`llmjar-app.service` 通过 `Requires=llmjar.socket` 获得
 fd 3。重启服务时套接字保持打开，新连接在内核队列里等待新进程，不会出现
 nginx 502；旧进程按 `SHUTDOWN_TIMEOUT_SECONDS`（默认 120 秒）排空在途请求。
 
