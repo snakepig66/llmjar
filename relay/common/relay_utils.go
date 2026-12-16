@@ -87,6 +87,7 @@ func isSensitiveURLQueryKey(key string) bool {
 		"passwd",
 		"signature",
 		"sig",
+		"ticket",
 		"awsaccesskeyid",
 		"x-amz-credential",
 		"x-amz-security-token",

@@ -329,7 +329,15 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 			return nil, service.TaskErrorWrapper(err, "model_price_error", http.StatusBadRequest, common.UpstreamAddresses(c)...)
 		}
 	}
+	// ResolveOriginTask may have preset the remix multipliers (duration,
+	// resolution, ...) on the current PriceData. ModelPriceHelperPerCall
+	// rebuilds PriceData from scratch, so carry those ratios across the
+	// overwrite — otherwise a remix is priced at the bare per-call rate.
+	remixRatios := info.PriceData.OtherRatios()
 	info.PriceData = priceData
+	for k, v := range remixRatios {
+		info.PriceData.AddOtherRatio(k, v)
+	}
 
 	// 5. 计费估算：让适配器根据用户请求提供 OtherRatios（时长、分辨率等）
 	//    必须在 ModelPriceHelperPerCall 之后调用（它会重建 PriceData）。
@@ -723,6 +731,59 @@ func TaskModel2Dto(task *model.Task) *dto.TaskDto {
 		// back from the task row for administrators.
 		Properties: task.Properties.WithoutUpstreamModel(),
 		Username:   task.Username,
-		Data:       task.Data,
+		// The persisted task snapshot is the upstream's submit response; it can
+		// carry the upstream model id. Strip identity keys before the owner
+		// sees it, the same way Properties is stripped above.
+		Data: sanitizeTaskDataForUser(task.Data),
 	}
+}
+
+// taskDataIdentityKeys are the fields an upstream submit response may carry
+// that would reveal which model or backend actually served the task.
+var taskDataIdentityKeys = []string{"model", "system_fingerprint", "upstream_model"}
+
+// sanitizeTaskDataForUser removes upstream identity keys from a task snapshot.
+// The snapshot is either a single JSON object or an array of them; anything
+// unparsable is returned untouched (it carries no structured identity field).
+func sanitizeTaskDataForUser(raw []byte) []byte {
+	if len(raw) == 0 {
+		return raw
+	}
+	var single map[string]any
+	if err := common.Unmarshal(raw, &single); err == nil {
+		changed := false
+		for _, k := range taskDataIdentityKeys {
+			if _, ok := single[k]; ok {
+				delete(single, k)
+				changed = true
+			}
+		}
+		if !changed {
+			return raw
+		}
+		if b, err := common.Marshal(single); err == nil {
+			return b
+		}
+		return raw
+	}
+	var list []map[string]any
+	if err := common.Unmarshal(raw, &list); err != nil {
+		return raw
+	}
+	changed := false
+	for _, item := range list {
+		for _, k := range taskDataIdentityKeys {
+			if _, ok := item[k]; ok {
+				delete(item, k)
+				changed = true
+			}
+		}
+	}
+	if !changed {
+		return raw
+	}
+	if b, err := common.Marshal(list); err == nil {
+		return b
+	}
+	return raw
 }

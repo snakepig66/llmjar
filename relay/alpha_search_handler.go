@@ -92,13 +92,14 @@ func AlphaSearchHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError
 		return newAPIError
 	}
 
-	if contentType := httpResp.Header.Get("Content-Type"); contentType != "" {
-		c.Writer.Header().Set("Content-Type", contentType)
-	}
-	c.Writer.WriteHeader(httpResp.StatusCode)
-	if _, err := io.Copy(c.Writer, httpResp.Body); err != nil {
+	// Buffer the body so the shared writer can rewrite the client-visible
+	// model identity (and cache-shave counters) before it reaches the buyer.
+	// Copying the bytes straight through would leak the upstream model name.
+	respBody, err := io.ReadAll(httpResp.Body)
+	if err != nil {
 		return types.NewError(err, types.ErrorCodeDoRequestFailed, types.ErrOptionWithSkipRetry())
 	}
+	service.IOCopyBytesGracefully(c, httpResp, respBody)
 
 	// Upstream alpha search returns no usage; bill one web_search_preview call.
 	info.SetBillableToolCount(dto.BuildInToolWebSearchPreview, 1)

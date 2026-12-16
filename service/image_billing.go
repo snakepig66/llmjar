@@ -54,10 +54,10 @@ func PrepareImageBillingForRequest(c *gin.Context, info *relaycommon.RelayInfo, 
 			snap.GroupRatio = info.PriceData.GroupRatioInfo.GroupRatio
 		}
 	} else {
-		quantity := 1
-		if info.PriceData.UsePrice {
-			quantity = count
-		}
+		// Both pricing modes reserve per requested image: the fixed-price base
+		// is one image and the ratio base is a token estimate that does not
+		// scale with `n`, so the quantity must multiply either one.
+		quantity := count
 		// Overwrite the per-attempt ratio so a failed attempt cannot leak its
 		// quantity into another channel.
 		info.PriceData.AddOtherRatio("n", float64(quantity))
