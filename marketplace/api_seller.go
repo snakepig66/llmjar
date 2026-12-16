@@ -2425,7 +2425,9 @@ func getSellerListingDetail(c *gin.Context) {
 		return
 	}
 	var probes []Probe
-	if err := db.Where("listing_id = ?", id).Order("id DESC").Limit(10).Find(&probes).Error; err != nil {
+	// Buyer reports carry the reporting buyer's user id and note; they are
+	// operator-facing review context and must not reach the seller.
+	if err := db.Where("listing_id = ? AND type <> ?", id, ProbeTypeReport).Order("id DESC").Limit(10).Find(&probes).Error; err != nil {
 		common.ApiErrorStatus(c, http.StatusInternalServerError, errors.New("failed to query probes"))
 		return
 	}
@@ -2598,13 +2600,13 @@ func getSellerListingsHealth(c *gin.Context) {
 	}
 	latest := latestProbesByListing(db, ids)
 
-	loc, err := time.LoadLocation(shanghaiTZ)
-	if err != nil {
-		common.ApiErrorStatus(c, http.StatusInternalServerError, errors.New("failed to load timezone"))
-		return
-	}
-	now := time.Now().In(loc)
-	todayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
+	// Bound times must share the location the rows were written with: GORM
+	// stores SQLite datetimes as text including the offset, so a Shanghai-bound
+	// value compared against UTC-stored rows sorts by wall clock, not instant.
+	// The process writes and reads this table itself, so its own local time is
+	// the consistent choice (production runs in Asia/Shanghai).
+	now := time.Now()
+	todayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 
 	type requestAgg struct {
 		ListingID int64

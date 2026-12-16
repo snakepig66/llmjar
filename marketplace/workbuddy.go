@@ -606,8 +606,8 @@ func wbPersistCredential(db *gorm.DB, listingID int64, cred *wbCredential) error
 		return err
 	}
 	return db.Model(&Listing{}).Where("id = ?", listingID).Updates(map[string]any{
-		"key_ciphertext":   keyBlob,
-		"oauth_ciphertext": oauthBlob,
+		"key_ciphertext":    keyBlob,
+		"o_auth_ciphertext": oauthBlob,
 	}).Error
 }
 
@@ -677,7 +677,7 @@ func decryptListingKeyForUse(db *gorm.DB, listing *Listing) (string, error) {
 // hydrateListingOAuth reloads the two encrypted columns of one listing.
 func hydrateListingOAuth(db *gorm.DB, listing *Listing) error {
 	var row Listing
-	if err := db.Select("id", "key_ciphertext", "oauth_ciphertext").
+	if err := db.Select("id", "key_ciphertext", "o_auth_ciphertext").
 		Where("id = ?", listing.ID).Take(&row).Error; err != nil {
 		return err
 	}

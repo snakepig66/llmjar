@@ -217,7 +217,15 @@ func adminPostPrice(c *gin.Context) {
 		common.ApiErrorStatus(c, http.StatusBadRequest, errors.New("tier must be flat"))
 		return
 	}
-	if req.InputMicroPerMTok < 0 || req.OutputMicroPerMTok < 0 ||
+	// The plaza charges by ModelRatio, which is derived from the input price.
+	// An input price of zero would sync ModelRatio=0 and make the model free,
+	// so require a positive input price and allow only the other dimensions to
+	// be zero.
+	if req.InputMicroPerMTok <= 0 {
+		common.ApiErrorStatus(c, http.StatusBadRequest, errors.New("input price must be > 0"))
+		return
+	}
+	if req.OutputMicroPerMTok < 0 ||
 		req.CacheReadMicroPerMTok < 0 || req.CacheWriteMicroPerMTok < 0 {
 		common.ApiErrorStatus(c, http.StatusBadRequest, errors.New("prices must be >= 0"))
 		return
@@ -1728,6 +1736,7 @@ func adminPoolPutModel(c *gin.Context) {
 			"enable_plaza":           row.EnablePlaza,
 			"plaza_multiplier_milli": row.PlazaMultiplierMilli,
 			"per_call_price_micro":   row.PerCallPriceMicro,
+			"max_output_tokens":      row.MaxOutputTokens,
 			"updated_at":             time.Now(),
 		}
 		if err := db.Model(&ModelPool{}).Where("id = ?", row.ID).Updates(updates).Error; err != nil {
@@ -1740,9 +1749,10 @@ func adminPoolPutModel(c *gin.Context) {
 		return
 	}
 	// Keep the plaza's new-api ratios in step with the pool status / toggle.
-	// Taking a model off the plaza drops its override so a stale ModelPrice or
-	// ModelRatio never keeps charging buyers; any other edit syncs normally.
-	if wasPlaza && !row.EnablePlaza {
+	// Taking a model off the plaza — or retiring it — drops its override so a
+	// stale ModelPrice or ModelRatio never keeps charging buyers; any other
+	// edit syncs normally.
+	if wasPlaza && (!row.EnablePlaza || row.Status != PoolStatusActive) {
 		dropPlazaOverride(db, row.Name)
 	} else {
 		syncPlazaModelRatiosFor(db, row.Name)
@@ -1811,6 +1821,9 @@ func adminPoolDeleteModel(c *gin.Context) {
 		common.ApiErrorStatus(c, http.StatusInternalServerError, errors.New("failed to delete model"))
 		return
 	}
+	// The pool row is gone, so the plaza's sync can no longer find it: drop the
+	// override directly or new-api keeps charging the deleted model's old price.
+	dropPlazaOverride(db, name)
 	common.ApiSuccess(c, gin.H{"name": name})
 }
 

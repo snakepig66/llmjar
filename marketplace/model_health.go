@@ -63,6 +63,9 @@ type modelProbeOutcome struct {
 	LatencyMs       int64
 	FailReason      string
 	UpstreamMessage string
+	// ServedModel is the model id the upstream echoed in a successful probe.
+	// Callers that certify a listing compare it against the id they asked for.
+	ServedModel string
 }
 
 var modelKeyTokenPattern = regexp.MustCompile(`sk-[A-Za-z0-9_-]{8,}`)
@@ -223,6 +226,7 @@ func probeModelCallOutcomeWithHeaders(ctx context.Context, client *http.Client, 
 		out.FailReason = "模型返回的响应缺少 model 字段"
 		return out
 	}
+	out.ServedModel = cr.Model
 	_, hit := cr.Usage["prompt_cache_hit_tokens"]
 	_, miss := cr.Usage["prompt_cache_miss_tokens"]
 	out.OK = true
@@ -642,4 +646,27 @@ func RestoreAutoDisabledModels(db *gorm.DB, listingID, sellerID int64, now time.
 	resetBuyerModelVisibilityCache()
 	resetPublicStatsCache()
 	return result, nil
+}
+
+// sameAdvertisedModel reports whether the model an upstream echoed back can
+// plausibly be the one that was requested. Vendors commonly append a version
+// or date suffix ("gpt-4o" -> "gpt-4o-2024-08-06"), so either side containing
+// the other after normalization counts as a match; an unrelated name is the
+// signature of a model swap.
+func sameAdvertisedModel(requested, served string) bool {
+	norm := func(s string) string {
+		s = strings.ToLower(strings.TrimSpace(s))
+		var b strings.Builder
+		for _, r := range s {
+			if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+				b.WriteRune(r)
+			}
+		}
+		return b.String()
+	}
+	a, b := norm(requested), norm(served)
+	if a == "" || b == "" {
+		return false
+	}
+	return strings.Contains(a, b) || strings.Contains(b, a)
 }

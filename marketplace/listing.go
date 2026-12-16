@@ -1406,6 +1406,26 @@ func ReplaceKey(db *gorm.DB, id int64, newAPIKey string) error {
 		if err := validateChannelAPIKey(tx, row.Vendor, newAPIKey); err != nil {
 			return err
 		}
+		// A seller-defined upstream was admitted through the trust pool at
+		// create time. A replacement key gets the same check: a banned host or
+		// a refused credential class must not slip back in through re-keying.
+		if isCustomChannelSlug(row.Vendor) {
+			if vendor, ok := lookupVendorForDB(tx, row.Vendor); ok {
+				if base := VendorOpenAIBase(vendor); base != "" {
+					normalized, host, perr := validateCustomBaseURL(base)
+					if perr != nil {
+						return perr
+					}
+					trust, _, terr := CheckTrustPoolDB(tx, host, customBasePath(normalized), newAPIKey)
+					if terr != nil {
+						return terr
+					}
+					if trust == TrustBlocked {
+						return fmt.Errorf("%w: host %q", ErrTrustPoolBlocked, host)
+					}
+				}
+			}
+		}
 		if dup := duplicateListingForKey(tx, fingerprint, row.SellerID, id); dup != nil {
 			return dup
 		}

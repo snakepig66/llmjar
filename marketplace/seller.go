@@ -618,6 +618,19 @@ func CloseSeller(db *gorm.DB, sellerUserID int64) error {
 			Update("key_ciphertext", nil).Error; err != nil {
 			return err
 		}
+		// Closure wipes every credential the seller entrusted, not just the
+		// current access token: the WorkBuddy OAuth bundle holds a refresh
+		// token that can mint new access tokens, and the pending-header blob is
+		// an unverified key candidate. Both are as sensitive as the key itself.
+		if err := tx.Model(&Listing{}).
+			Where("seller_id = ?", sellerUserID).
+			Updates(map[string]any{
+				"o_auth_ciphertext":          nil,
+				"pending_headers_ciphertext": nil,
+				"pending_headers_version":    0,
+			}).Error; err != nil {
+			return err
+		}
 		var channelIDs []int64
 		if err := tx.Model(&Listing{}).
 			Where("seller_id = ?", sellerUserID).

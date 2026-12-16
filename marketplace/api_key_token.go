@@ -125,7 +125,7 @@ func putKeyTokenLimits(c *gin.Context) {
 	if token.Status == common.TokenStatusExpired && (expiredTime == keyNoExpiry || expiredTime > common.GetTimestamp()) {
 		token.Status = common.TokenStatusEnabled
 	}
-	if err := token.Update(); err != nil {
+	if err := token.Update(false); err != nil {
 		writeKeyAPIInternal(c, "update token limits: "+err.Error())
 		return
 	}

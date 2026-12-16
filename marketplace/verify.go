@@ -489,12 +489,20 @@ func VerifyListing(ctx context.Context, db *gorm.DB, client *http.Client, limite
 			out := listingModelProbe(ctx, client, &listing, base, upstreamByModel[m], apiKey)
 			mr.OK, mr.PromptCacheSupport, mr.LatencyMs, mr.FailReason =
 				out.OK, out.PromptCache, out.LatencyMs, out.FailReason
+			// Certify identity, not just callability: the upstream must echo
+			// the model id the listing claims. Otherwise a seller can list an
+			// expensive platform model and serve a cheap one behind it.
+			if mr.OK && !sameAdvertisedModel(upstreamByModel[m], out.ServedModel) {
+				mr.OK = false
+				mr.FailReason = "上游返回的模型与声明不一致"
+			}
 			if !mr.OK && strings.Contains(mr.FailReason, "404") && isCustomChannelSlug(listing.Vendor) {
 				altBase := strings.TrimSuffix(base, "/") + "/v1"
-				if altOk, altCache, altLat, _ := probeModelCall(ctx, client, altBase, upstreamByModel[m], apiKey); altOk {
+				alt := listingModelProbe(ctx, client, &listing, altBase, upstreamByModel[m], apiKey)
+				if alt.OK && sameAdvertisedModel(upstreamByModel[m], alt.ServedModel) {
 					mr.OK = true
-					mr.PromptCacheSupport = altCache
-					mr.LatencyMs = altLat
+					mr.PromptCacheSupport = alt.PromptCache
+					mr.LatencyMs = alt.LatencyMs
 					mr.FailReason = ""
 					base = altBase
 					_, _ = pinCustomVendor(db, &listing, vendor, altBase)

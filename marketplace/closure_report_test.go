@@ -149,7 +149,10 @@ func TestCloseSellerSuccess(t *testing.T) {
 	// exists); a minimal stand-in covers the key-blanking update.
 	require.NoError(t, db.Exec("CREATE TABLE channels (id INTEGER PRIMARY KEY, key TEXT)").Error)
 	seedClosureSeller(t, db)
-	require.NoError(t, db.Create(&Listing{SellerID: 5, ChannelID: 30, Vendor: "deepseek", Status: ListingPaused, MultiplierMilli: 1000, KeyCiphertext: []byte("secret-cipher")}).Error)
+	require.NoError(t, db.Create(&Listing{SellerID: 5, ChannelID: 30, Vendor: "deepseek", Status: ListingPaused, MultiplierMilli: 1000,
+		KeyCiphertext:            []byte("secret-cipher"),
+		OAuthCiphertext:          []byte("refresh-token-cipher"),
+		PendingHeadersCiphertext: []byte("pending-header-cipher")}).Error)
 
 	require.NoError(t, CloseSeller(db, 5))
 
@@ -159,6 +162,8 @@ func TestCloseSellerSuccess(t *testing.T) {
 	var listing Listing
 	require.NoError(t, db.Where("seller_id = ?", 5).Take(&listing).Error)
 	assert.Empty(t, listing.KeyCiphertext, "the custodian ciphertext must be wiped")
+	assert.Empty(t, listing.OAuthCiphertext, "the WorkBuddy refresh token must be wiped")
+	assert.Empty(t, listing.PendingHeadersCiphertext, "pending header credentials must be wiped")
 
 	// Closing twice is an idempotent no-op.
 	require.NoError(t, CloseSeller(db, 5))

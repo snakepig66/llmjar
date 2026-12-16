@@ -47,6 +47,11 @@ type vendorHandler struct {
 	balanceBody   string
 	chatStatus    int
 	chatBody      string
+	// echoChatModel makes the chat endpoint answer with the model the request
+	// asked for, which is what a real vendor does. Certification compares the
+	// echoed id against the requested one, so a static body would fail every
+	// model but the hardcoded one.
+	echoChatModel bool
 
 	balanceCalls atomic.Int32
 	chatCalls    atomic.Int32
@@ -69,6 +74,24 @@ func (h *vendorHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/chat/completions":
 		h.chatCalls.Add(1)
 		w.WriteHeader(h.chatStatus)
+		if h.echoChatModel {
+			// Rewrite only the model field of the configured body so a test can
+			// still exercise malformed or model-less responses.
+			var req struct {
+				Model string `json:"model"`
+			}
+			_ = common.DecodeJson(r.Body, &req)
+			var payload map[string]any
+			if err := common.Unmarshal([]byte(h.chatBody), &payload); err == nil && req.Model != "" {
+				if _, has := payload["model"]; has {
+					payload["model"] = req.Model
+					if raw, err := common.Marshal(payload); err == nil {
+						_, _ = w.Write(raw)
+						return
+					}
+				}
+			}
+		}
 		_, _ = w.Write([]byte(h.chatBody))
 	default:
 		w.WriteHeader(http.StatusNotFound)
@@ -101,6 +124,7 @@ func allGreenHandler() *vendorHandler {
 		balanceBody:   `{"is_available":true,"balance_infos":[{"currency":"CNY","total_balance":"12.34"}]}`,
 		chatStatus:    http.StatusOK,
 		chatBody:      `{"model":"deepseek-flash","choices":[{"message":{"content":"pong"}}],"usage":{"prompt_tokens":20,"prompt_cache_hit_tokens":8,"prompt_cache_miss_tokens":2,"total_tokens":30}}`,
+		echoChatModel: true,
 	}
 }
 

@@ -104,10 +104,11 @@ func buildPlazaRatioSet(prices squareTierPrices) plazaRatioSet {
 }
 
 // plazaPriceable reports whether a price book covers the model with a
-// non-zero input or output price. A model without one cannot be listed on the
-// plaza.
+// positive input price. The plaza's ModelRatio derives from the input price,
+// so an input price of zero would sync a free ModelRatio regardless of the
+// output side; such a row is not priceable.
 func plazaPriceable(prices squareTierPrices) bool {
-	return prices.InputMicroPerMTok > 0 || prices.OutputMicroPerMTok > 0
+	return prices.InputMicroPerMTok > 0
 }
 
 // plazaRatiosFor computes the ratio tuple of one plaza model right now.

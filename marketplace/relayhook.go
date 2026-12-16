@@ -863,6 +863,12 @@ func resumeBoundListing(
 	if !slices.Contains(listing.Models, modelName) {
 		return nil, fmt.Errorf("bound listing %d no longer serves %s", listing.ID, modelName)
 	}
+	// A per-model switch the seller turned off (or that auto-disable tripped)
+	// must also drop the bound continuation: the response id pins the listing,
+	// not a right to keep calling a model that is no longer offered.
+	if !loadListingModelOverrides(db, []int64{listing.ID}, time.Now()).modelEnabled(listing.ID, modelName) {
+		return nil, fmt.Errorf("bound listing %d no longer offers %s", listing.ID, modelName)
+	}
 	// The binding bypasses the ordinary selector, so every admission rule the
 	// current key carries must be re-applied here. Otherwise a follow-up sent
 	// with a stricter key could stay on a third-party or over-cap listing.
@@ -1688,11 +1694,14 @@ func (s *RelaySession) affordableMaxOutput(db *gorm.DB, cal *Calendar, freezeAt 
 		// Let the authoritative reserve in NewBillingSession produce the 402.
 		return maxOut, nil
 	}
-	pb, err := PriceAt(db, modelName, listing.Vendor, cal.TierAt(freezeAt), freezeAt)
+	fixed, err := PreFreezeQuoteForListing(db, cal, listing, modelName, estInput, 0, searchCap, fetchCap, freezeAt)
 	if err != nil {
 		return maxOut, nil
 	}
-	fixed, err := PreFreezeQuoteForListing(db, cal, listing, modelName, estInput, 0, searchCap, fetchCap, freezeAt)
+	// Price one full million output tokens through the same quote path as the
+	// real freeze: it already applies the origin vendor's book and the
+	// channel coefficient, so this estimate can never disagree with Quote.
+	full, err := PreFreezeQuoteForListing(db, cal, listing, modelName, estInput, MicroPerMillionTokens, searchCap, fetchCap, freezeAt)
 	if err != nil {
 		return maxOut, nil
 	}
@@ -1700,16 +1709,13 @@ func (s *RelaySession) affordableMaxOutput(db *gorm.DB, cal *Calendar, freezeAt 
 	if remaining <= 0 {
 		return 0, ErrInsufficientBalance
 	}
-	// cost(out) = ceil(out·price·mult / (1e6·1000)) ≤ remaining
-	//   ⟹ out ≤ remaining·1e6·1000 / (price·mult), floored.
-	multiplier := listingMultiplier(db, listing, modelName)
-	denom := new(big.Int).Mul(big.NewInt(pb.OutputMicroPerMTok), big.NewInt(multiplier))
-	if denom.Sign() <= 0 {
+	perMillion := int64(full.TotalDebit) - int64(fixed.TotalDebit)
+	if perMillion <= 0 {
 		return maxOut, nil
 	}
+	// cost(out) = out · perMillion / 1e6 ≤ remaining  ⟹  out ≤ remaining·1e6 / perMillion.
 	num := new(big.Int).Mul(big.NewInt(remaining), big.NewInt(MicroPerMillionTokens))
-	num.Mul(num, big.NewInt(1000))
-	affordable := new(big.Int).Div(num, denom)
+	affordable := new(big.Int).Div(num, big.NewInt(perMillion))
 	if !affordable.IsInt64() {
 		return maxOut, nil
 	}
@@ -1919,6 +1925,18 @@ func ReselectChannel(c *gin.Context, info *relaycommon.RelayInfo, setupFn func(*
 		s.mu.Lock()
 		session = s.billing
 		s.mu.Unlock()
+	}
+	// Gift eligibility is per channel kind. A hop to a listing with a
+	// different policy must not carry the previous freeze: refund it and
+	// start a session with the new listing's policy, so paid-only channels
+	// never spend gift balance (and vice versa).
+	if session != nil && session.PaidOnly() != !channelAllowsGift(db, next.Vendor) {
+		session.Refund(nil)
+		s.mu.Lock()
+		s.billing = nil
+		s.mu.Unlock()
+		session = nil
+		info.Billing = nil
 	}
 	newTotal := int(quote.TotalDebit)
 	if session != nil {

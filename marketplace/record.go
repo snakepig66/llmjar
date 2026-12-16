@@ -394,10 +394,12 @@ func SettleRelay(ctx *gin.Context, info *relaycommon.RelayInfo, usage *dto.Usage
 		charged, settleErr = s.settleAtomic(ctx, db, u, searchCount, fetchCount, quote, total, platformCapped, status, listing)
 		if settleErr != nil {
 			common.SysError(common.LogText("marketplace: settle transaction (request %s): %s", s.RequestID(), settleErr.Error()))
-			// The transaction rolled back. Leave the upstream seam to settle the
-			// full amount so the buyer is not undercharged, and keep the error in
-			// the logs (the retry chain already carries the failure event).
-			charged = total
+			// The transaction rolled back, so no ledger row and no mp_requests
+			// row exist. Charging the wallet anyway would debit the buyer with
+			// no books behind it, so settle nothing: the caller's later
+			// SettleBilling(0) refunds the pre-freeze through the same session.
+			charged = 0
+			s.addHop(HopEventError, "settle_tx_error")
 		}
 		if charged <= 0 {
 			status = RequestFailed

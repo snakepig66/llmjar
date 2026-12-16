@@ -26,6 +26,8 @@ package marketplace
 // upstream console envelope (common.ApiSuccess / common.ApiErrorStatus).
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"math"
 	"net/http"
@@ -605,6 +607,10 @@ func getSquareModel(c *gin.Context) {
 		common.ApiErrorStatus(c, http.StatusNotFound, errors.New("model not found"))
 		return
 	}
+	// The detail page applies the same on-sale rule as the list: a platform
+	// model is buyable without any seller listing when it is switched on and
+	// an enabled channel serves it.
+	entry.OnPlaza = model.EnablePlaza && plazaServedModels(db)[model.Name]
 	detail := squareModelDetail{
 		squareModelEntry:   entry,
 		MultiplierMinMilli: 1000,
@@ -662,6 +668,13 @@ func loadSquareChannels(db *gorm.DB, model string, s *squareSupply) []squareChan
 			CoefficientMilli: coefficient,
 			Differences:      parseJSONObject(row.Differences),
 		}
+		if isCustomChannelSlug(ch.Slug) {
+			// A seller-defined upstream's slug encodes the seller id and its
+			// display name is the upstream host. Neither may reach a public
+			// page: publish a stable anonymous label instead.
+			view.ChannelSlug = customPublicChannelSlug(ch.Slug)
+			view.Name = "第三方渠道"
+		}
 		if s != nil && s.byChannel != nil {
 			if cs := s.byChannel[ch.Slug]; cs != nil {
 				view.ListingCount = cs.count
@@ -687,4 +700,12 @@ func attachChannelMetrics(db *gorm.DB, model string, channels []squareChannelVie
 		channels[i].Metrics = metrics[channels[i].ChannelSlug]
 	}
 	return channels
+}
+
+// customPublicChannelSlug derives a stable public label for a seller-defined
+// channel. It keeps the per-channel identity so the UI can group rows, but
+// drops the embedded seller id and never exposes the upstream host.
+func customPublicChannelSlug(slug string) string {
+	sum := sha256.Sum256([]byte(slug))
+	return "third-party-" + hex.EncodeToString(sum[:])[:10]
 }
