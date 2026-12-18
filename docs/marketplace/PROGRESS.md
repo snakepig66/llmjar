@@ -1205,3 +1205,26 @@ T+7（已按 T+7 实现）；流式截断不收费（已实现）；改倍率不
 ### 第五批门禁
 - `go build ./...` ✅；`go vet ./marketplace/... ./relay/... ./middleware/... ./controller/...` ✅；`go test ./marketplace/... ./relay/... ./middleware/... ./controller/... -count=1` ✅；`make fmt-check lint`、`make verify` ✅。
 - `cd site && bun run typecheck && bun run test && bun run build` ✅（660 tests）。
+
+---
+
+## ShareLLM 全量对齐 · 第六批（2026-12-19）
+
+### 验真/巡检/探活适配 Embedding 与 Rerank（task-16）
+- 按模型池 capabilities 分类（优先 embedding > rerank > text；标准名/别名解析；无法解析或无适配器能力 fail-closed，不假通过），所有入口统一能力感知探针：
+  - chat：沿用 `chat/completions` max_tokens=1；
+  - embedding：`/v1/embeddings` 最小 input，校验 2xx、data[].embedding 非空、usage 可读；
+  - rerank：`/v1/rerank` 最小 query+documents，校验 2xx、results 非空、usage 可读。
+- 指纹抽检：embedding/rerank 改用官方与候选同一输入比较 usage 输入 token（沿用 5%/≤3 容差、官方≥20 token 门槛）+ 响应形状（向量维度/data 数、rerank 结果数/index+score 结构；不比较 top-1 顺序）；缺 usage/结构非法/失败 fail-closed。
+- 覆盖入口：`VerifyListing`、巡检 `jobs`、relay 触发的 `model_health` 探活/恢复、卖家上架后新增模型探活、自定义上游 dry-run ping、`POST /seller/listings/probe` dry-run。
+- 测试：验真/指纹/巡检/model_health/seller 新增模型/custom ping/seller probe 的 embedding/rerank 用例；`go test ./marketplace/... -count=1`（94s）、`go build ./...`、`go vet`、`staticcheck` 通过。
+- 注意：capabilities 为空的存量/新建模型不再默认走 chat 探针，需运营补 `text`（或对应 embedding/rerank）；WorkBuddy 仅 chat（embedding/rerank 明确失败）；embedding/rerank 官方指纹无 30 分钟缓存（每次最小调用）。
+
+### 文档与能力编辑收尾（task-15）
+- `/docs` quickstart 多协议卡片加入 Gemini generateContent（`:streamGenerateContent`、仅 OpenAI 适配器渠道、按实际 usage 输入/输出 token、hosted tools 不转发不计费、错误为 OpenAI envelope）；搜索索引与测试同步（docs 12 例）。
+- 运营模型池 `/console/ops/models`：列表新增能力中文芯片列；新建/编辑抽屉增加 11 个 canonical 能力复选（编辑载入、提交规范化数组、全不选 `[]`、未改动不误覆盖），错误映射补齐；新增 13 例测试。
+- site 全量 109 文件 / 668 测试通过；typecheck、build 通过。
+
+### 第六批门禁
+- `go build ./...` ✅；`go vet ./marketplace/...` ✅；`go test ./marketplace/ -run 'TestVerify|TestPatrol|TestFingerprint|TestModelHealth|TestCustomChannel|TestSellerModel' -count=1` ✅（全量 marketplace 由 task-16 跑通 93.99s）。
+- `cd site && bun run typecheck && bun run test && bun run build` ✅（668 tests）。
