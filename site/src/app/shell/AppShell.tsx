@@ -13,7 +13,7 @@ import { Button, Logo, buttonClasses } from '@/ui'
 import { CommandPalette, useCommandPaletteShortcut } from './CommandPalette'
 import { ThemeToggle } from './ThemeToggle'
 
-type NavTo = '/' | '/models' | '/docs' | '/leaderboard' | '/share' | '/console'
+type NavTo = '/' | '/models' | '/playground' | '/docs' | '/leaderboard' | '/share' | '/console'
 
 interface NavItemDef {
   to: NavTo
@@ -27,6 +27,7 @@ interface NavItemDef {
 const navItems: NavItemDef[] = [
   { to: '/models', label: copy.nav.plaza, search: { official: true }, official: true },
   { to: '/models', label: copy.nav.models, official: false },
+  { to: '/playground', label: copy.nav.playground },
   { to: '/leaderboard', label: copy.nav.leaderboard },
   { to: '/docs', label: copy.nav.docs },
   { to: '/share', label: copy.nav.seller },

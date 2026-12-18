@@ -17,6 +17,7 @@ import {
 } from '@/ui'
 
 import type { SquareModel } from './api'
+import { capabilitiesOf, capabilityLabel } from './capabilities'
 import { estimateCostMicro, parseUsageField } from './estimate'
 import { formatContext } from './format'
 import { latencyDisplay, throughputDisplay } from './ModelCardParts'
@@ -24,17 +25,6 @@ import { vendorLabel, type VendorLookup } from './vendors'
 
 /** How many models one comparison can hold. */
 export const COMPARE_MAX = 3
-
-const CAPABILITY_LABELS: Record<string, string> = {
-  text: '文本',
-  tools: '工具',
-  cache: '缓存',
-  vision: '视觉',
-  image: '图像',
-  embedding: '向量',
-  reasoning: '推理',
-  search: '搜索',
-}
 
 export interface ModelCompareDialogProps {
   open: boolean
@@ -153,17 +143,17 @@ export function ModelCompareDialog({
     },
     {
       label: t.rows.capabilities,
-      cells: models.map((model) =>
-        model.capabilities && model.capabilities.length > 0 ? (
+      cells: models.map((model) => {
+        const caps = capabilitiesOf(model.model, model.capabilities)
+        if (caps.length === 0) return t.noSample
+        return (
           <span className="flex flex-wrap gap-1">
-            {model.capabilities.map((cap) => (
-              <Tag key={cap}>{CAPABILITY_LABELS[cap] ?? cap}</Tag>
+            {caps.map((cap) => (
+              <Tag key={cap}>{capabilityLabel(cap)}</Tag>
             ))}
           </span>
-        ) : (
-          t.noSample
-        ),
-      ),
+        )
+      }),
     },
     {
       label: t.rows.status,

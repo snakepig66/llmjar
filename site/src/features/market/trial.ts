@@ -1,12 +1,10 @@
 import { copy } from '@/copy'
-import { ApiError, api } from '@/lib/api'
+import {
+  postPlaygroundChat,
+  type PlaygroundMessage,
+} from '@/features/playground/api'
 
-export interface TrialMessage {
-  role: 'user' | 'assistant'
-  content: string
-}
-
-const TRIAL_TIMEOUT_MS = 90_000
+export type TrialMessage = PlaygroundMessage
 
 /**
  * One-shot playground call (POST /pg/chat/completions). The route is served
@@ -18,18 +16,9 @@ export async function postTrial(
   model: string,
   messages: TrialMessage[],
 ): Promise<string> {
-  const signal =
-    typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
-      ? AbortSignal.timeout(TRIAL_TIMEOUT_MS)
-      : undefined
-  const payload = await api.post<{
-    choices?: Array<{ message?: { content?: string } }>
-  }>(
-    '/pg/chat/completions',
-    { model, messages, max_tokens: 512, stream: false },
-    { signal },
-  )
-  const content = payload?.choices?.[0]?.message?.content
-  if (!content) throw new ApiError(200, undefined, copy.pages.modelDetail.trial.emptyReply)
-  return content
+  return postPlaygroundChat(model, messages, {
+    maxTokens: 512,
+    timeoutMs: 90_000,
+    emptyReply: copy.pages.modelDetail.trial.emptyReply,
+  })
 }

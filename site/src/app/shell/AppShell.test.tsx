@@ -65,7 +65,7 @@ function renderShell(initialPath = '/models') {
       </AppShell>
     ),
   })
-  const routes = ['/', '/plaza', '/models', '/leaderboard', '/docs', '/share', '/login', '/register', '/agreement', '/privacy', '/console', '/console/keys'].map(
+  const routes = ['/', '/plaza', '/models', '/playground', '/leaderboard', '/docs', '/share', '/login', '/register', '/agreement', '/privacy', '/console', '/console/keys'].map(
     (path) => createRoute({ getParentRoute: () => rootRoute, path, component: () => null }),
   )
   const modelDetail = createRoute({
@@ -135,6 +135,19 @@ describe('AppShell and CommandPalette', () => {
     })
     expect(marketLink.getAttribute('aria-current')).toBe('page')
     expect(plazaLink.getAttribute('aria-current')).toBeNull()
+  })
+
+  it('exposes a Playground entry in the site navigation and marks it active', async () => {
+    const { router } = renderShell('/models')
+
+    const playgroundLink = await screen.findByRole('link', { name: 'Playground' })
+    expect(playgroundLink.getAttribute('aria-current')).toBeNull()
+
+    fireEvent.click(playgroundLink)
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/playground')
+    })
+    expect(playgroundLink.getAttribute('aria-current')).toBe('page')
   })
 
   it('drops public header and marketing footer on console routes', async () => {

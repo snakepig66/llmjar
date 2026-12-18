@@ -24,6 +24,7 @@ import type {
   SquareTierPrices,
 } from './api'
 import { AddToKeyMenu } from './AddToKeyMenu'
+import { capabilitiesOf, capabilityLabel } from './capabilities'
 import { formatContext } from './format'
 import { modelLogo, withLogoVersion } from './model-logo'
 import { vendorLabel, vendorLogo, type VendorLookup } from './vendors'
@@ -73,23 +74,19 @@ function Missing() {
   return <span className="text-ink-3">{copy.common.none}</span>
 }
 
-const CAPABILITY_LABELS: Record<string, string> = {
-  text: '文本',
-  tools: '工具',
-  cache: '缓存',
-  vision: '视觉',
-  image: '图像',
-  embedding: '向量',
-  reasoning: '推理',
-  search: '搜索',
-}
-
-function CapabilityTags({ capabilities }: { capabilities?: string[] }) {
-  if (!capabilities || capabilities.length === 0) return null
+function CapabilityTags({
+  model,
+  capabilities,
+}: {
+  model: string
+  capabilities?: string[]
+}) {
+  const tags = capabilitiesOf(model, capabilities)
+  if (tags.length === 0) return null
   return (
     <span className="flex flex-wrap items-center gap-1">
-      {capabilities.map((cap) => (
-        <Tag key={cap}>{CAPABILITY_LABELS[cap] ?? cap}</Tag>
+      {tags.map((cap) => (
+        <Tag key={cap}>{capabilityLabel(cap)}</Tag>
       ))}
     </span>
   )
@@ -382,7 +379,10 @@ export function ModelTable({
                             <span className="truncate text-meta text-ink-3">
                               {vendorLabel(origin, vendorMeta)}
                             </span>
-                            <CapabilityTags capabilities={model.capabilities} />
+                            <CapabilityTags
+                              model={model.model}
+                              capabilities={model.capabilities}
+                            />
                           </span>
                         </div>
                       </div>

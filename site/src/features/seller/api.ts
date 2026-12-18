@@ -24,13 +24,20 @@ import { buildRecordQuery } from '@/features/records/filters'
 
 export type SellerNextStep = 'agreement' | 'real_name' | 'payout_account' | 'done'
 
+/** Payout methods accepted by seller onboarding. */
+export type PayoutChannel = 'wechat' | 'alipay' | 'usdt'
+
+/** USDT payout networks supported by the backend. */
+export type PayoutNetwork = 'trc20' | 'erc20'
+
 export interface SellerProgress {
   agreement_signed: boolean
   real_name_verified: boolean
   payout_account_bound: boolean
   next_step: SellerNextStep
   agreement_version: string
-  payout_channel?: 'wechat' | 'alipay' | string
+  payout_channel?: PayoutChannel
+  payout_network?: PayoutNetwork
   payout_name?: string
   payout_account_masked?: string
   payout_has_qr_code?: boolean
@@ -52,7 +59,8 @@ export interface OnboardingInput {
   real_name?: string
   id_card_masked?: string
   alipay_account?: string
-  payout_channel?: 'wechat' | 'alipay'
+  payout_channel?: PayoutChannel
+  payout_network?: PayoutNetwork
   payout_name?: string
   payout_account?: string
   payout_qr_code?: string

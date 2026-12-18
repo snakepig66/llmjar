@@ -89,6 +89,15 @@ export function getConsoleNavIcon(to: string): ReactNode {
         </svg>
       )
 
+    case '/playground':
+      // Playground: speech bubble with a spark line
+      return (
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M3 4.5h14A1.5 1.5 0 0 1 18.5 6v7a1.5 1.5 0 0 1-1.5 1.5H8.5L4 18v-3.5H3A1.5 1.5 0 0 1 1.5 13V6A1.5 1.5 0 0 1 3 4.5Z" />
+          <path d="m6.5 9.5 2-2 2 2 2-2 2 2" />
+        </svg>
+      )
+
     case '/console/wallet':
       // 钱包与额度: Wallet / Card
       return (

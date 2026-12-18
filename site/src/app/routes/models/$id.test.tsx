@@ -30,6 +30,7 @@ function detail(overrides: Record<string, unknown> = {}) {
     channel_count: 2,
     buyer_price_source: 'market',
     generated_at: '2030-01-01T00:00:00+08:00',
+    capabilities: ['text', 'reasoning', 'tools', 'search'],
     multiplier_min_milli: 300,
     multiplier_max_milli: 600,
     channels: [
@@ -127,6 +128,9 @@ describe('model detail channels', () => {
     expect(screen.getByText('无图片')).toBeTruthy()
     expect(screen.getByText('标准完整')).toBeTruthy()
     expect(screen.getByText('2 个渠道 · 3 位分享者')).toBeTruthy()
+    expect(screen.getByText('文本')).toBeTruthy()
+    expect(screen.getByText('推理')).toBeTruthy()
+    expect(screen.getByText('联网搜索')).toBeTruthy()
   })
 
   it('shows not available status and an empty channel list without supply', async () => {

@@ -20,6 +20,7 @@ describe('console navigation', () => {
     expect(groups.at(-1)?.items.map((item) => item.label)).toEqual(['账号设置'])
     expect(labels(groups)).toContain('API 密钥')
     expect(labels(groups)).toContain('使用记录')
+    expect(labels(groups)).toContain('Playground')
     expect(labels(groups)).toContain('钱包')
     expect(labels(groups)).toContain('分享渠道')
     expect(labels(groups)).toContain('收益与提现')

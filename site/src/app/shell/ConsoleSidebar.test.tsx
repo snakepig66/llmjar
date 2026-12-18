@@ -71,6 +71,7 @@ describe('ConsoleSidebar', () => {
   it('renders icons for each known route', () => {
     const routes = [
       '/console',
+      '/playground',
       '/console/keys',
       '/console/records',
       '/console/wallet',

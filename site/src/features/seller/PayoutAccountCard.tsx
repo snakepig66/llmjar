@@ -3,23 +3,38 @@ import { useRef, useState } from 'react'
 
 import { copy } from '@/copy'
 import { cn } from '@/lib/cn'
-import { Button, Input, Tag, useToast } from '@/ui'
+import { Button, Input, Select, Tag, useToast } from '@/ui'
 
 import {
   meQuery,
   postOnboarding,
   type MeResponse,
   type OnboardingInput,
+  type PayoutChannel,
+  type PayoutNetwork,
   type SellerIdentity,
 } from '@/features/seller/api'
 import { Field, notify } from '@/features/seller/components'
 import { sellerErrorMessage } from '@/features/seller/errors'
+import {
+  normalizePayoutNetwork,
+  normalizeUsdtAddress,
+  payoutChannelLabel,
+  payoutNetworkLabel,
+} from '@/features/seller/payout-account'
 
 const page = copy.pages.sellerPayouts
 const namePattern = /^[\p{L} ·.\-•]{2,64}$/u
+const CHANNELS: readonly PayoutChannel[] = ['wechat', 'alipay', 'usdt']
+
+function initialChannel(channel: PayoutChannel | undefined): PayoutChannel {
+  if (channel === 'alipay' || channel === 'usdt') return channel
+  return 'wechat'
+}
 
 /**
  * 收款账户表单。提现页和开通向导共用同一份实现，避免两套表单产生差异。
+ * 支持微信（手机号/收款码）、支付宝手机号与 USDT（TRC20/ERC20 地址）。
  */
 export function PayoutAccountCard({
   seller,
@@ -32,12 +47,16 @@ export function PayoutAccountCard({
   const queryClient = useQueryClient()
   const isBound = seller.progress.payout_account_bound
   const [editing, setEditing] = useState(!isBound)
-  const [channel, setChannel] = useState<'wechat' | 'alipay'>(
-    seller.progress.payout_channel === 'alipay' ? 'alipay' : 'wechat',
+  const [channel, setChannel] = useState<PayoutChannel>(
+    initialChannel(seller.progress.payout_channel),
+  )
+  const [network, setNetwork] = useState<PayoutNetwork>(
+    normalizePayoutNetwork(seller.progress.payout_network) ?? 'trc20',
   )
   const [name, setName] = useState(seller.progress.payout_name || '')
   const [alipayAccount, setAlipayAccount] = useState('')
   const [wechatAccount, setWechatAccount] = useState('')
+  const [usdtAddress, setUsdtAddress] = useState('')
   const [qrCode, setQrCode] = useState('')
   const [validationError, setValidationError] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -54,7 +73,10 @@ export function PayoutAccountCard({
     },
   })
 
-  const isWx = seller.progress.payout_channel === 'wechat'
+  const boundChannel = seller.progress.payout_channel
+  const boundNetwork = normalizePayoutNetwork(seller.progress.payout_network)
+  const isWx = boundChannel === 'wechat'
+  const isUsdt = boundChannel === 'usdt'
 
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
@@ -99,7 +121,9 @@ export function PayoutAccountCard({
         payout_account: trimmedAccount || undefined,
         payout_qr_code: qrCode || undefined,
       })
-    } else {
+      return
+    }
+    if (channel === 'alipay') {
       const trimmedAccount = alipayAccount.trim()
       if (!/^1\d{10}$/.test(trimmedAccount)) {
         setValidationError('请输入 11 位中国大陆手机号')
@@ -110,7 +134,19 @@ export function PayoutAccountCard({
         payout_name: trimmedName,
         payout_account: trimmedAccount,
       })
+      return
     }
+    const address = normalizeUsdtAddress(network, usdtAddress)
+    if (!address) {
+      setValidationError(page.accountCard.usdtAddressInvalid)
+      return
+    }
+    mutation.mutate({
+      payout_channel: 'usdt',
+      payout_network: network,
+      payout_name: trimmedName,
+      payout_account: address,
+    })
   }
 
   if (isBound && !editing) {
@@ -130,23 +166,25 @@ export function PayoutAccountCard({
           </Button>
         </div>
         <div className="mt-4 flex flex-wrap items-center gap-4 text-meta text-ink-2">
-          <Tag tone={isWx ? 'brand' : 'neutral'}>
-            {isWx ? page.accountCard.channelWechat : page.accountCard.channelAlipay}
+          <Tag tone={isWx || isUsdt ? 'brand' : 'neutral'}>
+            {payoutChannelLabel(boundChannel)}
           </Tag>
+          {isUsdt && boundNetwork ? (
+            <span>
+              {page.accountCard.boundNetwork}：{payoutNetworkLabel(boundNetwork)}
+            </span>
+          ) : null}
           {seller.progress.payout_name ? (
             <span className="font-medium text-ink">收款人：{seller.progress.payout_name}</span>
           ) : null}
-          {isWx ? (
-            <div className="flex items-center gap-3">
-              {seller.progress.payout_account_masked ? (
-                <span>账号：{seller.progress.payout_account_masked}</span>
-              ) : null}
-              {seller.progress.payout_has_qr_code ? (
-                <span className="text-brand-ink">✓ 微信收款码已保存</span>
-              ) : null}
-            </div>
-          ) : seller.progress.payout_account_masked ? (
-            <span>账号：{seller.progress.payout_account_masked}</span>
+          {seller.progress.payout_account_masked ? (
+            <span>
+              {isUsdt ? page.accountCard.boundAddress : page.accountCard.boundAccount}：
+              {seller.progress.payout_account_masked}
+            </span>
+          ) : null}
+          {isWx && seller.progress.payout_has_qr_code ? (
+            <span className="text-brand-ink">✓ 微信收款码已保存</span>
           ) : null}
         </div>
       </section>
@@ -175,37 +213,26 @@ export function PayoutAccountCard({
       </div>
 
       {/* 渠道切换选项卡 */}
-      <div className="mt-5 flex gap-2 border-b border-line pb-3">
-        <button
-          type="button"
-          onClick={() => {
-            setChannel('wechat')
-            setValidationError(null)
-          }}
-          className={cn(
-            'flex items-center gap-2 rounded-md px-3.5 py-1.5 text-meta font-medium transition-colors',
-            channel === 'wechat'
-              ? 'bg-brand text-white shadow-sm'
-              : 'text-ink-2 hover:bg-surface/70 hover:text-ink',
-          )}
-        >
-          <span>{page.accountCard.channelWechat}</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setChannel('alipay')
-            setValidationError(null)
-          }}
-          className={cn(
-            'flex items-center gap-2 rounded-md px-3.5 py-1.5 text-meta font-medium transition-colors',
-            channel === 'alipay'
-              ? 'bg-brand text-white shadow-sm'
-              : 'text-ink-2 hover:bg-surface/70 hover:text-ink',
-          )}
-        >
-          <span>{page.accountCard.channelAlipay}</span>
-        </button>
+      <div className="mt-5 flex flex-wrap gap-2 border-b border-line pb-3" role="group" aria-label={page.accountCard.channelLabel}>
+        {CHANNELS.map((value) => (
+          <button
+            key={value}
+            type="button"
+            aria-pressed={channel === value}
+            onClick={() => {
+              setChannel(value)
+              setValidationError(null)
+            }}
+            className={cn(
+              'flex items-center gap-2 rounded-md px-3.5 py-1.5 text-meta font-medium transition-colors',
+              channel === value
+                ? 'bg-brand text-white shadow-sm'
+                : 'text-ink-2 hover:bg-surface/70 hover:text-ink',
+            )}
+          >
+            <span>{payoutChannelLabel(value)}</span>
+          </button>
+        ))}
       </div>
 
       <form className="mt-5 space-y-5" onSubmit={handleSubmit}>
@@ -295,7 +322,7 @@ export function PayoutAccountCard({
               )}
             </Field>
           </>
-        ) : (
+        ) : channel === 'alipay' ? (
           <Field
             label={page.accountCard.alipayAccountLabel}
             htmlFor="alipay-account"
@@ -309,6 +336,39 @@ export function PayoutAccountCard({
               onChange={(e) => setAlipayAccount(e.target.value)}
             />
           </Field>
+        ) : (
+          <>
+            <Select
+              label={page.accountCard.networkLabel}
+              value={network}
+              onChange={(event) => {
+                setNetwork(event.target.value as PayoutNetwork)
+                setValidationError(null)
+              }}
+              options={[
+                { value: 'trc20', label: page.accountCard.networks.trc20 },
+                { value: 'erc20', label: page.accountCard.networks.erc20 },
+              ]}
+              hint={page.accountCard.networkHint}
+            />
+            <Field
+              label={page.accountCard.usdtAddressLabel}
+              htmlFor="usdt-address"
+              hint={page.accountCard.usdtAddressHint}
+            >
+              <Input
+                id="usdt-address"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder={page.accountCard.usdtAddressPlaceholder(network)}
+                value={usdtAddress}
+                onChange={(e) => {
+                  setUsdtAddress(e.target.value)
+                  setValidationError(null)
+                }}
+              />
+            </Field>
+          </>
         )}
 
         {validationError ? (

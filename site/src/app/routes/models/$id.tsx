@@ -12,7 +12,7 @@ import {
 } from '@/features/market/api'
 import { AddToKeyMenu } from '@/features/market/AddToKeyMenu'
 import { TrialDrawer } from '@/features/market/TrialDrawer'
-import { capabilitiesOf } from '@/features/market/capabilities'
+import { capabilitiesOf, capabilityLabel } from '@/features/market/capabilities'
 import { CodeBlock } from '@/features/market/code-block'
 import { latencyDisplay } from '@/features/market/ModelCardParts'
 import { CopyButton } from '@/features/market/copy-button'
@@ -188,7 +188,7 @@ export function ModelDetailPage() {
   const data = detail.data
   const originVendor = data.origin_vendor || data.vendor
   const price = currentPrices(data)
-  const capabilities = capabilitiesOf(data.model)
+  const capabilities = capabilitiesOf(data.model, data.capabilities)
   const onSale = isOnSale(data)
   const channels = data.channels ?? []
   const trust = copy.pages.models.trust
@@ -238,7 +238,7 @@ export function ModelDetailPage() {
           <div className="mt-3 flex flex-wrap items-center gap-2">
             {capabilities.map((key) => (
               <Tag key={key} tone="brand">
-                {copy.pages.models.capabilities[key]}
+                {capabilityLabel(key)}
               </Tag>
             ))}
           </div>

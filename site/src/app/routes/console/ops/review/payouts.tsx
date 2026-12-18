@@ -41,6 +41,7 @@ import {
 } from '@/features/admin/components'
 import { adminErrorMessage } from '@/features/admin/errors'
 import { adminPayoutStatus } from '@/features/admin/status'
+import { payoutNetworkLabel } from '@/features/seller/payout-account'
 
 export const Route = createFileRoute('/console/ops/review/payouts')({
   component: AdminPayoutsPage,
@@ -199,7 +200,7 @@ function PayoutsContent() {
                       {payout.payout_channel === 'wechat' ? (
                         <div className="flex flex-col gap-1 text-meta">
                           <div className="flex items-center gap-1.5">
-                            <Tag tone="brand">微信</Tag>
+                            <Tag tone="brand">{page.channels.wechat}</Tag>
                             <span className="font-medium text-ink">{payout.payout_name || '—'}</span>
                           </div>
                           {payout.payout_qr_code ? (
@@ -223,7 +224,7 @@ function PayoutsContent() {
                       ) : payout.payout_channel === 'alipay' ? (
                         <div className="flex flex-col gap-1 text-meta">
                           <div className="flex items-center gap-1.5">
-                            <Tag tone="neutral">支付宝</Tag>
+                            <Tag tone="neutral">{page.channels.alipay}</Tag>
                             <span className="font-medium text-ink">{payout.payout_name || '—'}</span>
                           </div>
                           <div className="flex items-center gap-1.5">
@@ -238,6 +239,39 @@ function PayoutsContent() {
                                 }}
                               >
                                 复制
+                              </button>
+                            ) : null}
+                          </div>
+                        </div>
+                      ) : payout.payout_channel === 'usdt' ? (
+                        <div className="flex flex-col gap-1 text-meta">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Tag tone="brand">{page.channels.usdt}</Tag>
+                            {payout.payout_network ? (
+                              <span className="font-medium text-ink">
+                                {payoutNetworkLabel(payout.payout_network)}
+                              </span>
+                            ) : null}
+                            <span className="font-medium text-ink">
+                              {payout.payout_name || '—'}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <span className="break-all tabular-nums text-ink-2">
+                              {payout.payout_account || '—'}
+                            </span>
+                            {payout.payout_account ? (
+                              <button
+                                type="button"
+                                className="shrink-0 text-xs text-brand hover:underline"
+                                onClick={() => {
+                                  void navigator.clipboard.writeText(
+                                    payout.payout_account || '',
+                                  )
+                                  toast.show({ title: page.addressCopied, tone: 'success' })
+                                }}
+                              >
+                                {page.copyAddress}
                               </button>
                             ) : null}
                           </div>
@@ -332,12 +366,21 @@ function PayoutsContent() {
               <span className="font-medium text-ink">收款方式：</span>
               {confirming.payout.payout_channel === 'wechat' ? (
                 <span>
-                  微信支付 ({confirming.payout.payout_name || '未填写姓名'}
+                  {page.channels.wechat}支付 ({confirming.payout.payout_name || '未填写姓名'}
                   {confirming.payout.payout_account ? ` - ${confirming.payout.payout_account}` : ''}
                   {confirming.payout.payout_qr_code ? ' · 含收款码' : ''})
                 </span>
               ) : confirming.payout.payout_channel === 'alipay' ? (
-                <span>支付宝 ({confirming.payout.payout_name || '未填写姓名'} - {confirming.payout.payout_account})</span>
+                <span>{page.channels.alipay} ({confirming.payout.payout_name || '未填写姓名'} - {confirming.payout.payout_account})</span>
+              ) : confirming.payout.payout_channel === 'usdt' ? (
+                <span>
+                  {page.channels.usdt}
+                  {confirming.payout.payout_network
+                    ? ` ${payoutNetworkLabel(confirming.payout.payout_network)}`
+                    : ''}{' '}
+                  ({confirming.payout.payout_name || '未填写姓名'} -{' '}
+                  {confirming.payout.payout_account || '—'})
+                </span>
               ) : (
                 <span>{confirming.payout.payout_account || '—'}</span>
               )}

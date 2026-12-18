@@ -92,6 +92,7 @@ const squareItems = [
     listing_count: 1,
     channel_count: 1,
     official_available: false,
+    capabilities: ['text', 'vision'],
     buyer_price_source: 'market',
     generated_at: '2030-01-01T00:00:00+08:00',
   },
@@ -363,6 +364,17 @@ describe('models page', () => {
 
     expect(screen.queryByText('deepseek-chat')).toBeNull()
     expect(screen.queryByText('glm-4-plus')).toBeNull()
+  })
+
+  it('filters by backend capabilities instead of model-name heuristics', async () => {
+    renderPage('/models?view=table&caps=vision')
+    await screen.findByText('glm-4-plus')
+
+    // glm-4-plus has no vision-looking name; only its server capability tag
+    // makes it match. deepseek-chat/r1 do not carry the vision tag.
+    expect(screen.queryByText('deepseek-chat')).toBeNull()
+    expect(screen.queryByText('deepseek-r1')).toBeNull()
+    expect(screen.getByRole('button', { name: '视觉' })).toBeTruthy()
   })
 
   it('expands a row in place with channels and reliability', async () => {

@@ -541,6 +541,7 @@ export interface AdminPayout {
   created_at: string
   updated_at: string
   payout_channel?: string
+  payout_network?: string
   payout_name?: string
   payout_account?: string
   payout_qr_code?: string
@@ -559,6 +560,7 @@ export function normalizeAdminPayout(raw: unknown): AdminPayout {
     created_at: text(pick(row, 'created_at', 'CreatedAt')),
     updated_at: text(pick(row, 'updated_at', 'UpdatedAt')),
     payout_channel: text(pick(row, 'payout_channel', 'PayoutChannel')),
+    payout_network: text(pick(row, 'payout_network', 'PayoutNetwork')),
     payout_name: text(pick(row, 'payout_name', 'PayoutName')),
     payout_account: text(pick(row, 'payout_account', 'PayoutAccount')),
     payout_qr_code: text(pick(row, 'payout_qr_code', 'PayoutQRCode')),

@@ -34,6 +34,11 @@ import { notify } from '@/features/seller/components'
 import { sellerErrorMessage } from '@/features/seller/errors'
 import { microToYuanInput, parseYuanToMicro } from '@/features/seller/money-input'
 import { PayoutAccountCard } from '@/features/seller/PayoutAccountCard'
+import {
+  normalizePayoutNetwork,
+  payoutChannelLabel,
+  payoutNetworkLabel,
+} from '@/features/seller/payout-account'
 import { payoutStatusView } from '@/features/seller/status'
 
 export const Route = createFileRoute('/console/earnings/payouts')({
@@ -117,7 +122,8 @@ function PayoutDialog({
     mutation.mutate({ amount_micro: Number(micro), idempotency_key: idempotencyKey })
   }
 
-  const isWx = seller?.progress.payout_channel === 'wechat'
+  const channel = seller?.progress.payout_channel
+  const network = normalizePayoutNetwork(seller?.progress.payout_network)
   const payoutName = seller?.progress.payout_name
 
   return (
@@ -142,11 +148,14 @@ function PayoutDialog({
       <div className="space-y-4">
         {seller?.progress.payout_account_bound ? (
           <div className="rounded-md border border-line bg-surface/70 p-3 text-meta text-ink-2">
-            <span className="font-medium text-ink">打款目标：</span>
+            <span className="font-medium text-ink">{page.dialog.target}</span>
             <span>
-              {isWx ? '微信支付' : '支付宝'}
+              {payoutChannelLabel(channel)}
+              {channel === 'usdt' && network ? ` ${payoutNetworkLabel(network)}` : ''}
               {payoutName ? `（收款人：${payoutName}）` : ''}
-              {!isWx && seller.progress.payout_account_masked ? ` - ${seller.progress.payout_account_masked}` : ''}
+              {seller.progress.payout_account_masked
+                ? ` - ${seller.progress.payout_account_masked}`
+                : ''}
             </span>
           </div>
         ) : null}

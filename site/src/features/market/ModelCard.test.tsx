@@ -87,6 +87,38 @@ describe('ModelCard', () => {
 
     // Latency & Throughput footer
     expect(screen.getByText(/延迟 1.18s · 吞吐 119.8t\/s/)).toBeDefined()
+
+    // Capability chips show the server tags with Chinese labels.
+    expect(screen.getByText('文本')).toBeDefined()
+    expect(screen.getByText('视觉')).toBeDefined()
+  })
+
+  it('shows server capability tags instead of name heuristics', () => {
+    const model: SquareModel = {
+      model: 'deepseek-r1',
+      origin_vendor: 'deepseek',
+      vendor: 'deepseek',
+      prices: {
+        flat: {
+          input_micro_per_mtok: 1_000_000,
+          output_micro_per_mtok: 4_000_000,
+          cache_read_micro_per_mtok: 0,
+          cache_write_micro_per_mtok: 0,
+        },
+      },
+      listing_count: 1,
+      channel_count: 1,
+      buyer_price_source: 'market',
+      generated_at: '2026-11-01T00:00:00Z',
+      capabilities: ['text', 'vision'],
+    }
+
+    render(<ModelCard model={model} />)
+
+    expect(screen.getByText('文本')).toBeDefined()
+    expect(screen.getByText('视觉')).toBeDefined()
+    // The name heuristic would tag deepseek-r1 as reasoning; the server tag wins.
+    expect(screen.queryByText('推理')).toBeNull()
   })
 
   it('renders 暂未开售 when no listings exist', () => {

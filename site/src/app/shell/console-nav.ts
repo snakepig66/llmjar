@@ -6,7 +6,7 @@ import type { ConsoleNavGroup } from './ConsoleSidebar'
  * One grouped navigation for every console role, grouped by what the entry
  * does rather than by buyer/seller identity:
  * 0. 概览置顶，不带分组标题
- * 1. 使用: 密钥与调用记录
+ * 1. 使用: 密钥、调用记录与 Playground
  * 2. 分享: 未开通时是开通页，开通后是渠道列表，同一个入口
  * 3. 资金: 钱包与收益放在同一处，不再按身份切开
  * 4. 账号设置置底，同样不带分组标题
@@ -36,6 +36,7 @@ export function consoleGroups({
       items: [
         { to: '/console/keys', label: nav.keys },
         { to: '/console/records', label: nav.records },
+        { to: '/playground', label: copy.nav.playground },
       ],
     },
     {

@@ -4,7 +4,12 @@ import { useEffect, useMemo, useState } from 'react'
 
 import { copy } from '@/copy'
 import { isOnSale, squareModelsQuery } from '@/features/market/api'
-import { capabilitiesOf, type CapabilityKey } from '@/features/market/capabilities'
+import {
+  CAPABILITY_KEYS,
+  capabilitiesOf,
+  capabilityLabel,
+  type CapabilityKey,
+} from '@/features/market/capabilities'
 import { ModelCard } from '@/features/market/ModelCard'
 import { COMPARE_MAX, ModelCompareDialog } from '@/features/market/ModelCompare'
 import { filterPickerModels } from '@/features/market/ModelPicker'
@@ -137,21 +142,14 @@ function FilterPill({
 
 const LONG_CONTEXT_MIN = 128_000
 type CapFilter = CapabilityKey | 'longctx'
-const CAP_FILTERS = ['reasoning', 'vision', 'tools', 'longctx'] as const
-
-/** Backend pool tags win when present; name heuristics fill the gaps. */
-function rowCapabilities(row: SquareModel): Set<string> {
-  const tags = new Set<string>(capabilitiesOf(row.model))
-  for (const cap of row.capabilities ?? []) tags.add(cap)
-  return tags
-}
+const CAP_FILTERS = [...CAPABILITY_KEYS, 'longctx'] as const
 
 function matchesCaps(row: SquareModel, selected: readonly CapFilter[]): boolean {
   if (selected.length === 0) return true
-  const tags = rowCapabilities(row)
+  const tags = capabilitiesOf(row.model, row.capabilities)
   return selected.some((cap) => {
     if (cap === 'longctx') return (row.context_length ?? 0) >= LONG_CONTEXT_MIN
-    return tags.has(cap)
+    return tags.includes(cap)
   })
 }
 
@@ -373,14 +371,7 @@ export function ModelsPage() {
             <span className="shrink-0 whitespace-nowrap pl-2 text-meta text-ink-3" title={modelsCopy.filters.capHint}>
               {modelsCopy.filters.capabilities}
             </span>
-            {(
-              [
-                ['reasoning', modelsCopy.filters.capReasoning],
-                ['vision', modelsCopy.filters.capVision],
-                ['tools', modelsCopy.filters.capTools],
-                ['longctx', modelsCopy.filters.capLongContext],
-              ] as const
-            ).map(([value, label]) => (
+            {CAP_FILTERS.map((value) => (
               <FilterPill
                 key={value}
                 active={selectedCaps.includes(value)}
@@ -391,7 +382,9 @@ export function ModelsPage() {
                   patchSearch({ caps: next.length > 0 ? next.join(',') : undefined })
                 }}
               >
-                {label}
+                {value === 'longctx'
+                  ? modelsCopy.filters.capLongContext
+                  : capabilityLabel(value)}
               </FilterPill>
             ))}
           </div>

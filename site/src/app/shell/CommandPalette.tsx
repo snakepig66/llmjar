@@ -26,6 +26,7 @@ const PUBLIC_ITEMS: PaletteItem[] = [
   { id: 'pub-home', group: '页面', label: copy.nav.home, hint: '门户与快速接入', to: '/' },
   { id: 'pub-plaza', group: '页面', label: copy.nav.plaza, hint: '平台自营模型，开箱即用', keywords: 'plaza official 官方', to: '/models', search: { official: true } },
   { id: 'pub-models', group: '页面', label: copy.nav.models, hint: '全网模型价格与渠道对比', keywords: '广场 plaza', to: '/models' },
+  { id: 'pub-playground', group: '页面', label: copy.nav.playground, hint: '多轮对话调试官方在售模型', keywords: 'playground chat 对话 调试 试用', to: '/playground' },
   { id: 'pub-leader', group: '页面', label: copy.nav.leaderboard, hint: '调用量与响应排行', to: '/leaderboard' },
   { id: 'pub-docs', group: '页面', label: copy.nav.docs, hint: 'SDK、接口协议与计费规则', to: '/docs' },
   { id: 'pub-about', group: '页面', label: copy.footer.trust, hint: '验真、巡检、零扣费与 T+7 结算机制', keywords: 'about 安全 验真', to: '/about' },
@@ -61,6 +62,8 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
     if (isLoggedIn) {
       for (const group of consoleGroups({ sellerActive: true, isAdmin, isRoot })) {
         for (const item of group.items) {
+          // Playground is already a public entry above; skip the console copy.
+          if (list.some((existing) => existing.to === item.to)) continue
           list.push({
             id: `con-${item.to}-${item.label}`,
             group: '控制台',

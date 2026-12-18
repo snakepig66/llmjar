@@ -77,6 +77,11 @@ export function sellerErrorMessage(error: unknown): string {
   }
   if (match(raw, ['already listed', 'duplicate key'])) return errors.duplicateKey
   if (match(raw, ['payout account is not bound'])) return errors.payoutAccountRequired
+  if (match(raw, ['payout_channel', 'payout channel must be'])) return errors.payoutChannel
+  if (match(raw, ['payout_network', 'payout network'])) return errors.payoutNetwork
+  if (match(raw, ['valid address', 'payout_account is invalid', 'payout account is invalid'])) {
+    return errors.payoutAddress
+  }
   if (match(raw, ['platform self-operated'])) return errors.officialSelfOperated
   if (match(raw, ['seller is not active', 'not active'])) return errors.notActive
   if (match(raw, ['vendor is not whitelisted', 'not whitelisted'])) return errors.vendorUnknown

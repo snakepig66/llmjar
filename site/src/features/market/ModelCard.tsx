@@ -75,7 +75,7 @@ export function ModelCard({
       )}
     >
       <div>
-        {/* Header: Logo, Model Name, Copy Icon, Capabilities */}
+        {/* Header: Logo, Model Name, Copy Icon */}
         <div className="flex items-start justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2.5">
             <ModelLogoMark model={model.model} logo={logo} />
@@ -89,7 +89,6 @@ export function ModelCard({
             </Link>
             <CopyModelButton model={model.model} />
           </div>
-          <CapabilityBadges model={model.model} capabilities={model.capabilities} />
         </div>
 
         {/* Subtitle: Vendor + trust signals */}
@@ -101,6 +100,11 @@ export function ModelCard({
             </span>
           ) : null}
         </p>
+        <CapabilityBadges
+          model={model.model}
+          capabilities={model.capabilities}
+          className="mt-2"
+        />
 
         {/* Pricing Rows */}
         <div className="mt-4">
