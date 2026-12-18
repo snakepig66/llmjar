@@ -1222,6 +1222,8 @@ console.log(response.choices[0].message.content)
       colModels: '模型',
       colResponseTime: '响应',
       colActions: '操作',
+      lastTested: '最后测试',
+      moreActions: '更多操作',
       modelsUnit: '个模型',
       clickToDisable: '点击停用',
       clickToEnable: '点击启用',

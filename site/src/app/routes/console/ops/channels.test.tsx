@@ -145,4 +145,14 @@ describe('native ops channels page', () => {
     expect(screen.getAllByText('启用').length).toBeGreaterThan(0)
     expect(screen.getByText('新建渠道')).toBeTruthy()
   })
+
+  it('renders channels as cards instead of a table', async () => {
+    renderChannels()
+
+    await screen.findByText('OpenAI 主渠道')
+    expect(screen.getAllByTestId('channel-card')).toHaveLength(2)
+    expect(screen.queryByRole('table')).toBeNull()
+    expect(screen.getAllByRole('switch')).toHaveLength(2)
+    expect(screen.getAllByRole('button', { name: '更多操作' })).toHaveLength(2)
+  })
 })

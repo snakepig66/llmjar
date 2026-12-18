@@ -12,23 +12,22 @@ import {
   testChannel,
   updateChannel,
   updateChannelStatus,
+  type Channel,
   type ChannelInput,
 } from '@/features/admin/channels-api'
-import { ErrorBlock, TableSkeleton } from '@/features/admin/components'
+import { ErrorBlock } from '@/features/admin/components'
 import { cn } from '@/lib/cn'
+import { formatDateTime } from '@/lib/time'
 import {
   Button,
   Drawer,
+  DropdownMenu,
   Empty,
   Input,
   PageHeader,
   Pagination,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeaderCell,
-  TableRow,
+  Skeleton,
+  Switch,
   Tag,
   useToast,
 } from '@/ui'
@@ -133,6 +132,18 @@ function OpsChannelsPage() {
       <PageHeader title={text.title} lead={text.lead} />
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
+        <label className="inline-flex cursor-pointer items-center gap-2 text-meta text-ink-2 select-none">
+          <input
+            type="checkbox"
+            className="h-4 w-4 accent-brand"
+            aria-label={text.selectAll}
+            checked={allChecked}
+            onChange={() => {
+              setSelected(allChecked ? new Set() : new Set(items.map((row) => row.id)))
+            }}
+          />
+          {text.selectAll}
+        </label>
         <Input
           className="w-64"
           placeholder={text.filterKeyword}
@@ -182,111 +193,52 @@ function OpsChannelsPage() {
       </div>
 
       {listQuery.isPending ? (
-        <TableSkeleton rows={8} />
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {Array.from({ length: 6 }).map((_, index) => (
+            <div key={index} className="rounded-2xl border border-line bg-surface p-5">
+              <Skeleton className="h-5 w-32" />
+              <Skeleton className="mt-2 h-3 w-20" />
+              <div className="mt-4 grid grid-cols-3 gap-3">
+                <Skeleton className="h-9 w-full" />
+                <Skeleton className="h-9 w-full" />
+                <Skeleton className="h-9 w-full" />
+              </div>
+              <Skeleton className="mt-4 h-8 w-full" />
+            </div>
+          ))}
+        </div>
       ) : listQuery.isError ? (
         <ErrorBlock error={listQuery.error} onRetry={() => void listQuery.refetch()} />
       ) : items.length === 0 ? (
         <Empty reason={text.empty} />
       ) : (
-        <div className="glass overflow-x-auto">
-          <Table>
-            <TableHead>
-              <TableRow>
-                <TableHeaderCell className="w-8">
-                  <input
-                    type="checkbox"
-                    aria-label={text.selectAll}
-                    checked={allChecked}
-                    onChange={() => {
-                      setSelected(allChecked ? new Set() : new Set(items.map((row) => row.id)))
-                    }}
-                  />
-                </TableHeaderCell>
-                <TableHeaderCell>{text.colId}</TableHeaderCell>
-                <TableHeaderCell>{text.colName}</TableHeaderCell>
-                <TableHeaderCell>{text.colType}</TableHeaderCell>
-                <TableHeaderCell>{text.colStatus}</TableHeaderCell>
-                <TableHeaderCell>{text.colGroup}</TableHeaderCell>
-                <TableHeaderCell>{text.colModels}</TableHeaderCell>
-                <TableHeaderCell numeric>{text.colResponseTime}</TableHeaderCell>
-                <TableHeaderCell>{text.colActions}</TableHeaderCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {items.map((row) => {
-                const meta = statusMeta(row.status)
-                const enabled = row.status === STATUS_ENABLED
-                return (
-                  <TableRow key={row.id}>
-                    <TableCell>
-                      <input
-                        type="checkbox"
-                        aria-label={`${text.selectRow} ${row.id}`}
-                        checked={selected.has(row.id)}
-                        onChange={() => {
-                          setSelected((prev) => {
-                            const next = new Set(prev)
-                            if (next.has(row.id)) next.delete(row.id)
-                            else next.add(row.id)
-                            return next
-                          })
-                        }}
-                      />
-                    </TableCell>
-                    <TableCell numeric className="tabular-nums">{row.id}</TableCell>
-                    <TableCell>
-                      <span className="font-medium text-ink">{row.name}</span>
-                      {row.remark ? <span className="ml-1 text-caption text-ink-3">{row.remark}</span> : null}
-                    </TableCell>
-                    <TableCell>
-                      <Tag tone="neutral">{channelTypeLabel(row.type)}</Tag>
-                    </TableCell>
-                    <TableCell>
-                      <button
-                        type="button"
-                        className="text-left"
-                        title={enabled ? text.clickToDisable : text.clickToEnable}
-                        onClick={() =>
-                          toggleStatus.mutate({
-                            id: row.id,
-                            status: enabled ? STATUS_MANUAL_DISABLED : STATUS_ENABLED,
-                          })
-                        }
-                      >
-                        <Tag tone={meta.tone}>{meta.label}</Tag>
-                      </button>
-                    </TableCell>
-                    <TableCell>{row.group || 'default'}</TableCell>
-                    <TableCell>
-                      <span className="block max-w-40 truncate text-meta text-ink-3" title={row.models}>
-                        {row.models.split(',').filter(Boolean).length} {text.modelsUnit}
-                      </span>
-                    </TableCell>
-                    <TableCell numeric className="tabular-nums">
-                      {row.response_time > 0 ? `${(row.response_time / 1000).toFixed(1)}s` : '—'}
-                    </TableCell>
-                    <TableCell>
-                      <span className="flex items-center gap-2">
-                        <TestButton id={row.id} />
-                        <button type="button" className="text-meta text-brand-ink hover:underline" onClick={() => setEditing(row.id)}>
-                          {text.edit}
-                        </button>
-                        <button
-                          type="button"
-                          className="text-meta text-danger hover:underline"
-                          onClick={() => {
-                            if (window.confirm(text.deleteConfirm(row.name))) removeChannel.mutate(row.id)
-                          }}
-                        >
-                          {text.delete}
-                        </button>
-                      </span>
-                    </TableCell>
-                  </TableRow>
-                )
-              })}
-            </TableBody>
-          </Table>
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {items.map((row) => (
+            <ChannelCard
+              key={row.id}
+              row={row}
+              selected={selected.has(row.id)}
+              onSelect={(checked) => {
+                setSelected((prev) => {
+                  const next = new Set(prev)
+                  if (checked) next.add(row.id)
+                  else next.delete(row.id)
+                  return next
+                })
+              }}
+              toggling={toggleStatus.isPending && toggleStatus.variables?.id === row.id}
+              onToggle={(next) =>
+                toggleStatus.mutate({
+                  id: row.id,
+                  status: next ? STATUS_ENABLED : STATUS_MANUAL_DISABLED,
+                })
+              }
+              onEdit={() => setEditing(row.id)}
+              onDelete={() => {
+                if (window.confirm(text.deleteConfirm(row.name))) removeChannel.mutate(row.id)
+              }}
+            />
+          ))}
         </div>
       )}
 
@@ -310,29 +262,132 @@ function OpsChannelsPage() {
   )
 }
 
-function TestButton({ id }: { id: number }) {
+function ChannelCard({
+  row,
+  selected,
+  onSelect,
+  toggling,
+  onToggle,
+  onEdit,
+  onDelete,
+}: {
+  row: Channel
+  selected: boolean
+  onSelect: (checked: boolean) => void
+  toggling: boolean
+  onToggle: (next: boolean) => void
+  onEdit: () => void
+  onDelete: () => void
+}) {
   const toast = useToast()
   const [testing, setTesting] = useState(false)
+  const meta = statusMeta(row.status)
+  const enabled = row.status === STATUS_ENABLED
+  const modelCount = row.models.split(',').filter(Boolean).length
+
+  function runTest() {
+    setTesting(true)
+    testChannel(row.id)
+      .then((result) => {
+        if (result.success) {
+          toast.show({ title: text.testOk, tone: 'success' })
+        } else {
+          toast.show({ title: `${text.testFailed}: ${result.message}`, tone: 'error' })
+        }
+      })
+      .finally(() => setTesting(false))
+  }
+
   return (
-    <button
-      type="button"
-      disabled={testing}
-      className="text-meta text-brand-ink hover:underline disabled:opacity-50"
-      onClick={() => {
-        setTesting(true)
-        testChannel(id)
-          .then((result) => {
-            if (result.success) {
-              toast.show({ title: text.testOk, tone: 'success' })
-            } else {
-              toast.show({ title: `${text.testFailed}: ${result.message}`, tone: 'error' })
-            }
-          })
-          .finally(() => setTesting(false))
-      }}
+    <article
+      data-testid="channel-card"
+      data-state={selected ? 'selected' : undefined}
+      className={cn(
+        'flex min-w-0 flex-col rounded-2xl border border-line bg-surface p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-[transform,box-shadow,border-color] duration-200 hover:-translate-y-0.5 hover:border-brand/35 hover:shadow-[0_14px_34px_-14px_rgba(59,91,255,0.18)]',
+        selected && 'border-brand ring-2 ring-brand/25',
+      )}
     >
-      {testing ? text.testing : text.test}
-    </button>
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 items-start gap-2.5">
+          <input
+            type="checkbox"
+            className="mt-1 h-4 w-4 shrink-0 accent-brand"
+            aria-label={`${text.selectRow} ${row.id}`}
+            checked={selected}
+            onChange={(event) => onSelect(event.target.checked)}
+          />
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <h3 className="truncate text-title font-semibold leading-snug text-ink" title={row.name}>
+                {row.name}
+              </h3>
+              <span className="text-caption tabular-nums text-ink-3">#{row.id}</span>
+            </div>
+            <div className="mt-1 flex flex-wrap items-center gap-1.5">
+              <Tag tone="neutral">{channelTypeLabel(row.type)}</Tag>
+              <Tag tone="neutral">{row.group || 'default'}</Tag>
+              {row.remark ? <span className="truncate text-caption text-ink-3">{row.remark}</span> : null}
+            </div>
+          </div>
+        </div>
+        <Tag tone={meta.tone} dot>{meta.label}</Tag>
+      </div>
+
+      <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 rounded-xl border border-line/60 bg-bg-soft/40 px-3.5 py-3 text-meta sm:grid-cols-3">
+        <div>
+          <dt className="text-caption text-ink-3">{text.fieldPriority}</dt>
+          <dd className="mt-0.5 font-mono tabular-nums text-ink">{row.priority}</dd>
+        </div>
+        <div>
+          <dt className="text-caption text-ink-3">{text.fieldWeight}</dt>
+          <dd className="mt-0.5 font-mono tabular-nums text-ink">{row.weight}</dd>
+        </div>
+        <div>
+          <dt className="text-caption text-ink-3">{text.colResponseTime}</dt>
+          <dd className="mt-0.5 font-mono tabular-nums text-ink">
+            {row.response_time > 0 ? `${(row.response_time / 1000).toFixed(1)}s` : '—'}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-caption text-ink-3">{text.colModels}</dt>
+          <dd className="mt-0.5 text-ink" title={row.models}>
+            {modelCount} {text.modelsUnit}
+          </dd>
+        </div>
+        <div className="col-span-2">
+          <dt className="text-caption text-ink-3">{text.lastTested}</dt>
+          <dd className="mt-0.5 tabular-nums text-ink">
+            {row.test_time > 0 ? formatDateTime(row.test_time) : '—'}
+          </dd>
+        </div>
+      </dl>
+
+      <div className="mt-4 flex items-center justify-between gap-2 border-t border-line pt-3">
+        <label className="inline-flex items-center gap-2 text-meta text-ink-2">
+          <Switch
+            checked={enabled}
+            loading={toggling}
+            onCheckedChange={onToggle}
+            aria-label={enabled ? text.clickToDisable : text.clickToEnable}
+          />
+          <span>{enabled ? text.statusEnabled : meta.label}</span>
+        </label>
+        <DropdownMenu
+          align="end"
+          menuLabel={text.moreActions}
+          items={[
+            { key: 'test', label: testing ? text.testing : text.test, disabled: testing, onSelect: runTest },
+            { key: 'edit', label: text.edit, onSelect: onEdit },
+            { key: 'delete', label: text.delete, danger: true, onSelect: onDelete },
+          ]}
+          trigger={
+            <Button variant="ghost" size="sm" className="rounded-full px-2.5" aria-label={text.moreActions}>
+              ⋯
+            </Button>
+          }
+        />
+      </div>
+    </article>
   )
 }
 
