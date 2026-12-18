@@ -267,6 +267,8 @@ const poolVerifyPrompt = "请逐字复述下面这段文字，不要改写、不
 // function calling, search = hosted/built-in web search, cache = prompt
 // caching. Only documented capabilities are tagged; see
 // legacyModelPoolCapabilities for the simpler tags earlier seeds wrote.
+// The Bailian embedding models carry only the embedding tag; their seeded
+// price books are input-only (no output or cache price).
 var modelPoolSeeds = []ModelPool{
 	{Name: "deepseek-flash", OriginVendor: "deepseek", ContextLength: 131072,
 		Capabilities: `["text","reasoning","vision","tools","search","cache"]`, Aliases: `["DeepSeek-Flash"]`,
@@ -325,6 +327,12 @@ var modelPoolSeeds = []ModelPool{
 	{Name: "qwen3.8-flash", OriginVendor: "aliyun-bailian", ContextLength: 1000000,
 		Capabilities: `["text","reasoning","vision","video","tools","search","cache"]`, Aliases: `["Qwen3.8-Flash"]`,
 		VerifyPrompt: poolVerifyPrompt, Status: PoolStatusActive},
+	{Name: "text-embedding-v4", OriginVendor: "aliyun-bailian", ContextLength: 8192,
+		Capabilities: `["embedding"]`, Aliases: `["Text-Embedding-V4"]`,
+		VerifyPrompt: poolVerifyPrompt, Status: PoolStatusActive},
+	{Name: "text-embedding-v3", OriginVendor: "aliyun-bailian", ContextLength: 8192,
+		Capabilities: `["embedding"]`, Aliases: `["Text-Embedding-V3"]`,
+		VerifyPrompt: poolVerifyPrompt, Status: PoolStatusActive},
 	{Name: "doubao-seed-evolving", OriginVendor: "volcengine-ark", ContextLength: 256000,
 		Capabilities: `["text","reasoning","vision","video","audio","tools","search","cache"]`, Aliases: `["Doubao_Seed_Evolving","Doubao-Seed-Evolving"]`,
 		VerifyPrompt: poolVerifyPrompt, Status: PoolStatusActive},
@@ -334,7 +342,8 @@ var modelPoolSeeds = []ModelPool{
 // before the seed tags were enriched. On startup a seeded model still holding
 // exactly its legacy set is upgraded to modelPoolSeeds; any other stored set
 // (for example one an operator edited) is left untouched. The map is keyed by
-// standard model name and only covers the 20 seeded models.
+// standard model name and covers the models seeded before capability
+// enrichment; the embedding seeds added later never had a legacy set.
 var legacyModelPoolCapabilities = map[string][]string{
 	"deepseek-flash":       {"text", "tools", "cache"},
 	"deepseek-v4-pro":      {"text", "tools", "cache"},
@@ -504,6 +513,10 @@ var poolChannelModelSeeds = []ChannelModel{
 		CoefficientMilli: 1000, Verified: true, FingerprintRatio: 1.0, Status: PoolStatusActive},
 	{ChannelSlug: "aliyun-bailian", UpstreamModel: "qwen3.8-flash", Model: "qwen3.8-flash",
 		CoefficientMilli: 1000, Verified: true, FingerprintRatio: 1.0, Status: PoolStatusActive},
+	{ChannelSlug: "aliyun-bailian", UpstreamModel: "text-embedding-v4", Model: "text-embedding-v4",
+		CoefficientMilli: 1000, Verified: true, FingerprintRatio: 1.0, Status: PoolStatusActive},
+	{ChannelSlug: "aliyun-bailian", UpstreamModel: "text-embedding-v3", Model: "text-embedding-v3",
+		CoefficientMilli: 1000, Verified: true, FingerprintRatio: 1.0, Status: PoolStatusActive},
 
 	{ChannelSlug: "volcengine-ark", UpstreamModel: "doubao-seed-evolving", Model: "doubao-seed-evolving",
 		CoefficientMilli: 1000, Verified: true, FingerprintRatio: 1.0, Status: PoolStatusActive},
@@ -519,8 +532,10 @@ var poolChannelModelSeeds = []ChannelModel{
 // SeedModelChannelPool idempotently writes the pool seeds and migrates legacy
 // data. Every step is safe to repeat:
 //
-//  1. seed models by Name, channels by Slug, qualifications by
-//     (ChannelSlug, UpstreamModel);
+//  1. insert each missing seed model by Name, channel by Slug and
+//     qualification by (ChannelSlug, UpstreamModel) — an existing row,
+//     including an operator-edited one, is never overwritten, so an existing
+//     deployment picks up newly added seed rows on restart;
 //  2. copy mp_channel_model_map rows into mp_channel_models;
 //  3. drop price-book duplicates under non-origin vendors when the price
 //     4-tuple is identical to the origin vendor row;
@@ -530,74 +545,56 @@ func SeedModelChannelPool(db *gorm.DB) error {
 	if db == nil {
 		return errors.New("marketplace: seed model channel pool: nil database")
 	}
-	var modelCount int64
-	if err := db.Model(&ModelPool{}).Count(&modelCount).Error; err != nil {
-		return fmt.Errorf("marketplace: seed model pool: %w", err)
-	}
-	if modelCount == 0 {
-		for i := range modelPoolSeeds {
-			seed := modelPoolSeeds[i]
-			var cnt int64
-			if err := db.Model(&ModelPool{}).Where("name = ?", seed.Name).Count(&cnt).Error; err != nil {
-				return fmt.Errorf("marketplace: seed model pool: %w", err)
-			}
-			if cnt > 0 {
-				continue
-			}
-			row := seed
-			row.EnablePlaza = true
-			if err := db.Create(&row).Error; err != nil {
-				return fmt.Errorf("marketplace: seed model pool: %w", err)
-			}
+	for i := range modelPoolSeeds {
+		seed := modelPoolSeeds[i]
+		var cnt int64
+		if err := db.Model(&ModelPool{}).Where("name = ?", seed.Name).Count(&cnt).Error; err != nil {
+			return fmt.Errorf("marketplace: seed model pool: %w", err)
+		}
+		if cnt > 0 {
+			continue
+		}
+		row := seed
+		row.EnablePlaza = true
+		if err := db.Create(&row).Error; err != nil {
+			return fmt.Errorf("marketplace: seed model pool: %w", err)
 		}
 	}
 	if err := upgradeModelPoolSeedCapabilities(db); err != nil {
 		return err
 	}
 
-	var channelCount int64
-	if err := db.Model(&ChannelPool{}).Count(&channelCount).Error; err != nil {
-		return fmt.Errorf("marketplace: seed channel pool: %w", err)
-	}
-	if channelCount == 0 {
-		for i := range channelPoolSeeds {
-			seed := channelPoolSeeds[i]
-			var cnt int64
-			if err := db.Model(&ChannelPool{}).Where("slug = ?", seed.Slug).Count(&cnt).Error; err != nil {
-				return fmt.Errorf("marketplace: seed channel pool: %w", err)
-			}
-			if cnt > 0 {
-				continue
-			}
-			row := seed
-			if err := db.Create(&row).Error; err != nil {
-				return fmt.Errorf("marketplace: seed channel pool: %w", err)
-			}
+	for i := range channelPoolSeeds {
+		seed := channelPoolSeeds[i]
+		var cnt int64
+		if err := db.Model(&ChannelPool{}).Where("slug = ?", seed.Slug).Count(&cnt).Error; err != nil {
+			return fmt.Errorf("marketplace: seed channel pool: %w", err)
+		}
+		if cnt > 0 {
+			continue
+		}
+		row := seed
+		if err := db.Create(&row).Error; err != nil {
+			return fmt.Errorf("marketplace: seed channel pool: %w", err)
 		}
 	}
 
-	var cmCount int64
-	if err := db.Model(&ChannelModel{}).Count(&cmCount).Error; err != nil {
-		return fmt.Errorf("marketplace: seed channel model pool: %w", err)
-	}
-	if cmCount == 0 {
-		for i := range poolChannelModelSeeds {
-			seed := poolChannelModelSeeds[i]
-			var cnt int64
-			// Either unique key being present means this slot is already taken.
-			if err := db.Model(&ChannelModel{}).
-				Where("(channel_slug = ? AND upstream_model = ?) OR (channel_slug = ? AND model = ?)",
-					seed.ChannelSlug, seed.UpstreamModel, seed.ChannelSlug, seed.Model).
-				Count(&cnt).Error; err != nil {
-				return fmt.Errorf("marketplace: seed channel model pool: %w", err)
-			}
-			if cnt > 0 {
-				continue
-			}
-			row := seed
-			if err := db.Create(&row).Error; err != nil {
-				return fmt.Errorf("marketplace: seed channel model pool: %w", err)
-			}
+	for i := range poolChannelModelSeeds {
+		seed := poolChannelModelSeeds[i]
+		var cnt int64
+		// Either unique key being present means this slot is already taken.
+		if err := db.Model(&ChannelModel{}).
+			Where("(channel_slug = ? AND upstream_model = ?) OR (channel_slug = ? AND model = ?)",
+				seed.ChannelSlug, seed.UpstreamModel, seed.ChannelSlug, seed.Model).
+			Count(&cnt).Error; err != nil {
+			return fmt.Errorf("marketplace: seed channel model pool: %w", err)
+		}
+		if cnt > 0 {
+			continue
+		}
+		row := seed
+		if err := db.Create(&row).Error; err != nil {
+			return fmt.Errorf("marketplace: seed channel model pool: %w", err)
 		}
 	}
 

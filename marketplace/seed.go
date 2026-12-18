@@ -69,6 +69,7 @@ func SeedPrices(db *gorm.DB) error {
 	//   https://help.aliyun.com/zh/model-studio/qwen3-7-plus
 	//   https://help.aliyun.com/zh/model-studio/qwen3-8-flash
 	//   https://www.volcengine.com/pricing?product=ark
+	//   https://help.aliyun.com/zh/model-studio/text-embedding-synchronous-api
 	//
 	// A missing per-token cache-write price (Zhipu free cache storage, Doubao
 	// hourly cache storage) is seeded as 0 so storage is never double-billed.
@@ -76,6 +77,14 @@ func SeedPrices(db *gorm.DB) error {
 	// rate. qwen3.7-plus and minimax-m3 publish context-tiered prices; the pool
 	// advertises the base tier (≤256k / ≤512k) and bills that row, so neither
 	// model can silently undercharge long-context requests.
+	//
+	// Alibaba Bailian embeddings (Beijing, fetched 2026-12-19): text-embedding-v4
+	// and text-embedding-v3 both cost ¥0.0005 per 1,000 input tokens = ¥0.5 per
+	// million input tokens, with a single-line limit of 8,192 tokens. The page
+	// prices input tokens only and publishes no output or cache read/write
+	// rate, so those buckets are seeded at 0 and the marketplace embeddings
+	// extractor bills input tokens only. The batch rate (¥0.00025/1K) is not
+	// used because the pool sells the synchronous endpoint.
 	catalogEffective := time.Date(2026, 10, 1, 0, 0, 0, 0, loc)
 	books = append(books,
 		PriceBook{Model: "kimi-k3.1-pro", Vendor: "moonshot", Tier: TierFlat, Version: 1,
@@ -136,6 +145,14 @@ func SeedPrices(db *gorm.DB) error {
 		PriceBook{Model: "qwen3.8-flash", Vendor: "aliyun-bailian", Tier: TierFlat, Version: 1,
 			InputMicroPerMTok: 800_000, OutputMicroPerMTok: 2_700_000,
 			CacheReadMicroPerMTok: 800_000, CacheWriteMicroPerMTok: 800_000,
+			EffectiveAt: catalogEffective},
+		PriceBook{Model: "text-embedding-v4", Vendor: "aliyun-bailian", Tier: TierFlat, Version: 1,
+			InputMicroPerMTok: 500_000, OutputMicroPerMTok: 0,
+			CacheReadMicroPerMTok: 0, CacheWriteMicroPerMTok: 0,
+			EffectiveAt: catalogEffective},
+		PriceBook{Model: "text-embedding-v3", Vendor: "aliyun-bailian", Tier: TierFlat, Version: 1,
+			InputMicroPerMTok: 500_000, OutputMicroPerMTok: 0,
+			CacheReadMicroPerMTok: 0, CacheWriteMicroPerMTok: 0,
 			EffectiveAt: catalogEffective},
 
 		PriceBook{Model: "doubao-seed-evolving", Vendor: "volcengine-ark", Tier: TierFlat, Version: 1,

@@ -5,6 +5,7 @@ package marketplace
 // api_admin_test.go).
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -77,8 +78,8 @@ func TestModelPoolMigrateAndSeedIdempotent(t *testing.T) {
 }
 
 // TestModelPoolCapabilitiesSeedAndLegacyUpgrade pins the capability tags of
-// the 20 seeded standard models and the compatibility rules for rows written
-// by earlier releases: a legacy set is upgraded on startup, an operator-edited
+// the seeded standard models and the compatibility rules for rows written by
+// earlier releases: a legacy set is upgraded on startup, an operator-edited
 // set is preserved, and legacy aliases/duplicates normalize on read.
 func TestModelPoolCapabilitiesSeedAndLegacyUpgrade(t *testing.T) {
 	db := newTestDB(t)
@@ -104,6 +105,8 @@ func TestModelPoolCapabilitiesSeedAndLegacyUpgrade(t *testing.T) {
 		"qwen3.8-max":          {CapabilityText, CapabilityReasoning, CapabilityVision, CapabilityVideo, CapabilityTools, CapabilitySearch, CapabilityCache},
 		"qwen3.7-plus":         {CapabilityText, CapabilityReasoning, CapabilityVision, CapabilityVideo, CapabilityTools, CapabilitySearch, CapabilityCache},
 		"qwen3.8-flash":        {CapabilityText, CapabilityReasoning, CapabilityVision, CapabilityVideo, CapabilityTools, CapabilitySearch, CapabilityCache},
+		"text-embedding-v4":    {CapabilityEmbedding},
+		"text-embedding-v3":    {CapabilityEmbedding},
 		"doubao-seed-evolving": {CapabilityText, CapabilityReasoning, CapabilityVision, CapabilityVideo, CapabilityAudio, CapabilityTools, CapabilitySearch, CapabilityCache},
 	}
 	require.Len(t, want, len(modelPoolSeeds), "every seeded model has an expected capability set")
@@ -482,6 +485,76 @@ func TestSeedCatalogCoversCommonModels(t *testing.T) {
 			assert.Equal(t, tc.model, qualified.UpstreamModel)
 		})
 	}
+}
+
+// TestSeedEmbeddingModelsAndUpgrade pins the Alibaba Bailian embedding seed
+// contract: a fresh database and an existing database seeded before these
+// models existed both end up with the models, input-only price books and
+// verified aliyun-bailian qualifications, while existing rows (including
+// operator edits) are never overwritten and a repeat seed is a no-op.
+func TestSeedEmbeddingModelsAndUpgrade(t *testing.T) {
+	db := newTestDB(t)
+	migrateAll(t, db)
+
+	embeddingModels := []string{"text-embedding-v4", "text-embedding-v3"}
+	// Simulate a database from before the embedding seeds: drop the new rows.
+	for _, model := range embeddingModels {
+		require.NoError(t, db.Where("name = ?", model).Delete(&ModelPool{}).Error)
+		require.NoError(t, db.Where("model = ?", model).Delete(&ChannelModel{}).Error)
+		require.NoError(t, db.Where("model = ? AND vendor = ?", model, "aliyun-bailian").
+			Delete(&PriceBook{}).Error)
+	}
+	// Operator edits written before the upgrade must survive the reseed.
+	require.NoError(t, db.Model(&ModelPool{}).Where("name = ?", "qwen3.8-max").
+		Updates(map[string]any{"context_length": 123456, "capabilities": `["text"]`}).Error)
+	require.NoError(t, db.Model(&PriceBook{}).
+		Where("model = ? AND vendor = ?", "qwen3.8-flash", "aliyun-bailian").
+		Updates(PriceBook{InputMicroPerMTok: 999}).Error)
+
+	require.NoError(t, SeedPrices(db))
+	require.NoError(t, SeedModelChannelPool(db))
+	require.NoError(t, SeedModelChannelPool(db), "the additive seed is idempotent")
+
+	embedEffective := shTime(2026, time.October, 1, 0, 0, 0)
+	for _, model := range embeddingModels {
+		row, ok := ModelPoolByName(db, model)
+		require.True(t, ok, "missing seeded embedding model %s", model)
+		assert.Equal(t, "aliyun-bailian", row.OriginVendor)
+		assert.EqualValues(t, 8192, row.ContextLength, "single-line input limit is 8,192 tokens")
+		assert.Equal(t, []string{CapabilityEmbedding}, parseModelCapabilities(row.Capabilities))
+		assert.Equal(t, PoolStatusActive, row.Status)
+		assert.NotEmpty(t, row.VerifyPrompt, "embedding fingerprints compare the shared prompt")
+
+		standard, ok := ModelPoolResolveAlias(db, strings.ToUpper(model))
+		require.True(t, ok, "standard names resolve case-insensitively")
+		assert.Equal(t, model, standard)
+
+		pb, err := PriceAt(db, model, "aliyun-bailian", TierFlat, shTime(2026, time.December, 19, 12, 0, 0))
+		require.NoError(t, err, "price book must cover %s", model)
+		assert.Equal(t, int64(1), pb.Version)
+		assert.EqualValues(t, 500_000, pb.InputMicroPerMTok, "¥0.5 per million input tokens = 500,000 微元/M")
+		assert.Zero(t, pb.OutputMicroPerMTok)
+		assert.Zero(t, pb.CacheReadMicroPerMTok)
+		assert.Zero(t, pb.CacheWriteMicroPerMTok)
+		assert.True(t, pb.EffectiveAt.Equal(embedEffective))
+
+		cm, ok := VerifiedChannelModelFor(db, "aliyun-bailian", model)
+		require.True(t, ok, "verified qualification must exist for %s", model)
+		assert.EqualValues(t, 1000, cm.CoefficientMilli)
+		assert.Equal(t, model, cm.UpstreamModel, "official upstream id is the standard name")
+	}
+	assert.EqualValues(t, len(modelPoolSeeds), countRows(t, db, &ModelPool{}),
+		"the reseed restores exactly the missing model rows")
+	assert.EqualValues(t, len(poolChannelModelSeeds), countRows(t, db, &ChannelModel{}),
+		"the reseed restores exactly the missing qualification rows")
+
+	edited, ok := ModelPoolByName(db, "qwen3.8-max")
+	require.True(t, ok)
+	assert.EqualValues(t, 123456, edited.ContextLength, "an existing model row is not overwritten")
+	assert.Equal(t, []string{CapabilityText}, parseModelCapabilities(edited.Capabilities))
+	pb, err := PriceAt(db, "qwen3.8-flash", "aliyun-bailian", TierFlat, shTime(2026, time.December, 19, 12, 0, 0))
+	require.NoError(t, err)
+	assert.EqualValues(t, 999, pb.InputMicroPerMTok, "an existing price row is not overwritten")
 }
 
 // TestHostedCloudSeedsStartUnverified pins the P0 seed rule: a cloud channel's

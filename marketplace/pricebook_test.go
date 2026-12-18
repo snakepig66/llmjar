@@ -179,6 +179,23 @@ func TestSeedPrices(t *testing.T) {
 			assert.True(t, p.EffectiveAt.Equal(toolEffective),
 				"%s effective_at %s, want %s", item, p.EffectiveAt, toolEffective)
 		}
+
+		// Alibaba Bailian embeddings (fetched 2026-12-19): ¥0.0005 per 1,000
+		// input tokens = ¥0.5 per million input tokens. No output or cache
+		// price is published, so those buckets stay 0 (input-only billing).
+		embedEffective := shTime(2026, time.October, 1, 0, 0, 0)
+		for _, model := range []string{"text-embedding-v4", "text-embedding-v3"} {
+			var pb PriceBook
+			require.NoError(t, db.Where("model = ? AND vendor = ? AND tier = ?", model, "aliyun-bailian", TierFlat).Take(&pb).Error,
+				"seeded embedding row %s", model)
+			assert.Equal(t, int64(1), pb.Version, "%s version", model)
+			assert.EqualValues(t, 500_000, pb.InputMicroPerMTok, "%s input", model)
+			assert.Zero(t, pb.OutputMicroPerMTok, "%s output", model)
+			assert.Zero(t, pb.CacheReadMicroPerMTok, "%s cache read", model)
+			assert.Zero(t, pb.CacheWriteMicroPerMTok, "%s cache write", model)
+			assert.True(t, pb.EffectiveAt.Equal(embedEffective),
+				"%s effective_at %s, want %s", model, pb.EffectiveAt, embedEffective)
+		}
 	})
 
 	t.Run("idempotent", func(t *testing.T) {
@@ -188,7 +205,7 @@ func TestSeedPrices(t *testing.T) {
 			return books, perCall
 		}
 		booksBefore, perCallBefore := countRows()
-		assert.Equal(t, int64(21), booksBefore, "2 deepseek flat + 4 copied cloud rows + 15 catalog rows (Kimi/GLM/MiniMax/Qwen/Doubao); tipig is not seeded (H8)")
+		assert.Equal(t, int64(23), booksBefore, "2 deepseek flat + 4 copied cloud rows + 17 catalog rows (Kimi/GLM/MiniMax/Qwen/Doubao + 2 Bailian embeddings); tipig is not seeded (H8)")
 		assert.Equal(t, int64(2), perCallBefore, "search + fetch")
 
 		require.NoError(t, SeedPrices(db), "a second run on the same database must succeed")
@@ -210,7 +227,7 @@ func TestSeedPricesTipigInjected(t *testing.T) {
 
 	var books int64
 	require.NoError(t, db.Model(&PriceBook{}).Count(&books).Error)
-	assert.Equal(t, int64(23), books, "21 catalog rows + 2 injected tipig flat rows")
+	assert.Equal(t, int64(25), books, "23 catalog rows + 2 injected tipig flat rows")
 
 	for _, model := range []string{"deepseek-v4.1-flash-1017", "deepseek-v4-pro-0813"} {
 		for _, tier := range []string{TierFlat} {

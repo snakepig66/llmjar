@@ -53,6 +53,53 @@ func TestQuoteFlat(t *testing.T) {
 	assert.Equal(t, res.TokenDebit+res.ToolDebit, res.TotalDebit)
 }
 
+// TestQuoteEmbeddingInputOnly pins the seeded Alibaba Bailian embedding price
+// books: input tokens cost ¥0.5/M (500,000 微元/M) and the output and cache
+// buckets are seeded at 0, so only the input usage can produce a charge.
+func TestQuoteEmbeddingInputOnly(t *testing.T) {
+	db, cal := newQuoteFixture(t)
+	at := shTime(2026, time.December, 19, 12, 0, 0)
+
+	for _, model := range []string{"text-embedding-v4", "text-embedding-v3"} {
+		t.Run(model, func(t *testing.T) {
+			res, err := Quote(db, cal, QuoteInput{
+				Model: model, Vendor: "aliyun-bailian", OriginVendor: "aliyun-bailian",
+				MultiplierMilli: 1000, At: at,
+				InputTokens: 1_000_000, OutputTokens: 1_000_000,
+				CacheReadTokens: 1_000_000, CacheWriteTokens: 1_000_000,
+			})
+			require.NoError(t, err)
+			assert.Equal(t, TierFlat, res.Tier)
+			assert.Equal(t, int64(1), res.PriceVersion)
+			assert.Equal(t, int64(1000), res.MultiplierMilli)
+			// 1M input × 500,000 微元/M = 500,000 微元; output/cache add nothing.
+			assert.Equal(t, Micro(500_000), res.TokenDebit)
+			assert.Equal(t, Micro(0), res.ToolDebit)
+			assert.Equal(t, Micro(500_000), res.TotalDebit)
+			assert.Equal(t, Micro(500_000), res.OfficialCost)
+
+			// Output and cache usage alone never produce a charge.
+			res, err = Quote(db, cal, QuoteInput{
+				Model: model, Vendor: "aliyun-bailian", OriginVendor: "aliyun-bailian",
+				MultiplierMilli: 1000, At: at,
+				OutputTokens: 1_000_000, CacheReadTokens: 1_000_000, CacheWriteTokens: 1_000_000,
+			})
+			require.NoError(t, err)
+			assert.Zero(t, res.TokenDebit, "embeddings have no output or cache charge")
+			assert.Zero(t, res.TotalDebit)
+
+			// The multiplier applies to the input bucket like any other model.
+			res, err = Quote(db, cal, QuoteInput{
+				Model: model, Vendor: "aliyun-bailian", OriginVendor: "aliyun-bailian",
+				MultiplierMilli: 500, At: at, InputTokens: 1_000_000,
+			})
+			require.NoError(t, err)
+			assert.Equal(t, Micro(250_000), res.TokenDebit)
+			assert.Equal(t, Micro(500_000), res.OfficialCost)
+		})
+	}
+}
+
 func TestQuoteNoSplitAcrossTiers(t *testing.T) {
 	db, cal := newQuoteFixture(t)
 
