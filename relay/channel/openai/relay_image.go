@@ -10,6 +10,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/logger"
+	"github.com/QuantumNous/new-api/marketplace"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/relaykit/dto"
@@ -41,7 +42,11 @@ func OpenaiImageHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.
 		return nil, types.WithOpenAIError(*oaiError, resp.StatusCode)
 	}
 
-	info.UpdateImageCount(openaiImageResponseCount(responseBody))
+	deliveredImages := openaiImageResponseCount(responseBody)
+	info.UpdateImageCount(deliveredImages)
+	// MP-HOOK: marketplace image settlement bills the delivered quantity; pass
+	// the raw count (including 0 for an empty response) to the session.
+	marketplace.ObserveImageDelivery(c, deliveredImages)
 
 	// 写入新的 response body
 	service.IOCopyBytesGracefully(c, resp, responseBody)
@@ -188,7 +193,15 @@ func OpenaiImageStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp 
 			info.StreamStatus.EndReason == relaycommon.StreamEndReasonEOF
 		if upstreamFinished || completedImages > int64(info.RequestedImageCount()) {
 			info.UpdateImageCount(completedImages)
+			marketplace.ObserveImageDelivery(c, completedImages)
+		} else {
+			// MP-HOOK: a client abort must not reduce the billable quantity
+			// below the requested images (billing.md); the marketplace settles
+			// on this observed count.
+			marketplace.ObserveImageDelivery(c, int64(info.RequestedImageCount()))
 		}
+	} else {
+		marketplace.ObserveImageDelivery(c, completedImages)
 	}
 	return usage, nil
 }
@@ -278,7 +291,11 @@ func openaiImageJSONAsStreamHandler(c *gin.Context, info *relaycommon.RelayInfo,
 	normalizeOpenAIUsage(&usageResp.Usage)
 	applyUsagePostProcessing(info, &usageResp.Usage, responseBody)
 
-	info.UpdateImageCount(openaiImageResponseCount(responseBody))
+	deliveredImages := openaiImageResponseCount(responseBody)
+	info.UpdateImageCount(deliveredImages)
+	// MP-HOOK: marketplace image settlement bills the delivered quantity; pass
+	// the raw count (including 0 for an empty payload) to the session.
+	marketplace.ObserveImageDelivery(c, deliveredImages)
 
 	helper.SetEventStreamHeaders(c)
 	c.Status(http.StatusOK)

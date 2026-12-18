@@ -666,6 +666,8 @@ func TestChannelEndpointBasesInputOnlyEndpoints(t *testing.T) {
 		relayconstant.EndpointOpenAIResponses,
 		relayconstant.EndpointOpenAIEmbeddings,
 		relayconstant.EndpointOpenAIRerank,
+		relayconstant.EndpointOpenAIImageGeneration,
+		relayconstant.EndpointOpenAIImageEdit,
 		relayconstant.EndpointAnthropicMessages,
 	} {
 		assert.True(t, chatAndAnthropic.ServesEndpoint(kind), "a chat base serves %s", kind)
@@ -680,17 +682,23 @@ func TestChannelEndpointBasesInputOnlyEndpoints(t *testing.T) {
 	messagesOnly := ParseChannelEndpointBases(`{"anthropic":"https://api.example.com/anthropic"}`)
 	assert.False(t, messagesOnly.ServesEndpoint(relayconstant.EndpointOpenAIEmbeddings))
 	assert.False(t, messagesOnly.ServesEndpoint(relayconstant.EndpointOpenAIRerank))
+	assert.False(t, messagesOnly.ServesEndpoint(relayconstant.EndpointOpenAIImageGeneration),
+		"images use the OpenAI-compatible base, not the Anthropic base")
+	assert.False(t, messagesOnly.ServesEndpoint(relayconstant.EndpointOpenAIImageEdit))
 
 	rerankOnly := ParseChannelEndpointBases(`{"openai_rerank":"https://rerank.example.com"}`)
 	assert.True(t, rerankOnly.ServesEndpoint(relayconstant.EndpointOpenAIRerank))
 	assert.False(t, rerankOnly.ServesEndpoint(relayconstant.EndpointOpenAIChat))
 	assert.False(t, rerankOnly.ServesEndpoint(relayconstant.EndpointOpenAIEmbeddings),
 		"the embeddings base falls back only to the chat base, not to rerank")
+	assert.False(t, rerankOnly.ServesEndpoint(relayconstant.EndpointOpenAIImageGeneration),
+		"the images base falls back only to the chat base, not to rerank")
 
 	legacyEmpty := ParseChannelEndpointBases(`{}`)
 	assert.True(t, legacyEmpty.ServesEndpoint(relayconstant.EndpointOpenAIEmbeddings),
 		"rows written before the endpoint split stay unrestricted")
 	assert.True(t, legacyEmpty.ServesEndpoint(relayconstant.EndpointOpenAIRerank))
+	assert.True(t, legacyEmpty.ServesEndpoint(relayconstant.EndpointOpenAIImageGeneration))
 }
 
 // Gemini generateContent is converted to the OpenAI-compatible chat endpoint,

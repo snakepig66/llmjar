@@ -1081,6 +1081,11 @@ func (b ChannelEndpointBases) ServesEndpoint(kind relayconstant.EndpointKind) bo
 		return strings.TrimSpace(b.EmbeddingsBase()) != ""
 	case relayconstant.EndpointOpenAIRerank:
 		return strings.TrimSpace(b.RerankBase()) != ""
+	// MP-HOOK: image generation/editing use the channel's OpenAI-compatible
+	// base (openai / openai_chat) with a fixed images path; a channel with only
+	// an Anthropic base cannot serve them.
+	case relayconstant.EndpointOpenAIImageGeneration, relayconstant.EndpointOpenAIImageEdit:
+		return strings.TrimSpace(b.ChatBase()) != ""
 	case relayconstant.EndpointAnthropicMessages:
 		return strings.TrimSpace(b.MessagesBase()) != ""
 	case relayconstant.EndpointGeminiGenerateContent:

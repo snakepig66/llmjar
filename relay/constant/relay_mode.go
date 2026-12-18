@@ -165,9 +165,14 @@ const (
 	// MP-HOOK: embeddings and rerank are OpenAI-compatible input-only
 	// protocols. Both are appended here so the existing endpoint values stay
 	// unchanged.
-	EndpointOpenAIEmbeddings  EndpointKind = "openai_embeddings"
-	EndpointOpenAIRerank      EndpointKind = "openai_rerank"
-	EndpointAnthropicMessages EndpointKind = "anthropic_messages"
+	EndpointOpenAIEmbeddings EndpointKind = "openai_embeddings"
+	EndpointOpenAIRerank     EndpointKind = "openai_rerank"
+	// MP-HOOK: OpenAI-compatible image generation and editing are per-call
+	// protocols with fixed upstream paths. They are appended here so every
+	// existing endpoint value stays unchanged.
+	EndpointOpenAIImageGeneration EndpointKind = "openai_image_generation"
+	EndpointOpenAIImageEdit       EndpointKind = "openai_image_edit"
+	EndpointAnthropicMessages     EndpointKind = "anthropic_messages"
 	// MP-HOOK: Gemini native generateContent (and streamGenerateContent) is
 	// converted by the OpenAI-compatible channel adaptor, so its upstream is
 	// the OpenAI chat endpoint while the buyer keeps the Gemini protocol.
@@ -183,6 +188,10 @@ func EndpointPath(kind EndpointKind) string {
 		return "/v1/embeddings"
 	case EndpointOpenAIRerank:
 		return "/v1/rerank"
+	case EndpointOpenAIImageGeneration:
+		return "/v1/images/generations"
+	case EndpointOpenAIImageEdit:
+		return "/v1/images/edits"
 	case EndpointAnthropicMessages:
 		return "/v1/messages"
 	case EndpointGeminiGenerateContent:

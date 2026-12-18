@@ -68,6 +68,10 @@ const (
 	HopEventZeroOutput         = "zero_output"
 	HopEventStreamCut          = "stream_cut"
 	HopEventEarlyExit          = "early_exit"
+	// HopEventImageCount records the billable image quantity of a per-call image
+	// request. mp_requests has no image-count column, so this event is the
+	// request's audit trail for the quantity it was charged for.
+	HopEventImageCount = "image_count"
 	// HopEventSettleShortfall records that the buyer's balance could not cover
 	// the actual usage: the ledger charges the amount actually collected and
 	// the difference is this event's detail (H3).
@@ -151,9 +155,26 @@ type RelaySession struct {
 	maxOutputTokens int64
 	searchCap       int64
 	fetchCap        int64
-	preFreeze       QuoteResult
-	strippedTools   int
-	slotListingID   int64
+	// imageCount is the billable image quantity frozen for the current listing
+	// on a per-call image request. Retry re-quotes use it; the per-attempt
+	// PrepareImageBilling hook may refresh it when channel overrides change the
+	// outbound n.
+	imageCount int64
+	// imageDelivered is the quantity the last upstream image response actually
+	// delivered, observed by the OpenAI image handlers (0 is a real, recorded
+	// value: an empty response with no image payload). A reset at the start of
+	// every attempt makes observed=false mean "this attempt never reported one".
+	imageDelivered        int64
+	imageDeliveryObserved bool
+	// imageUsageInput/imageUsageOutput hold the token usage the upstream image
+	// response reported before ImageHelper's legacy zero-usage placeholders are
+	// applied; the request record shows these raw numbers for display only.
+	imageUsageInput    int64
+	imageUsageOutput   int64
+	imageUsageObserved bool
+	preFreeze          QuoteResult
+	strippedTools      int
+	slotListingID      int64
 	// slotGroupID is the P4 group whose aggregate concurrency slot this
 	// attempt holds. 0 means the listing is ungrouped; a group with no
 	// configured limit never holds state, so releasing is a harmless no-op.
@@ -331,6 +352,82 @@ func (s *RelaySession) StrippedTools() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.strippedTools
+}
+
+// ResetImageAttempt clears the delivered-image observation of a previous
+// attempt before the next OpenAI image call. The image adaptor reports the
+// delivered quantity through ObserveImageDelivery; the marketplace settlement
+// reads the last observation to bill the actual images (and to treat a
+// zero-payload response as empty). No-op for non-marketplace requests.
+func ResetImageAttempt(c *gin.Context) {
+	s := CurrentRelaySession(c)
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.imageDelivered = 0
+	s.imageDeliveryObserved = false
+	s.imageUsageInput = 0
+	s.imageUsageOutput = 0
+	s.imageUsageObserved = false
+	s.mu.Unlock()
+}
+
+// ObserveImageDelivery records the billable image quantity an upstream image
+// response delivered. The OpenAI image handlers derive it from the response
+// payloads (openaiImageResponseCount / completed stream events) and pass 0 for
+// a response with no image payload; an out-of-range value is ignored here just
+// like RelayInfo.UpdateImageCount ignores it, leaving the reserved quantity.
+// No-op for non-marketplace requests.
+func ObserveImageDelivery(c *gin.Context, count int64) {
+	s := CurrentRelaySession(c)
+	if s == nil || count < 0 || count > int64(dto.MaxImageN) {
+		return
+	}
+	s.mu.Lock()
+	s.imageDelivered = count
+	s.imageDeliveryObserved = true
+	s.mu.Unlock()
+}
+
+// imageDeliveryState returns the last observed image delivery and whether this
+// attempt reported one.
+func (s *RelaySession) imageDeliveryState() (int64, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.imageDelivered, s.imageDeliveryObserved
+}
+
+// ObserveImageUsage records the token usage an image response reported before
+// ImageHelper's zero-usage placeholder tokens are applied. Per-call image
+// billing ignores tokens; the request record keeps the raw reported counts for
+// display.
+func ObserveImageUsage(c *gin.Context, usage *dto.Usage) {
+	s := CurrentRelaySession(c)
+	if s == nil || usage == nil {
+		return
+	}
+	input := int64(usage.PromptTokens)
+	if input == 0 {
+		input = int64(usage.InputTokens)
+	}
+	output := int64(usage.CompletionTokens)
+	if output == 0 {
+		output = int64(usage.OutputTokens)
+	}
+	s.mu.Lock()
+	s.imageUsageInput = max(input, 0)
+	s.imageUsageOutput = max(output, 0)
+	s.imageUsageObserved = true
+	s.mu.Unlock()
+}
+
+// imageUsageState returns the raw reported image token usage and whether the
+// current attempt reported it.
+func (s *RelaySession) imageUsageState() (int64, int64, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.imageUsageInput, s.imageUsageOutput, s.imageUsageObserved
 }
 
 // addHop appends one retry-chain event. detail must never carry secrets.
@@ -524,14 +621,23 @@ var ErrModelNotAddedToKey = errors.New("model is not added to this key; add it t
 
 // isMarketplaceRelayPath reports whether the path is one of the protocols
 // marketplace v1 serves (§3.10: chat / responses / messages / embeddings /
-// rerank / Gemini generateContent).
+// rerank / images / Gemini generateContent).
 func isMarketplaceRelayPath(path string) bool {
 	switch path {
 	case "/v1/chat/completions", "/v1/completions", "/v1/responses", "/v1/messages",
-		"/v1/embeddings", "/v1/rerank":
+		"/v1/embeddings", "/v1/rerank",
+		"/v1/images/generations", "/v1/images/edits":
 		return true
 	}
 	return isGeminiGenerateContentPath(path)
+}
+
+// isImageEndpoint reports whether kind is one of the per-call OpenAI image
+// endpoints. Image requests are priced from ModelPool.PerCallPriceMicro and
+// settle on the image quantity, never on token usage.
+func isImageEndpoint(kind relayconstant.EndpointKind) bool {
+	return kind == relayconstant.EndpointOpenAIImageGeneration ||
+		kind == relayconstant.EndpointOpenAIImageEdit
 }
 
 // isGeminiGenerateContentPath reports whether path is the native Gemini
@@ -562,6 +668,10 @@ func endpointKindForPath(path string) relayconstant.EndpointKind {
 		return relayconstant.EndpointOpenAIRerank
 	case "/v1/messages":
 		return relayconstant.EndpointAnthropicMessages
+	case "/v1/images/generations":
+		return relayconstant.EndpointOpenAIImageGeneration
+	case "/v1/images/edits":
+		return relayconstant.EndpointOpenAIImageEdit
 	}
 	if isGeminiGenerateContentPath(path) {
 		return relayconstant.EndpointGeminiGenerateContent
@@ -1546,6 +1656,15 @@ func PrepareBilling(c *gin.Context, info *relaycommon.RelayInfo, estimateFn func
 	endpointKind := s.endpointKind
 	s.mu.Unlock()
 
+	// MP-HOOK: image generation/editing is a per-call protocol. It reserves
+	// requestedImages × the model pool's per-call price × multiplier ×
+	// coefficient, never the token estimate, and it must not run the chat
+	// max-output/tool/passthrough rewrite logic below. Settlement re-quotes the
+	// actual delivered image quantity through the same Quote function.
+	if isImageEndpoint(endpointKind) {
+		return s.prepareImageBilling(c, info, db, cal, listing, freezeAt)
+	}
+
 	meta := &types.TokenCountMeta{TokenType: types.TokenTypeTokenizer}
 	if info.Request != nil {
 		meta = info.Request.GetTokenCountMeta()
@@ -1679,6 +1798,188 @@ func PrepareBilling(c *gin.Context, info *relaycommon.RelayInfo, estimateFn func
 	s.mu.Unlock()
 	// P5-C: publish the freeze so an operator can enumerate and force-release a
 	// wedged request. s.requestID and s.buyerUserID are immutable.
+	DefaultSessionRegistry().Register(SessionEntry{
+		RequestID:   s.requestID,
+		ListingID:   listing.ID,
+		BuyerID:     s.buyerUserID,
+		TokenID:     s.tokenID,
+		Model:       s.model,
+		IsStream:    s.isStream,
+		FrozenMicro: int64(session.GetPreConsumedQuota()),
+		billing:     session,
+	})
+	return nil
+}
+
+// prepareImageBilling is the per-call pre-freeze path for image generation and
+// editing. It validates the requested image quantity against dto.MaxImageN,
+// requires the model pool to carry a positive PerCallPriceMicro (never falling
+// back to the token price book), quotes the requested quantity at the freeze
+// instant and opens the same BillingSession as every other marketplace request.
+//
+// The price-data fields it sets are used only by RelayInfo.UpdateImageCount and
+// ImageHelper's log line: UsePrice makes UpdateImageCount record the actual
+// delivered count in OtherRatios["n"], while the upstream token quota math that
+// would consume those fields is replaced by marketplace.SettleRelay.
+func (s *RelaySession) prepareImageBilling(c *gin.Context, info *relaycommon.RelayInfo, db *gorm.DB, cal *Calendar, listing Listing, freezeAt time.Time) *types.NewAPIError {
+	imageReq, ok := info.Request.(*dto.ImageRequest)
+	if !ok {
+		return types.NewErrorWithStatusCode(fmt.Errorf("invalid request type, expected dto.ImageRequest, got %T", info.Request), types.ErrorCodeInvalidRequest, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
+	}
+	count, err := imageReq.ImageCount(false)
+	if err != nil {
+		return types.NewErrorWithStatusCode(err, types.ErrorCodeInvalidRequest, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
+	}
+	if count < 1 || count > dto.MaxImageN {
+		return types.NewErrorWithStatusCode(fmt.Errorf("image_count must be an integer between 1 and %d", dto.MaxImageN), types.ErrorCodeInvalidRequest, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
+	}
+	if pool, ok := ModelPoolByName(db, s.model); !ok || pool.PerCallPriceMicro <= 0 {
+		common.SysError(common.LogText("marketplace: image model %s has no per-call price configured", s.model))
+		return types.NewError(errors.New("no covering price for this request"), types.ErrorCodeModelPriceError, types.ErrOptionWithStatusCode(http.StatusBadRequest), types.ErrOptionWithSkipRetry())
+	}
+	// A raw pass-through JSON body must carry the mapped upstream model id (and
+	// the user pseudonym); multipart edits are rebuilt by the adaptor, so the
+	// rewrite hook skips them and the mapped model is written there.
+	if apiErr := s.rewritePassthroughBody(c, info, listing, 0); apiErr != nil {
+		return apiErr
+	}
+	quote, qerr := PreFreezeImageQuoteForListing(db, cal, listing, s.model, int64(count), freezeAt)
+	if qerr != nil {
+		if errors.Is(qerr, ErrModelDisabled) {
+			return types.NewError(errors.New("model is disabled on this listing"), types.ErrorCodeGetChannelFailed, types.ErrOptionWithStatusCode(http.StatusServiceUnavailable), types.ErrOptionWithSkipRetry())
+		}
+		common.SysError(common.LogText("marketplace: image pre-freeze quote: %s", qerr.Error()))
+		return types.NewError(errors.New("no covering price for this request"), types.ErrorCodeModelPriceError, types.ErrOptionWithStatusCode(http.StatusBadRequest), types.ErrOptionWithSkipRetry())
+	}
+	session, qerr := NewBillingSessionWithPolicy(db, int64(s.buyerUserID), quote.TotalDebit,
+		!channelAllowsGift(db, listing.Vendor))
+	if errors.Is(qerr, ErrInsufficientBalance) {
+		return types.NewOpenAIError(ErrInsufficientBalancePublic, types.ErrorCodeInsufficientUserQuota, http.StatusPaymentRequired, types.ErrOptionWithSkipRetry())
+	}
+	if qerr != nil {
+		common.SysError(common.LogText("marketplace: open image billing session: %s", qerr.Error()))
+		return types.NewError(qerr, types.ErrorCodeModelPriceError, types.ErrOptionWithStatusCode(http.StatusServiceUnavailable), types.ErrOptionWithSkipRetry())
+	}
+	if terr := session.AttachToken(info.TokenId, info.TokenKey, info.TokenUnlimited, info.IsPlayground); terr != nil {
+		session.Refund(nil)
+		if errors.Is(terr, ErrTokenQuotaExceeded) {
+			return types.NewError(terr, types.ErrorCodePreConsumeTokenQuotaFailed, types.ErrOptionWithStatusCode(http.StatusForbidden), types.ErrOptionWithSkipRetry())
+		}
+		common.SysError(common.LogText("marketplace: attach image token: %s", terr.Error()))
+		return types.NewError(terr, types.ErrorCodePreConsumeTokenQuotaFailed, types.ErrOptionWithStatusCode(http.StatusForbidden), types.ErrOptionWithSkipRetry())
+	}
+	// MP-HOOK: fixed-price mode lets UpdateImageCount record the delivered
+	// image count; the token math that reads PriceData is overwritten by
+	// marketplace settlement in PostTextConsumeQuota.
+	info.PriceData.UsePrice = true
+	info.PriceData.AddOtherRatio("n", float64(count))
+	info.ImageRequestCount = count
+	info.FinalPreConsumedQuota = session.GetPreConsumedQuota()
+	info.Billing = session
+	s.mu.Lock()
+	s.billing = session
+	s.estInputTokens = 0
+	s.maxOutputTokens = 0
+	s.searchCap = 0
+	s.fetchCap = 0
+	s.imageCount = int64(count)
+	s.preFreeze = quote
+	s.mu.Unlock()
+	DefaultSessionRegistry().Register(SessionEntry{
+		RequestID:   s.requestID,
+		ListingID:   listing.ID,
+		BuyerID:     s.buyerUserID,
+		TokenID:     s.tokenID,
+		Model:       s.model,
+		IsStream:    s.isStream,
+		FrozenMicro: int64(session.GetPreConsumedQuota()),
+		billing:     session,
+	})
+	return nil
+}
+
+// PrepareImageBillingForAttempt is the MP-HOOK called by
+// service.PrepareImageBillingForRequest on a marketplace image request. The
+// marketplace owns the pre-freeze and settlement Quote, so the upstream
+// token/fixed-price reserve must never run on the session. This hook only
+// validates and refreshes the effective outbound image quantity for the current
+// attempt (channel parameter overrides can change n) and adjusts the existing
+// per-call freeze by the difference, at the original pricing instant.
+func PrepareImageBillingForAttempt(c *gin.Context, info *relaycommon.RelayInfo, count int) *types.NewAPIError {
+	s := CurrentRelaySession(c)
+	if s == nil || info == nil {
+		return nil
+	}
+	if count < 1 || count > dto.MaxImageN {
+		return types.NewErrorWithStatusCode(fmt.Errorf("image_count must be an integer between 1 and %d", dto.MaxImageN), types.ErrorCodeInvalidRequest, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
+	}
+	info.ImageRequestCount = count
+	info.PriceData.UsePrice = true
+	info.PriceData.AddOtherRatio("n", float64(count))
+	return s.syncImageQuantity(info, count)
+}
+
+// syncImageQuantity re-quotes the image request for count at the session's
+// freeze instant and adjusts the open BillingSession by the difference (Reserve
+// upward, RefundDelta downward). The listing, multiplier and pinned per-call
+// unit stay those captured by the last freeze; only the quantity changes.
+func (s *RelaySession) syncImageQuantity(info *relaycommon.RelayInfo, count int) *types.NewAPIError {
+	db, cal := relayState()
+	if db == nil || cal == nil {
+		return types.NewError(errors.New("marketplace is not initialized"), types.ErrorCodeModelPriceError, types.ErrOptionWithStatusCode(http.StatusServiceUnavailable), types.ErrOptionWithSkipRetry())
+	}
+	s.mu.Lock()
+	current := s.imageCount
+	listing := s.listing
+	freezeAt := s.freezeAt
+	pinnedImageUnit := s.preFreeze.PerCallPriceMicro
+	session := s.billing
+	s.mu.Unlock()
+	if session == nil {
+		if b, ok := info.Billing.(*BillingSession); ok {
+			session = b
+		}
+	}
+	if session == nil {
+		return types.NewError(errors.New("marketplace billing session missing"), types.ErrorCodeModelPriceError, types.ErrOptionWithStatusCode(http.StatusServiceUnavailable), types.ErrOptionWithSkipRetry())
+	}
+	if current == int64(count) {
+		info.FinalPreConsumedQuota = session.GetPreConsumedQuota()
+		return nil
+	}
+	quote, qerr := preFreezeImageQuoteForListing(db, cal, listing, s.model, int64(count), pinnedImageUnit, freezeAt)
+	if qerr != nil {
+		if errors.Is(qerr, ErrModelDisabled) {
+			return types.NewError(errors.New("model is disabled on this listing"), types.ErrorCodeGetChannelFailed, types.ErrOptionWithStatusCode(http.StatusServiceUnavailable), types.ErrOptionWithSkipRetry())
+		}
+		common.SysError(common.LogText("marketplace: image quantity re-quote: %s", qerr.Error()))
+		return types.NewError(errors.New("no covering price for this request"), types.ErrorCodeModelPriceError, types.ErrOptionWithStatusCode(http.StatusBadRequest), types.ErrOptionWithSkipRetry())
+	}
+	newTotal := int(quote.TotalDebit)
+	frozen := session.GetPreConsumedQuota()
+	switch {
+	case newTotal > frozen:
+		if rerr := session.Reserve(newTotal); rerr != nil {
+			if errors.Is(rerr, ErrInsufficientBalance) {
+				return types.NewOpenAIError(ErrInsufficientBalancePublic, types.ErrorCodeInsufficientUserQuota, http.StatusPaymentRequired, types.ErrOptionWithSkipRetry())
+			}
+			common.SysError(common.LogText("marketplace: image quantity reserve: %s", rerr.Error()))
+			return types.NewError(rerr, types.ErrorCodeModelPriceError, types.ErrOptionWithStatusCode(http.StatusServiceUnavailable), types.ErrOptionWithSkipRetry())
+		}
+	case newTotal < frozen:
+		// A failed release leaves the larger freeze in place; settlement
+		// refunds the difference so the buyer is never overcharged.
+		if rerr := session.RefundDelta(frozen - newTotal); rerr != nil {
+			common.SysError(common.LogText("marketplace: image quantity release difference: %s", rerr.Error()))
+		}
+	}
+	info.Billing = session
+	info.FinalPreConsumedQuota = session.GetPreConsumedQuota()
+	s.mu.Lock()
+	s.billing = session
+	s.imageCount = int64(count)
+	s.preFreeze = quote
+	s.mu.Unlock()
 	DefaultSessionRegistry().Register(SessionEntry{
 		RequestID:   s.requestID,
 		ListingID:   listing.ID,
@@ -1953,6 +2254,8 @@ func ReselectChannel(c *gin.Context, info *relaycommon.RelayInfo, setupFn func(*
 	maxOut := s.maxOutputTokens
 	searchCap := s.searchCap
 	fetchCap := s.fetchCap
+	imageCount := s.imageCount
+	pinnedImageUnit := s.preFreeze.PerCallPriceMicro
 	s.mu.Unlock()
 
 	// The new listing may map the model to a different upstream id, so the raw
@@ -1965,7 +2268,15 @@ func ReselectChannel(c *gin.Context, info *relaycommon.RelayInfo, setupFn func(*
 		}
 		return nil, apiErr
 	}
-	quote, err := PreFreezeQuoteForListing(db, cal, next, modelName, estInput, maxOut, searchCap, fetchCap, freezeAt)
+	var quote QuoteResult
+	if isImageEndpoint(endpointKind) {
+		if imageCount <= 0 {
+			imageCount = 1
+		}
+		quote, err = preFreezeImageQuoteForListing(db, cal, next, modelName, imageCount, pinnedImageUnit, freezeAt)
+	} else {
+		quote, err = PreFreezeQuoteForListing(db, cal, next, modelName, estInput, maxOut, searchCap, fetchCap, freezeAt)
+	}
 	if err != nil {
 		common.SysError(common.LogText("marketplace: re-freeze quote: %s", err.Error()))
 		s.releaseSlot()
@@ -2574,7 +2885,12 @@ func rewritePassthroughJSON(body []byte, in passthroughRewrite) ([]byte, error) 
 	// frames, output caps and OpenAI store flags are not part of their request
 	// body and must never be injected into it.
 	inputOnly := in.RelayFormat == types.RelayFormatEmbedding || in.RelayFormat == types.RelayFormatRerank
-	if in.ForceUpstreamStream && !inputOnly {
+	// MP-HOOK: the OpenAI Images protocol carries its own stream flag and has
+	// no stream_options / max_tokens fields; those chat-only writes must never
+	// be injected into an image body.
+	image := in.RelayFormat == types.RelayFormatOpenAIImage
+	chatBody := !inputOnly && !image
+	if in.ForceUpstreamStream && chatBody {
 		if out, err = sjson.SetBytes(out, "stream", true); err != nil {
 			return nil, err
 		}
@@ -2603,13 +2919,13 @@ func rewritePassthroughJSON(body []byte, in passthroughRewrite) ([]byte, error) 
 	// §3.7: a streaming chat request must ask for the usage frame, otherwise
 	// there is nothing to settle against. Responses and Messages carry usage
 	// natively.
-	if in.Stream && !inputOnly && in.RelayFormat != types.RelayFormatClaude &&
+	if in.Stream && chatBody && in.RelayFormat != types.RelayFormatClaude &&
 		in.RelayFormat != types.RelayFormatOpenAIResponses {
 		if out, err = sjson.SetBytes(out, "stream_options.include_usage", true); err != nil {
 			return nil, err
 		}
 	}
-	if in.MaxOutputTokens > 0 && !inputOnly {
+	if in.MaxOutputTokens > 0 && chatBody {
 		switch {
 		case in.RelayFormat == types.RelayFormatOpenAIResponses:
 			out, err = sjson.SetBytes(out, "max_output_tokens", in.MaxOutputTokens)
@@ -2625,7 +2941,16 @@ func rewritePassthroughJSON(body []byte, in passthroughRewrite) ([]byte, error) 
 			return nil, err
 		}
 	}
-	if in.ForceStoreFalse && !inputOnly {
+	if in.ForceStoreFalse && chatBody {
+		if out, err = sjson.SetBytes(out, "store", false); err != nil {
+			return nil, err
+		}
+	}
+	// MP-HOOK: the OpenAI Images request schema has no store parameter, so an
+	// official OpenAI image body must not gain one. A buyer-supplied store flag
+	// is still forced to false (privacy policy: the seller key must not retain
+	// buyer data).
+	if in.ForceStoreFalse && image && gjson.GetBytes(out, "store").Exists() {
 		if out, err = sjson.SetBytes(out, "store", false); err != nil {
 			return nil, err
 		}
@@ -2658,6 +2983,13 @@ func (s *RelaySession) rewritePassthroughBody(c *gin.Context, info *relaycommon.
 	// adaptor converts it to OpenAI chat and builds the model field itself.
 	if s.EndpointKind() == relayconstant.EndpointGeminiGenerateContent ||
 		info.RelayFormat == types.RelayFormatGemini {
+		return nil
+	}
+	// MP-HOOK: marketplace multipart image edits are rebuilt by the adaptor so
+	// the mapped upstream model id replaces the buyer's; there is no JSON body
+	// to rewrite. The ImageHelper seam forces conversion for this body form.
+	if s.EndpointKind() == relayconstant.EndpointOpenAIImageEdit &&
+		!strings.HasPrefix(c.GetHeader("Content-Type"), "application/json") {
 		return nil
 	}
 	db, _ := relayState()
@@ -2713,7 +3045,8 @@ func (s *RelaySession) rewritePassthroughBody(c *gin.Context, info *relaycommon.
 	forceStream := listing.Vendor == VendorWorkBuddy &&
 		info.RelayFormat != types.RelayFormatClaude &&
 		info.RelayFormat != types.RelayFormatEmbedding &&
-		info.RelayFormat != types.RelayFormatRerank
+		info.RelayFormat != types.RelayFormatRerank &&
+		!isImageEndpoint(s.EndpointKind())
 	stream := info.IsStream || forceStream
 	rewritten, err := rewritePassthroughJSON(body, passthroughRewrite{
 		UpstreamModel:       upstreamName,

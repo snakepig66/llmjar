@@ -721,6 +721,41 @@ func PreFreezeQuoteForListing(db *gorm.DB, cal *Calendar, listing Listing, model
 		estInputTokens, maxOutputTokens, searchCap, fetchCap, at)
 }
 
+// PreFreezeImageQuoteForListing prices a per-call image request for one listing
+// at the pricing instant at. It is the per-call counterpart of
+// PreFreezeQuoteForListing and follows the same P4 rules: a model disabled on
+// the listing is rejected, and the per-model multiplier override (when present)
+// replaces the listing-level multiplier. The charge is
+// imageCount × the model pool's per-call price × multiplier × channel
+// coefficient, rounded up once by Quote. The returned QuoteResult pins the
+// per-call unit price so settlement re-quotes the price that was frozen.
+func PreFreezeImageQuoteForListing(db *gorm.DB, cal *Calendar, listing Listing, modelName string, imageCount int64, at time.Time) (QuoteResult, error) {
+	return preFreezeImageQuoteForListing(db, cal, listing, modelName, imageCount, 0, at)
+}
+
+// preFreezeImageQuoteForListing is PreFreezeImageQuoteForListing with an
+// optional pinned per-call unit price. Retry and quantity re-quotes pass the
+// unit captured by the first pre-freeze so the whole request chain (including
+// every retry hop) prices at one per-call price even if an operator edits the
+// model pool mid-request; 0 looks the price up from the pool.
+func preFreezeImageQuoteForListing(db *gorm.DB, cal *Calendar, listing Listing, modelName string, imageCount, perCallPriceMicro int64, at time.Time) (QuoteResult, error) {
+	if listingModelDisabled(db, listing.ID, modelName) {
+		return QuoteResult{}, ErrModelDisabled
+	}
+	origin, coefficient := pricingContext(db, listing.Vendor, modelName)
+	return Quote(db, cal, QuoteInput{
+		Model:                modelName,
+		Vendor:               listing.Vendor,
+		OriginVendor:         origin,
+		CoefficientMilli:     coefficient,
+		MultiplierMilli:      listing.MultiplierMilli,
+		ModelMultiplierMilli: listingMultiplier(db, listing, modelName),
+		At:                   at,
+		ImageCount:           imageCount,
+		PerCallPriceMicro:    perCallPriceMicro,
+	})
+}
+
 // channelAllowsGift reports whether a listing's channel is an official
 // (platform-registered) channel, where gifted balance (redemption codes,
 // invitation transfers, admin grants) may be spent. Plan and seller-defined

@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/marketplace"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/dto"
@@ -17,6 +18,14 @@ import (
 // before each attempt, including channel retries and parameter overrides. The
 // client request body stays frozen; only the independent quantity is refreshed.
 func PrepareImageBillingForRequest(c *gin.Context, info *relaycommon.RelayInfo, count int) *types.NewAPIError {
+	// MP-HOOK: the marketplace has already pre-frozen and priced the image
+	// request through its per-call Quote; never run the upstream token/fixed
+	// price reserve (or a second reserve) on a marketplace session. The
+	// marketplace hook only validates the outbound quantity and adjusts the
+	// existing per-call freeze when a channel override changed n.
+	if marketplace.IsRelayRequest(c) {
+		return marketplace.PrepareImageBillingForAttempt(c, info, count)
+	}
 	if count < 1 || count > dto.MaxImageN {
 		return types.NewErrorWithStatusCode(fmt.Errorf("image_count must be an integer between 1 and %d", dto.MaxImageN), types.ErrorCodeInvalidRequest, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
 	}

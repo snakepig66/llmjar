@@ -60,6 +60,11 @@ func extractMarketplaceUsage(info *relaycommon.RelayInfo, usage *dto.Usage, kind
 		return extractEmbeddingMarketplaceUsage(info, usage)
 	case relayconstant.EndpointOpenAIRerank:
 		return extractRerankMarketplaceUsage(info, usage)
+	// MP-HOOK: image generation/editing is per-call billed; the token counts
+	// reported by the Images API are recorded for display only and never enter
+	// the per-call Quote.
+	case relayconstant.EndpointOpenAIImageGeneration, relayconstant.EndpointOpenAIImageEdit:
+		return extractImageMarketplaceUsage(usage)
 	// MP-HOOK: Gemini generateContent is relayed through the OpenAI-compatible
 	// chat endpoint, so the usage reaching settlement is canonical chat usage
 	// (prompt/completion totals with optional cache details); it bills the
@@ -75,6 +80,24 @@ func extractMarketplaceUsage(info *relaycommon.RelayInfo, usage *dto.Usage, kind
 			return extractResponsesMarketplaceUsage(usage)
 		}
 		return extractChatMarketplaceUsage(usage)
+	}
+}
+
+// extractImageMarketplaceUsage records the image tokens the upstream reported
+// (input/output totals only; per-call billing ignores cache splits) as display
+// data. A response with no usage reports zero tokens and is not marked
+// estimated: the pre-freeze never estimated image tokens.
+func extractImageMarketplaceUsage(usage *dto.Usage) marketplaceUsage {
+	if usage == nil {
+		return marketplaceUsage{}
+	}
+	input := int64(usage.PromptTokens)
+	if input == 0 {
+		input = int64(usage.InputTokens)
+	}
+	return marketplaceUsage{
+		inputTokens:  max(input, 0),
+		outputTokens: usageOutputTokens(usage),
 	}
 }
 
@@ -292,12 +315,53 @@ func zeroOutputFails(kind relayconstant.EndpointKind, usage *dto.Usage, u market
 	case relayconstant.EndpointOpenAIEmbeddings,
 		relayconstant.EndpointOpenAIRerank:
 		return usage == nil || u.inputTokens <= 0
+	// Per-call images do not bill token output: a zero-output-token rule would
+	// fail every image response that reports no usage. Empty image payloads are
+	// detected separately from the delivered image count.
+	case relayconstant.EndpointOpenAIImageGeneration,
+		relayconstant.EndpointOpenAIImageEdit:
+		return false
 	default:
 		// "" is the legacy /v1/completions path, billed like chat. Any other
 		// endpoint that reaches settlement keeps the conservative failure
 		// rule rather than apply an unpriced rule.
 		return true
 	}
+}
+
+// imageSettlementCount resolves the billable quantity of a per-call image
+// request. The image adaptor reports the delivered count (including 0 for a
+// payload-less response) through ObserveImageDelivery; when no observation
+// exists (for example a channel path that answered without the OpenAI image
+// handler) the refreshed request quantity or the recorded n ratio is used.
+// A delivered count above dto.MaxImageN is ignored (the observation itself
+// already ignores it), leaving the requested quantity in place.
+func (s *RelaySession) imageSettlementCount(info *relaycommon.RelayInfo) int64 {
+	delivered, observed := s.imageDeliveryState()
+	if observed {
+		if delivered > 0 && delivered <= int64(dto.MaxImageN) {
+			return delivered
+		}
+		// A valid zero observation is an empty response: nothing delivered.
+		return 0
+	}
+	if info == nil {
+		return 0
+	}
+	if info.BillingImageCount != nil {
+		if n := int64(*info.BillingImageCount); n >= 1 && n <= int64(dto.MaxImageN) {
+			return n
+		}
+	}
+	if count, ok := info.PriceData.OtherRatios()["n"]; ok && info.PriceData.UsePrice && count >= 1 && count <= dto.MaxImageN {
+		if n := int64(common.QuotaRound(count)); n >= 1 && n <= int64(dto.MaxImageN) {
+			return n
+		}
+	}
+	if n := int64(info.RequestedImageCount()); n >= 1 && n <= int64(dto.MaxImageN) {
+		return n
+	}
+	return 0
 }
 
 // SettleRelay is the settlement seam (§4.4 E), called once per request from
@@ -355,11 +419,32 @@ func SettleRelay(ctx *gin.Context, info *relaycommon.RelayInfo, usage *dto.Usage
 			kind = relayconstant.EndpointOpenAIRerank
 		case types.RelayFormatGemini:
 			kind = relayconstant.EndpointGeminiGenerateContent
+		case types.RelayFormatOpenAIImage:
+			if info.RelayMode == relayconstant.RelayModeImagesEdits {
+				kind = relayconstant.EndpointOpenAIImageEdit
+			} else {
+				kind = relayconstant.EndpointOpenAIImageGeneration
+			}
 		default:
 			kind = relayconstant.EndpointOpenAIChat
 		}
 	}
 	u := extractMarketplaceUsage(info, usage, kind)
+	// MP-HOOK: use the token usage the image handler saw before ImageHelper's
+	// zero-usage placeholders, so an image response that reported no usage
+	// records no tokens rather than the placeholder 1.
+	if isImageEndpoint(kind) {
+		if input, output, ok := s.imageUsageState(); ok {
+			u = marketplaceUsage{inputTokens: input, outputTokens: output}
+		}
+	}
+	// MP-HOOK: per-call images settle on the quantity the upstream delivered;
+	// the image adaptor reports it through ObserveImageDelivery. Zero means the
+	// response carried no image payload (empty response, §3.7).
+	imageBillable := int64(0)
+	if isImageEndpoint(kind) {
+		imageBillable = s.imageSettlementCount(info)
+	}
 
 	// §3.4: per-call counts come from the usage JSON only when they are
 	// readable (读到才计, 读不到则 0); inbound stripping (hook G) keeps
@@ -368,7 +453,7 @@ func SettleRelay(ctx *gin.Context, info *relaycommon.RelayInfo, usage *dto.Usage
 	// MP-HOOK: the Gemini generateContent conversion carries no hosted search
 	// tools to the OpenAI chat upstream, so no per-call server tool can be
 	// billed on this path even if a vendor reports server_tool_use.
-	if usage != nil && kind != relayconstant.EndpointGeminiGenerateContent {
+	if usage != nil && kind != relayconstant.EndpointGeminiGenerateContent && !isImageEndpoint(kind) {
 		if raw, err := common.Marshal(usage); err == nil {
 			searchCount, fetchCount, _ = ExtractServerToolCounts(raw)
 		}
@@ -379,7 +464,36 @@ func SettleRelay(ctx *gin.Context, info *relaycommon.RelayInfo, usage *dto.Usage
 
 	failed := zeroOutputFails(kind, usage, u)
 	failEvent := HopEventZeroOutput
-	if !failed {
+	if isImageEndpoint(kind) {
+		// MP-HOOK: an image response with no image payload is an empty
+		// response and is not charged (§3.7). Real image SSE streams may only
+		// lower/raise the count reported by completed events; a client abort
+		// must not reduce the charge below the requested quantity (billing.md)
+		// while a truncated/failed upstream stream fails and refunds.
+		if info != nil && info.IsStream && info.StreamStatus != nil {
+			switch info.StreamStatus.EndReason {
+			case relaycommon.StreamEndReasonClientGone, relaycommon.StreamEndReasonHandlerStop:
+				if requested := int64(info.RequestedImageCount()); imageBillable < requested {
+					imageBillable = requested
+				}
+			case relaycommon.StreamEndReasonTimeout,
+				relaycommon.StreamEndReasonScannerErr,
+				relaycommon.StreamEndReasonPanic,
+				relaycommon.StreamEndReasonPingFail:
+				// A stream that failed before finishing is truncated and is
+				// not charged. A bare EOF is different for images: billing.md
+				// treats done/eof as the upstream finishing the stream, so the
+				// completed-event count is trusted (a lower count is billed, a
+				// zero count still fails as an empty response).
+				failed = true
+				failEvent = HopEventStreamCut
+			}
+		}
+		if !failed && imageBillable <= 0 {
+			failed = true
+			failEvent = HopEventZeroOutput
+		}
+	} else if !failed {
 		// §10-1 暂定: 流式中途断开（客户端取消）不收费; §3.7: 截断的流判失
 		// 败. The upstream stream handler returns a (possibly estimated) usage
 		// and a nil error on these paths, so without this check they would be
@@ -401,6 +515,11 @@ func SettleRelay(ctx *gin.Context, info *relaycommon.RelayInfo, usage *dto.Usage
 				failEvent = HopEventStreamCut
 			}
 		}
+	}
+	if isImageEndpoint(kind) {
+		// mp_requests has no image-count column; the retry chain records the
+		// billable quantity the request was settled on.
+		s.addHop(HopEventImageCount, fmt.Sprintf("count=%d", imageBillable))
 	}
 	var quote QuoteResult
 	var quoteErr error
@@ -425,22 +544,40 @@ func SettleRelay(ctx *gin.Context, info *relaycommon.RelayInfo, usage *dto.Usage
 			if multiplier <= 0 {
 				multiplier = listingMultiplier(db, listing, s.model)
 			}
-			quote, quoteErr = Quote(db, cal, QuoteInput{
-				Model:                s.model,
-				Vendor:               listing.Vendor,
-				OriginVendor:         origin,
-				CoefficientMilli:     coefficient,
-				MultiplierMilli:      listing.MultiplierMilli,
-				ModelMultiplierMilli: multiplier,
-				// 整条请求（含重试链）用首次预冻结时刻重算 (§3.3/§4.3).
-				At:               freezeAt,
-				InputTokens:      u.inputTokens,
-				OutputTokens:     u.outputTokens,
-				CacheReadTokens:  u.cacheRead,
-				CacheWriteTokens: u.cacheWrite,
-				SearchCount:      searchCount,
-				FetchCount:       fetchCount,
-			})
+			if isImageEndpoint(kind) {
+				// Per-call image settlement: actual delivered quantity × the
+				// pinned per-call unit × effective multiplier × coefficient,
+				// re-quoted at the original freeze instant. Token/tool counts
+				// are deliberately not passed.
+				quote, quoteErr = Quote(db, cal, QuoteInput{
+					Model:                s.model,
+					Vendor:               listing.Vendor,
+					OriginVendor:         origin,
+					CoefficientMilli:     coefficient,
+					MultiplierMilli:      listing.MultiplierMilli,
+					ModelMultiplierMilli: multiplier,
+					At:                   freezeAt,
+					ImageCount:           imageBillable,
+					PerCallPriceMicro:    s.preFreeze.PerCallPriceMicro,
+				})
+			} else {
+				quote, quoteErr = Quote(db, cal, QuoteInput{
+					Model:                s.model,
+					Vendor:               listing.Vendor,
+					OriginVendor:         origin,
+					CoefficientMilli:     coefficient,
+					MultiplierMilli:      listing.MultiplierMilli,
+					ModelMultiplierMilli: multiplier,
+					// 整条请求（含重试链）用首次预冻结时刻重算 (§3.3/§4.3).
+					At:               freezeAt,
+					InputTokens:      u.inputTokens,
+					OutputTokens:     u.outputTokens,
+					CacheReadTokens:  u.cacheRead,
+					CacheWriteTokens: u.cacheWrite,
+					SearchCount:      searchCount,
+					FetchCount:       fetchCount,
+				})
+			}
 		}
 	}
 

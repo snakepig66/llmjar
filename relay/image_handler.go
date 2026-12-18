@@ -11,7 +11,9 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/logger"
+	"github.com/QuantumNous/new-api/marketplace"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
@@ -25,6 +27,9 @@ func ImageHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *type
 	info.InitChannelMeta(c)
 	info.BillingImageCount = nil
 	info.ImageRequestCount = 0
+	// MP-HOOK: clear the previous attempt's delivered-image observation; the
+	// marketplace image settlement reads this attempt's value.
+	marketplace.ResetImageAttempt(c)
 
 	imageReq, ok := info.Request.(*dto.ImageRequest)
 	if !ok {
@@ -54,7 +59,19 @@ func ImageHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *type
 	var requestBody io.Reader
 	var jsonData []byte
 
-	if model_setting.GetGlobalSettings().PassThroughRequestEnabled || info.ChannelSetting.PassThroughBodyEnabled {
+	passThrough := model_setting.GetGlobalSettings().PassThroughRequestEnabled || info.ChannelSetting.PassThroughBodyEnabled
+	// MP-HOOK: for marketplace images the pooled vendor decides pass-through;
+	// multipart edits are always rebuilt by the adaptor so the mapped upstream
+	// model id can replace the buyer's, and the platform-wide pass-through
+	// switch must not bypass the marketplace JSON body rewrite.
+	if marketplace.IsRelayRequest(c) {
+		passThrough = info.ChannelSetting.PassThroughBodyEnabled
+		if info.RelayMode == relayconstant.RelayModeImagesEdits &&
+			!strings.HasPrefix(c.GetHeader("Content-Type"), "application/json") {
+			passThrough = false
+		}
+	}
+	if passThrough {
 		storage, err := common.GetBodyStorage(c)
 		if err != nil {
 			return types.NewErrorWithStatusCode(err, types.ErrorCodeReadRequestBodyFailed, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
@@ -160,6 +177,12 @@ func ImageHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *type
 		// reset status code 重置状态码
 		service.ResetStatusCode(newAPIError, statusCodeMappingStr)
 		return newAPIError
+	}
+	// MP-HOOK: capture the upstream-reported image token usage before the legacy
+	// zero-usage placeholders below; per-call marketplace settlement records it
+	// for display without billing it.
+	if usageObj, ok := usage.(*dto.Usage); ok {
+		marketplace.ObserveImageUsage(c, usageObj)
 	}
 
 	// The log content shows the settled count: the count the handler derived

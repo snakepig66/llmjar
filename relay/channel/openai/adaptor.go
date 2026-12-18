@@ -196,6 +196,12 @@ func (a *Adaptor) GetRequestURL(info *relaycommon.RelayInfo) (string, error) {
 			return relayconstant.BuildEndpointURL(info.ChannelBaseUrl, relayconstant.EndpointOpenAIEmbeddings), nil
 		case relayconstant.RelayModeRerank:
 			return relayconstant.BuildEndpointURL(info.ChannelBaseUrl, relayconstant.EndpointOpenAIRerank), nil
+		// MP-HOOK: image generation/editing are per-call protocol endpoints
+		// with fixed upstream paths, built from the configured base.
+		case relayconstant.RelayModeImagesGenerations:
+			return relayconstant.BuildEndpointURL(info.ChannelBaseUrl, relayconstant.EndpointOpenAIImageGeneration), nil
+		case relayconstant.RelayModeImagesEdits:
+			return relayconstant.BuildEndpointURL(info.ChannelBaseUrl, relayconstant.EndpointOpenAIImageEdit), nil
 		}
 		// MP-HOOK: a Claude-format request goes to the vendor-native Messages
 		// endpoint when pass-through is enabled or an Anthropic base is specified.

@@ -85,6 +85,24 @@ func TestGetRequestURLUsesFixedEndpointPaths(t *testing.T) {
 			want: "https://api.siliconflow.cn/v1/rerank",
 		},
 		{
+			name: "image generation from a bare base", base: "https://api.openai.com",
+			requestPath: "/v1/images/generations?client=1",
+			mode:        relayconstant.RelayModeImagesGenerations, format: types.RelayFormatOpenAIImage,
+			want: "https://api.openai.com/v1/images/generations",
+		},
+		{
+			name: "image generation does not double a version segment", base: "https://api.moonshot.cn/v1",
+			requestPath: "/v1/images/generations",
+			mode:        relayconstant.RelayModeImagesGenerations, format: types.RelayFormatOpenAIImage,
+			want: "https://api.moonshot.cn/v1/images/generations",
+		},
+		{
+			name: "image edit does not double a version segment", base: "https://api.openai.com/v1",
+			requestPath: "/v1/images/edits",
+			mode:        relayconstant.RelayModeImagesEdits, format: types.RelayFormatOpenAIImage,
+			want: "https://api.openai.com/v1/images/edits",
+		},
+		{
 			name: "claude format uses the stored messages endpoint", base: "https://api.deepseek.com",
 			mode: relayconstant.RelayModeClaude, format: types.RelayFormatClaude,
 			messages: "https://api.deepseek.com/anthropic/v1/messages",

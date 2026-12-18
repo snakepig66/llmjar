@@ -816,6 +816,20 @@ func loadVerifiedChannels(db *gorm.DB, model string, endpointKind relayconstant.
 				continue
 			}
 		}
+		// MP-HOOK: image generation/editing is only implemented by the
+		// OpenAI-compatible adaptor. DeepSeek and WorkBuddy cannot relay image
+		// endpoints, so a channel that happens to expose an OpenAI chat base
+		// must not be selected for them.
+		if endpointKind == relayconstant.EndpointOpenAIImageGeneration ||
+			endpointKind == relayconstant.EndpointOpenAIImageEdit {
+			adaptor := strings.TrimSpace(ch.Adaptor)
+			if adaptor == "" {
+				adaptor = VendorAdaptorOpenAI
+			}
+			if adaptor != VendorAdaptorOpenAI || ch.Slug == VendorWorkBuddy {
+				continue
+			}
+		}
 		out[ch.Slug] = ch
 	}
 	return out

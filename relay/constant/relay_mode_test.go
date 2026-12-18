@@ -46,6 +46,10 @@ func TestBuildEndpointURL(t *testing.T) {
 		{"embeddings ark v3 base", "https://ark.cn-beijing.volces.com/api/v3", EndpointOpenAIEmbeddings, "https://ark.cn-beijing.volces.com/api/v3/embeddings"},
 		{"rerank bare base", "https://api.jina.ai", EndpointOpenAIRerank, "https://api.jina.ai/v1/rerank"},
 		{"rerank v1 base is not doubled", "https://api.siliconflow.cn/v1", EndpointOpenAIRerank, "https://api.siliconflow.cn/v1/rerank"},
+		{"image generation bare base", "https://api.openai.com", EndpointOpenAIImageGeneration, "https://api.openai.com/v1/images/generations"},
+		{"image generation v1 base is not doubled", "https://api.moonshot.cn/v1", EndpointOpenAIImageGeneration, "https://api.moonshot.cn/v1/images/generations"},
+		{"image edit v1 base is not doubled", "https://api.openai.com/v1", EndpointOpenAIImageEdit, "https://api.openai.com/v1/images/edits"},
+		{"image edit v3 base", "https://ark.cn-beijing.volces.com/api/v3", EndpointOpenAIImageEdit, "https://ark.cn-beijing.volces.com/api/v3/images/edits"},
 		{"anthropic base", "https://api.deepseek.com/anthropic", EndpointAnthropicMessages, "https://api.deepseek.com/anthropic/v1/messages"},
 		{"anthropic v1 base", "https://api.anthropic.com/v1", EndpointAnthropicMessages, "https://api.anthropic.com/v1/messages"},
 		{"gemini bare base uses the converted chat path", "https://api.deepseek.com", EndpointGeminiGenerateContent, "https://api.deepseek.com/v1/chat/completions"},
@@ -62,6 +66,8 @@ func TestBuildEndpointURL(t *testing.T) {
 func TestEndpointPathInputOnlyEndpoints(t *testing.T) {
 	assert.Equal(t, "/v1/embeddings", EndpointPath(EndpointOpenAIEmbeddings))
 	assert.Equal(t, "/v1/rerank", EndpointPath(EndpointOpenAIRerank))
+	assert.Equal(t, "/v1/images/generations", EndpointPath(EndpointOpenAIImageGeneration))
+	assert.Equal(t, "/v1/images/edits", EndpointPath(EndpointOpenAIImageEdit))
 }
 
 func TestEndpointPathGeminiGenerateContent(t *testing.T) {

@@ -196,6 +196,15 @@ func newMPHarness(t *testing.T, buyerQuota int) *mpHarness {
 	v1.POST("/rerank", func(c *gin.Context) {
 		controller.Relay(c, types.RelayFormatRerank)
 	})
+	// Per-call image generation/editing: production registers these shared
+	// endpoints through the task-plugin protocol router and falls back to the
+	// image relay; the marketplace path is the same here.
+	v1.POST("/images/generations", func(c *gin.Context) {
+		controller.Relay(c, types.RelayFormatOpenAIImage)
+	})
+	v1.POST("/images/edits", func(c *gin.Context) {
+		controller.Relay(c, types.RelayFormatOpenAIImage)
+	})
 	// Gemini native protocol: the model lives in the URL. The production router
 	// registers the same POST wildcard under /v1beta (router/relay-router.go).
 	v1beta := engine.Group("/v1beta")

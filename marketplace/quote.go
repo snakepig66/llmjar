@@ -1,11 +1,13 @@
 package marketplace
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"math/big"
 	"time"
 
+	"github.com/QuantumNous/new-api/relaykit/dto"
 	"gorm.io/gorm"
 )
 
@@ -13,6 +15,12 @@ import (
 // quote path accept: 100000 = 100x. A plaza model above this would charge more
 // than 100 times its base price in one request.
 const MaxMultiplierMilli int64 = 100000
+
+// ErrNoPerCallPrice is returned when a per-call image request names a model
+// whose model-pool row has no positive PerCallPriceMicro. Per-call requests
+// never fall back to the token price book: a missing per-call price must fail
+// loudly instead of charging by tokens the upstream never reports.
+var ErrNoPerCallPrice = errors.New("marketplace: per-call price is not configured")
 
 // QuoteInput is one request's usage snapshot for unified pricing (§3.2/§3.7).
 // At is the pricing instant — the pre-freeze moment — and decides both the
@@ -36,6 +44,15 @@ type QuoteInput struct {
 	At                                                           time.Time // pricing instant = pre-freeze moment (§3.3)
 	InputTokens, OutputTokens, CacheReadTokens, CacheWriteTokens int64
 	SearchCount, FetchCount                                      int64
+	// ImageCount > 0 selects per-call image pricing: the charge is
+	// ImageCount × the model's per-call price × multiplier × coefficient,
+	// rounded up exactly once in big.Int. Token and tool counts are not billed
+	// on this path. ImageCount == 0 keeps the token/tool pricing unchanged.
+	ImageCount int64
+	// PerCallPriceMicro overrides the model-pool per-call unit price when > 0.
+	// The pre-freeze pins the unit here so a settlement re-quote charges the
+	// price that was frozen even if an operator edits the model pool mid-request.
+	PerCallPriceMicro int64
 }
 
 // QuoteResult is the single priced outcome shared by the displayed price, the
@@ -53,6 +70,10 @@ type QuoteResult struct {
 	CoefficientMilli                  int64
 	TokenDebit, ToolDebit, TotalDebit Micro
 	OfficialCost                      Micro // same usage at multiplier 1000, for 省了多少 (§3.8)
+	// PerCallPriceMicro and ImageCount are set on per-call image quotes (0 on
+	// token/tool quotes). The record's ToolDebit carries the per-call charge.
+	PerCallPriceMicro int64
+	ImageCount        int64
 }
 
 // Quote prices one request at instant in.At (§3.2–§3.4):
@@ -96,6 +117,9 @@ func quoteWithMultiplier(db *gorm.DB, cal *Calendar, in QuoteInput, multiplier i
 		in.SearchCount < 0 || in.FetchCount < 0 {
 		return QuoteResult{}, fmt.Errorf("%w: quote input counts must be non-negative", ErrMoneyNegative)
 	}
+	if in.ImageCount < 0 || in.ImageCount > dto.MaxImageN {
+		return QuoteResult{}, fmt.Errorf("marketplace: image count %d out of range 1..%d", in.ImageCount, dto.MaxImageN)
+	}
 	origin := in.OriginVendor
 	if origin == "" {
 		origin = in.Vendor
@@ -103,6 +127,9 @@ func quoteWithMultiplier(db *gorm.DB, cal *Calendar, in QuoteInput, multiplier i
 	coefficient := in.CoefficientMilli
 	if coefficient <= 0 {
 		coefficient = 1000
+	}
+	if in.ImageCount > 0 {
+		return quoteImagePerCall(db, in, multiplier, origin, coefficient)
 	}
 	pb, err := PriceAt(db, in.Model, origin, cal.TierAt(in.At), in.At)
 	if err != nil {
@@ -174,6 +201,54 @@ func quoteWithMultiplier(db *gorm.DB, cal *Calendar, in QuoteInput, multiplier i
 		ToolDebit:            toolDebit,
 		TotalDebit:           tokenDebit + toolDebit,
 		OfficialCost:         officialToken + officialTool,
+	}, nil
+}
+
+// quoteImagePerCall prices one per-call image request: the billable image
+// count times the model pool's official per-call price, scaled by the effective
+// multiplier and the channel coefficient, rounded up exactly once:
+//
+//	ToolDebit = ceil(count · unit · mult · coeff / (1000·1000))
+//
+// and OfficialCost is the same count at multiplier 1000 and coefficient 1000
+// (count · unit). All arithmetic is exact math/big: count is bounded by
+// dto.MaxImageN and unit/mult/coefficient by their validation, so the only
+// failure mode is an amount that cannot be represented in int64. The token
+// price book is never consulted on this path.
+func quoteImagePerCall(db *gorm.DB, in QuoteInput, multiplier int64, origin string, coefficient int64) (QuoteResult, error) {
+	unit := in.PerCallPriceMicro
+	if unit <= 0 {
+		pool, ok := ModelPoolByName(db, in.Model)
+		if !ok || pool.PerCallPriceMicro <= 0 {
+			return QuoteResult{}, fmt.Errorf("%w: model %s", ErrNoPerCallPrice, in.Model)
+		}
+		unit = pool.PerCallPriceMicro
+	}
+	official := new(big.Int).Mul(big.NewInt(in.ImageCount), big.NewInt(unit))
+	scaled := new(big.Int).Mul(official, big.NewInt(multiplier))
+	scaled.Mul(scaled, big.NewInt(coefficient))
+	q, r := new(big.Int).QuoRem(scaled, big.NewInt(1000*1000), new(big.Int))
+	if r.Sign() > 0 {
+		q.Add(q, big.NewInt(1))
+	}
+	if !q.IsInt64() || !official.IsInt64() {
+		return QuoteResult{}, ErrMoneyOverflow
+	}
+	debit := Micro(q.Int64())
+	return QuoteResult{
+		Model:                in.Model,
+		Vendor:               in.Vendor,
+		OriginVendor:         origin,
+		Tier:                 TierFlat,
+		MultiplierMilli:      multiplier,
+		ModelMultiplierMilli: multiplier,
+		CoefficientMilli:     coefficient,
+		TokenDebit:           0,
+		ToolDebit:            debit,
+		TotalDebit:           debit,
+		OfficialCost:         Micro(official.Int64()),
+		PerCallPriceMicro:    unit,
+		ImageCount:           in.ImageCount,
 	}, nil
 }
 

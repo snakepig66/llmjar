@@ -203,7 +203,9 @@ func TestIsMarketplaceRelayPath(t *testing.T) {
 	assert.True(t, isMarketplaceRelayPath("/v1beta/models/gemini-2.0-flash:generateContent"))
 	assert.True(t, isMarketplaceRelayPath("/v1beta/models/gemini-2.0-flash:streamGenerateContent"))
 	assert.True(t, isMarketplaceRelayPath("/v1/models/gemini-2.0-flash:generateContent"))
-	assert.False(t, isMarketplaceRelayPath("/v1/images/generations"))
+	assert.True(t, isMarketplaceRelayPath("/v1/images/generations"))
+	assert.True(t, isMarketplaceRelayPath("/v1/images/edits"))
+	assert.False(t, isMarketplaceRelayPath("/v1/images/variations"))
 	assert.False(t, isMarketplaceRelayPath("/v1beta/models/gemini-2.0-flash:embedContent"))
 	assert.False(t, isMarketplaceRelayPath("/v1beta/models/gemini-2.0-flash:countTokens"))
 	assert.False(t, isMarketplaceRelayPath("/v1beta/models"))
@@ -214,6 +216,10 @@ func TestIsMarketplaceRelayPath(t *testing.T) {
 		endpointKindForPath("/v1beta/models/gemini-2.0-flash:streamGenerateContent"))
 	assert.Equal(t, relayconstant.EndpointKind(""),
 		endpointKindForPath("/v1beta/models/gemini-2.0-flash:embedContent"))
+	assert.Equal(t, relayconstant.EndpointOpenAIImageGeneration,
+		endpointKindForPath("/v1/images/generations"))
+	assert.Equal(t, relayconstant.EndpointOpenAIImageEdit,
+		endpointKindForPath("/v1/images/edits"))
 }
 
 // --- key model caps --------------------------------------------------------
@@ -255,7 +261,7 @@ func TestBeginDistributeNotMarketplace(t *testing.T) {
 	f.addListing(t, 500)
 	w := httptest.NewRecorder()
 	c2, _ := gin.CreateTestContext(w)
-	c2.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", nil)
+	c2.Request = httptest.NewRequest(http.MethodPost, "/v1/images/variations", nil)
 	c2.Set("token_id", 77)
 	_, handled, _, err = BeginDistribute(c2, "deepseek-flash")
 	require.NoError(t, err)
