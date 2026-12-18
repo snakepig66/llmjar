@@ -20,12 +20,12 @@ package marketplace
 // carries a key.
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -34,6 +34,62 @@ import (
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"gorm.io/gorm"
 )
+
+// Capability tags of a standard model (mp_models.capabilities). A tag says
+// what the model itself can do; the admin API accepts only these values and
+// the public square / plaza return the same canonical tags:
+//
+//	text       text chat / generation
+//	reasoning  thinking / reasoning mode
+//	vision     image input / visual understanding
+//	video      video understanding or video generation
+//	audio      audio understanding or audio generation
+//	tools      function / tool calling
+//	search     built-in or hosted web search
+//	image      image generation / editing
+//	embedding  embedding model
+//	rerank     rerank model
+//	cache      prompt / context caching
+const (
+	CapabilityText      = "text"
+	CapabilityReasoning = "reasoning"
+	CapabilityVision    = "vision"
+	CapabilityVideo     = "video"
+	CapabilityAudio     = "audio"
+	CapabilityTools     = "tools"
+	CapabilitySearch    = "search"
+	CapabilityImage     = "image"
+	CapabilityEmbedding = "embedding"
+	CapabilityRerank    = "rerank"
+	CapabilityCache     = "cache"
+)
+
+// modelCapabilityOrder is the closed enum accepted by the admin API. Keep the
+// list in sync with the constants and with the frontend capability labels.
+var modelCapabilityOrder = []string{
+	CapabilityText,
+	CapabilityReasoning,
+	CapabilityVision,
+	CapabilityVideo,
+	CapabilityAudio,
+	CapabilityTools,
+	CapabilitySearch,
+	CapabilityImage,
+	CapabilityEmbedding,
+	CapabilityRerank,
+	CapabilityCache,
+}
+
+// modelCapabilityAliases maps legacy spellings written by older consoles or
+// imported data onto the canonical tag. Unknown values are not aliased: the
+// admin API rejects them and reads drop them.
+var modelCapabilityAliases = map[string]string{
+	"chat":             CapabilityText,
+	"function_calling": CapabilityTools,
+	"web_search":       CapabilitySearch,
+	"caching":          CapabilityCache,
+	"embeddings":       CapabilityEmbedding,
+}
 
 // ModelPool is a standard model of the pool. Name is the platform model id
 // buyers see (e.g. glm-5.3); aliases accept operator/upstream spellings.
@@ -157,6 +213,7 @@ const (
 var (
 	ErrModelPoolNameRequired        = errors.New("model name is required")
 	ErrModelPoolStatusInvalid       = errors.New("status must be active or retired")
+	ErrModelPoolCapabilitiesInvalid = errors.New("capabilities must be a JSON array of supported tags: text, reasoning, vision, video, audio, tools, search, image, embedding, rerank, cache")
 	ErrModelPoolInUse               = errors.New("model is referenced by an active seller channel")
 	ErrModelPoolNotFound            = errors.New("model not found")
 	ErrModelPoolPlazaMultiplier     = errors.New("广场倍率需在 0.001 到 100 之间")
@@ -197,67 +254,102 @@ const poolVerifyPrompt = "请逐字复述下面这段文字，不要改写、不
 // modelPoolSeeds is the initial standard-model pool. Prices live in
 // SeedPrices (one origin-vendor price book per model) so the pool and the
 // price list cannot drift apart.
+//
+// Capabilities follow each vendor's official model documentation (checked
+// 2026-12-19): reasoning = thinking mode, vision = image understanding,
+// video = video input/generation, audio = audio input/generation, tools =
+// function calling, search = hosted/built-in web search, cache = prompt
+// caching. Only documented capabilities are tagged; see
+// legacyModelPoolCapabilities for the simpler tags earlier seeds wrote.
 var modelPoolSeeds = []ModelPool{
 	{Name: "deepseek-flash", OriginVendor: "deepseek", ContextLength: 131072,
-		Capabilities: `["text","tools","cache"]`, Aliases: `["DeepSeek-Flash"]`,
+		Capabilities: `["text","reasoning","vision","tools","search","cache"]`, Aliases: `["DeepSeek-Flash"]`,
 		VerifyPrompt: poolVerifyPrompt, Status: PoolStatusActive},
 	{Name: "deepseek-v4-pro", OriginVendor: "deepseek", ContextLength: 131072,
-		Capabilities: `["text","tools","cache"]`, Aliases: `[]`,
+		Capabilities: `["text","reasoning","tools","search","cache"]`, Aliases: `[]`,
 		VerifyPrompt: poolVerifyPrompt, Status: PoolStatusActive},
 	{Name: "kimi-k3.1-pro", OriginVendor: "moonshot", ContextLength: 1048576,
-		Capabilities: `["text","tools","cache"]`, Aliases: `["Kimi-K3.1-Pro"]`,
+		Capabilities: `["text","reasoning","vision","video","tools","search","cache"]`, Aliases: `["Kimi-K3.1-Pro"]`,
 		VerifyPrompt: poolVerifyPrompt, Status: PoolStatusActive},
 	{Name: "kimi-k3", OriginVendor: "moonshot", ContextLength: 1048576,
-		Capabilities: `["text","tools","cache"]`, Aliases: `["Kimi-K3"]`,
+		Capabilities: `["text","reasoning","vision","video","tools","search","cache"]`, Aliases: `["Kimi-K3"]`,
 		VerifyPrompt: poolVerifyPrompt, Status: PoolStatusActive},
 	{Name: "kimi-k2.7-code", OriginVendor: "moonshot", ContextLength: 262144,
-		Capabilities: `["text","tools","cache"]`, Aliases: `["Kimi-K2.7-Code"]`,
+		Capabilities: `["text","reasoning","tools","cache"]`, Aliases: `["Kimi-K2.7-Code"]`,
 		VerifyPrompt: poolVerifyPrompt, Status: PoolStatusActive},
 	{Name: "kimi-k2.6", OriginVendor: "moonshot", ContextLength: 262144,
-		Capabilities: `["text","tools","cache"]`, Aliases: `["Kimi-K2.6"]`,
+		Capabilities: `["text","reasoning","tools","cache"]`, Aliases: `["Kimi-K2.6"]`,
 		VerifyPrompt: poolVerifyPrompt, Status: PoolStatusActive},
 	{Name: "kimi-k2", OriginVendor: "moonshot", ContextLength: 262144,
 		Capabilities: `["text","tools"]`, Aliases: `[]`,
 		VerifyPrompt: poolVerifyPrompt, Status: PoolStatusActive},
 	{Name: "glm-5.3", OriginVendor: "zhipu", ContextLength: 200000,
-		Capabilities: `["text","tools","cache"]`, Aliases: `["glm5.3","GLM-5.3","zhipu/glm-5.3"]`,
+		Capabilities: `["text","reasoning","tools","search","cache"]`, Aliases: `["glm5.3","GLM-5.3","zhipu/glm-5.3"]`,
 		VerifyPrompt: poolVerifyPrompt, Status: PoolStatusActive},
 	{Name: "glm-5.3-flash", OriginVendor: "zhipu", ContextLength: 200000,
-		Capabilities: `["text","tools","cache"]`, Aliases: `["GLM-5.3-Flash"]`,
+		Capabilities: `["text","reasoning","vision","video","tools","search","cache"]`, Aliases: `["GLM-5.3-Flash"]`,
 		VerifyPrompt: poolVerifyPrompt, Status: PoolStatusActive},
 	{Name: "glm-5.3-flashx", OriginVendor: "zhipu", ContextLength: 200000,
-		Capabilities: `["text","tools","cache"]`, Aliases: `["GLM-5.3-FlashX"]`,
+		Capabilities: `["text","reasoning","vision","video","tools","search","cache"]`, Aliases: `["GLM-5.3-FlashX"]`,
 		VerifyPrompt: poolVerifyPrompt, Status: PoolStatusActive},
 	{Name: "glm-5.2", OriginVendor: "zhipu", ContextLength: 200000,
-		Capabilities: `["text","tools","cache"]`, Aliases: `["GLM-5.2"]`,
+		Capabilities: `["text","reasoning","tools","search","cache"]`, Aliases: `["GLM-5.2"]`,
 		VerifyPrompt: poolVerifyPrompt, Status: PoolStatusActive},
 	{Name: "glm-4.7-flash", OriginVendor: "zhipu", ContextLength: 200000,
-		Capabilities: `["text","tools"]`, Aliases: `["GLM-4.7-Flash"]`,
+		Capabilities: `["text","reasoning","tools","search","cache"]`, Aliases: `["GLM-4.7-Flash"]`,
 		VerifyPrompt: poolVerifyPrompt, Status: PoolStatusActive},
 	{Name: "glm-4.6", OriginVendor: "zhipu", ContextLength: 131072,
-		Capabilities: `["text","tools"]`, Aliases: `[]`,
+		Capabilities: `["text","reasoning","tools","search","cache"]`, Aliases: `[]`,
 		VerifyPrompt: poolVerifyPrompt, Status: PoolStatusActive},
 	{Name: "minimax-m3", OriginVendor: "minimax", ContextLength: 512000,
-		Capabilities: `["text","tools","cache"]`, Aliases: `["MiniMax-M3"]`,
+		Capabilities: `["text","reasoning","vision","video","tools","search","cache"]`, Aliases: `["MiniMax-M3"]`,
 		VerifyPrompt: poolVerifyPrompt, Status: PoolStatusActive},
 	{Name: "minimax-m3.1-flash", OriginVendor: "minimax", ContextLength: 512000,
-		Capabilities: `["text","tools","cache"]`, Aliases: `["MiniMax-M3.1-Flash"]`,
+		Capabilities: `["text","reasoning","vision","video","tools","search","cache"]`, Aliases: `["MiniMax-M3.1-Flash"]`,
 		VerifyPrompt: poolVerifyPrompt, Status: PoolStatusActive},
 	{Name: "minimax-m2", OriginVendor: "minimax", ContextLength: 204800,
-		Capabilities: `["text","tools"]`, Aliases: `[]`,
+		Capabilities: `["text","reasoning","tools"]`, Aliases: `[]`,
 		VerifyPrompt: poolVerifyPrompt, Status: PoolStatusActive},
 	{Name: "qwen3.8-max", OriginVendor: "aliyun-bailian", ContextLength: 1000000,
-		Capabilities: `["text","tools","cache"]`, Aliases: `["Qwen3.8-Max"]`,
+		Capabilities: `["text","reasoning","vision","video","tools","search","cache"]`, Aliases: `["Qwen3.8-Max"]`,
 		VerifyPrompt: poolVerifyPrompt, Status: PoolStatusActive},
 	{Name: "qwen3.7-plus", OriginVendor: "aliyun-bailian", ContextLength: 256000,
-		Capabilities: `["text","tools","cache"]`, Aliases: `["Qwen3.7-Plus"]`,
+		Capabilities: `["text","reasoning","vision","video","tools","search","cache"]`, Aliases: `["Qwen3.7-Plus"]`,
 		VerifyPrompt: poolVerifyPrompt, Status: PoolStatusActive},
 	{Name: "qwen3.8-flash", OriginVendor: "aliyun-bailian", ContextLength: 1000000,
-		Capabilities: `["text","tools","cache"]`, Aliases: `["Qwen3.8-Flash"]`,
+		Capabilities: `["text","reasoning","vision","video","tools","search","cache"]`, Aliases: `["Qwen3.8-Flash"]`,
 		VerifyPrompt: poolVerifyPrompt, Status: PoolStatusActive},
 	{Name: "doubao-seed-evolving", OriginVendor: "volcengine-ark", ContextLength: 256000,
-		Capabilities: `["text","tools","cache"]`, Aliases: `["Doubao_Seed_Evolving","Doubao-Seed-Evolving"]`,
+		Capabilities: `["text","reasoning","vision","video","audio","tools","search","cache"]`, Aliases: `["Doubao_Seed_Evolving","Doubao-Seed-Evolving"]`,
 		VerifyPrompt: poolVerifyPrompt, Status: PoolStatusActive},
+}
+
+// legacyModelPoolCapabilities is the capability set SeedModelChannelPool wrote
+// before the seed tags were enriched. On startup a seeded model still holding
+// exactly its legacy set is upgraded to modelPoolSeeds; any other stored set
+// (for example one an operator edited) is left untouched. The map is keyed by
+// standard model name and only covers the 20 seeded models.
+var legacyModelPoolCapabilities = map[string][]string{
+	"deepseek-flash":       {"text", "tools", "cache"},
+	"deepseek-v4-pro":      {"text", "tools", "cache"},
+	"kimi-k3.1-pro":        {"text", "tools", "cache"},
+	"kimi-k3":              {"text", "tools", "cache"},
+	"kimi-k2.7-code":       {"text", "tools", "cache"},
+	"kimi-k2.6":            {"text", "tools", "cache"},
+	"kimi-k2":              {"text", "tools"},
+	"glm-5.3":              {"text", "tools", "cache"},
+	"glm-5.3-flash":        {"text", "tools", "cache"},
+	"glm-5.3-flashx":       {"text", "tools", "cache"},
+	"glm-5.2":              {"text", "tools", "cache"},
+	"glm-4.7-flash":        {"text", "tools"},
+	"glm-4.6":              {"text", "tools"},
+	"minimax-m3":           {"text", "tools", "cache"},
+	"minimax-m3.1-flash":   {"text", "tools", "cache"},
+	"minimax-m2":           {"text", "tools"},
+	"qwen3.8-max":          {"text", "tools", "cache"},
+	"qwen3.7-plus":         {"text", "tools", "cache"},
+	"qwen3.8-flash":        {"text", "tools", "cache"},
+	"doubao-seed-evolving": {"text", "tools", "cache"},
 }
 
 // poolQuotaWindow is the shared plan quota window (5 hours, reset in Shanghai).
@@ -452,6 +544,9 @@ func SeedModelChannelPool(db *gorm.DB) error {
 				return fmt.Errorf("marketplace: seed model pool: %w", err)
 			}
 		}
+	}
+	if err := upgradeModelPoolSeedCapabilities(db); err != nil {
+		return err
 	}
 
 	var channelCount int64
@@ -1385,6 +1480,133 @@ func channelModelByUpstream(db *gorm.DB, channelSlug, upstream string) (ChannelM
 }
 
 // ---------------------------------------------------------------------------
+// Model capability tags
+// ---------------------------------------------------------------------------
+
+// normalizeModelCapability canonicalizes one tag: surrounding whitespace and
+// case are ignored and legacy spellings map onto the canonical enum. It
+// returns "" for an empty or unknown tag.
+func normalizeModelCapability(tag string) string {
+	normalized := strings.ToLower(strings.TrimSpace(tag))
+	if alias, ok := modelCapabilityAliases[normalized]; ok {
+		normalized = alias
+	}
+	if !slices.Contains(modelCapabilityOrder, normalized) {
+		return ""
+	}
+	return normalized
+}
+
+// parseModelCapabilities decodes mp_models.capabilities into canonical tags
+// for API output. Values are a JSON array of strings; legacy rows may also
+// hold a comma-separated list from the old console form. Aliases are mapped,
+// unknown tags are dropped and duplicates collapse, so the result is always
+// an empty or populated non-nil slice (public JSON always carries an array).
+func parseModelCapabilities(raw string) []string {
+	out := make([]string, 0)
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return out
+	}
+	var items []string
+	if strings.HasPrefix(trimmed, "[") {
+		if err := common.UnmarshalJsonStr(trimmed, &items); err != nil {
+			return out
+		}
+	} else {
+		items = strings.Split(trimmed, ",")
+	}
+	seen := make(map[string]struct{}, len(items))
+	for _, item := range items {
+		tag := normalizeModelCapability(item)
+		if tag == "" {
+			continue
+		}
+		if _, ok := seen[tag]; ok {
+			continue
+		}
+		seen[tag] = struct{}{}
+		out = append(out, tag)
+	}
+	return out
+}
+
+// encodeModelCapabilities validates a JSON array of tags from the admin API
+// and returns the canonical JSON stored in mp_models.capabilities. Every entry
+// must be a known tag (after alias mapping); duplicates are removed. An empty
+// value or null clears the set and stores "[]".
+func encodeModelCapabilities(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || trimmed == "null" {
+		return "[]", nil
+	}
+	if !strings.HasPrefix(trimmed, "[") {
+		return "", ErrModelPoolCapabilitiesInvalid
+	}
+	var items []string
+	if err := common.UnmarshalJsonStr(trimmed, &items); err != nil {
+		return "", ErrModelPoolCapabilitiesInvalid
+	}
+	out := make([]string, 0, len(items))
+	seen := make(map[string]struct{}, len(items))
+	for _, item := range items {
+		tag := normalizeModelCapability(item)
+		if tag == "" {
+			return "", ErrModelPoolCapabilitiesInvalid
+		}
+		if _, ok := seen[tag]; ok {
+			continue
+		}
+		seen[tag] = struct{}{}
+		out = append(out, tag)
+	}
+	encoded, err := common.Marshal(out)
+	if err != nil {
+		return "", err
+	}
+	return string(encoded), nil
+}
+
+// sameCapabilitySet compares two capability lists ignoring order.
+func sameCapabilitySet(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	left, right := slices.Clone(a), slices.Clone(b)
+	slices.Sort(left)
+	slices.Sort(right)
+	return slices.Equal(left, right)
+}
+
+// upgradeModelPoolSeedCapabilities upgrades a seeded model row that still
+// carries the legacy capability set written by earlier releases. A row an
+// operator edited away from that set is preserved, so the step is idempotent
+// and safe to run on every startup.
+func upgradeModelPoolSeedCapabilities(db *gorm.DB) error {
+	for i := range modelPoolSeeds {
+		seed := &modelPoolSeeds[i]
+		legacy, ok := legacyModelPoolCapabilities[seed.Name]
+		if !ok {
+			continue
+		}
+		row, found := ModelPoolByName(db, seed.Name)
+		if !found {
+			continue
+		}
+		current := parseModelCapabilities(row.Capabilities)
+		want := parseModelCapabilities(seed.Capabilities)
+		if sameCapabilitySet(current, want) || !sameCapabilitySet(current, legacy) {
+			continue
+		}
+		if err := db.Model(&ModelPool{}).Where("id = ?", row.ID).
+			Update("capabilities", seed.Capabilities).Error; err != nil {
+			return fmt.Errorf("marketplace: upgrade seed model capabilities: %w", err)
+		}
+	}
+	return nil
+}
+
+// ---------------------------------------------------------------------------
 // JSON helpers
 // ---------------------------------------------------------------------------
 
@@ -1395,7 +1617,7 @@ func parseStringList(raw string) []string {
 	if strings.TrimSpace(raw) == "" {
 		return out
 	}
-	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+	if err := common.UnmarshalJsonStr(raw, &out); err != nil {
 		return []string{}
 	}
 	if out == nil {
@@ -1410,7 +1632,7 @@ func parseJSONObject(raw string) map[string]any {
 	if strings.TrimSpace(raw) == "" {
 		return out
 	}
-	if err := json.Unmarshal([]byte(raw), &out); err != nil || out == nil {
+	if err := common.UnmarshalJsonStr(raw, &out); err != nil || out == nil {
 		return map[string]any{}
 	}
 	return out
@@ -1422,7 +1644,8 @@ func isJSONObject(raw string) bool {
 	if trimmed == "" || trimmed[0] != '{' {
 		return false
 	}
-	return json.Valid([]byte(trimmed))
+	var out map[string]any
+	return common.UnmarshalJsonStr(trimmed, &out) == nil && out != nil
 }
 
 func poolContainsString(list []string, want string) bool {

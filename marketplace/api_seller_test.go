@@ -686,6 +686,178 @@ func TestSellerOnboardingWechatAndAlipay(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, w.Code)
 }
 
+// TestSellerOnboardingUSDT covers the USDT payout channel: trc20/erc20 address
+// validation and normalization, encrypted storage, masked responses (progress
+// and /me never echo the full address) and rejection of invalid networks or
+// addresses without changing the bound account.
+func TestSellerOnboardingUSDT(t *testing.T) {
+	f := newSellerAPIFixture(t)
+	userID := int(f.buyerID)
+
+	const (
+		trc20Address    = "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t"
+		erc20Address    = "0xAbCdEf0123456789aBcDeF0123456789AbCdEf01"
+		erc20Normalized = "0xabcdef0123456789abcdef0123456789abcdef01"
+	)
+
+	// The fixture user starts without a seller row; sign the agreement first.
+	w := f.do(t, http.MethodPost, "/api/marketplace/seller/onboarding", map[string]any{
+		"agreement_version": CurrentSellerAgreementVersion,
+	}, userID)
+	require.Equal(t, http.StatusOK, w.Code)
+
+	// 1. TRC20: surrounding whitespace is trimmed, the case-sensitive Base58
+	// address is kept as-is, stored encrypted and returned only masked.
+	w = f.do(t, http.MethodPost, "/api/marketplace/seller/onboarding", map[string]any{
+		"payout_channel": "usdt",
+		"payout_network": "trc20",
+		"payout_name":    "张三",
+		"payout_account": "  " + trc20Address + "  ",
+	}, userID)
+	require.Equal(t, http.StatusOK, w.Code)
+	seller := onboardingSellerView(t, w)
+	progress := seller["progress"].(map[string]any)
+	assert.Equal(t, "done", progress["next_step"])
+	assert.Equal(t, PayoutChannelUSDT, progress["payout_channel"])
+	assert.Equal(t, PayoutNetworkTRC20, progress["payout_network"])
+	assert.Equal(t, "张三", progress["payout_name"])
+	assert.Equal(t, "TR***6t", progress["payout_account_masked"])
+	assert.NotContains(t, w.Body.String(), trc20Address)
+
+	var row Seller
+	require.NoError(t, f.db.Where("user_id = ?", f.buyerID).Take(&row).Error)
+	assert.NotContains(t, row.PayoutAccount, trc20Address, "the address is encrypted at rest")
+	info, err := ParsePayoutAccount(row.PayoutAccount)
+	require.NoError(t, err)
+	assert.Equal(t, PayoutChannelUSDT, info.Channel)
+	assert.Equal(t, PayoutNetworkTRC20, info.Network)
+	assert.Equal(t, trc20Address, info.Account)
+	assert.Equal(t, "张三", info.Name)
+
+	// 2. Switch to a mixed-case ERC20 address with whitespace: stored
+	// lower-cased and never echoed by the response.
+	w = f.do(t, http.MethodPost, "/api/marketplace/seller/onboarding", map[string]any{
+		"payout_channel": "usdt",
+		"payout_network": "ERC20",
+		"payout_name":    "张三",
+		"payout_account": "  " + erc20Address + "  ",
+	}, userID)
+	require.Equal(t, http.StatusOK, w.Code)
+	seller = onboardingSellerView(t, w)
+	progress = seller["progress"].(map[string]any)
+	assert.Equal(t, PayoutChannelUSDT, progress["payout_channel"])
+	assert.Equal(t, PayoutNetworkERC20, progress["payout_network"])
+	assert.Equal(t, "0x***01", progress["payout_account_masked"])
+	assert.NotContains(t, w.Body.String(), erc20Address)
+	assert.NotContains(t, w.Body.String(), erc20Normalized)
+
+	require.NoError(t, f.db.Where("user_id = ?", f.buyerID).Take(&row).Error)
+	info, err = ParsePayoutAccount(row.PayoutAccount)
+	require.NoError(t, err)
+	assert.Equal(t, PayoutChannelUSDT, info.Channel)
+	assert.Equal(t, PayoutNetworkERC20, info.Network)
+	assert.Equal(t, erc20Normalized, info.Account)
+	assert.Equal(t, "张三", info.Name)
+
+	// 3. GET /me reports the same channel/network and only the masked address.
+	w = f.do(t, http.MethodGet, "/api/marketplace/me", nil, userID)
+	require.Equal(t, http.StatusOK, w.Code)
+	meSeller := decodeSellerBody(t, w)["data"].(map[string]any)["seller"].(map[string]any)
+	meProgress := meSeller["progress"].(map[string]any)
+	assert.Equal(t, PayoutChannelUSDT, meProgress["payout_channel"])
+	assert.Equal(t, PayoutNetworkERC20, meProgress["payout_network"])
+	assert.Equal(t, "0x***01", meProgress["payout_account_masked"])
+	assert.NotContains(t, w.Body.String(), erc20Normalized)
+
+	// 4. Invalid channels, networks and addresses → 400, errors never echo the
+	// address, and the previously bound account stays unchanged.
+	for _, body := range []map[string]any{
+		{"payout_channel": "usdt", "payout_network": "bep20", "payout_account": erc20Address},
+		{"payout_channel": "usdt", "payout_account": trc20Address},
+		{"payout_channel": "usdt", "payout_network": "trc20", "payout_account": erc20Address},
+		{"payout_channel": "usdt", "payout_network": "erc20", "payout_account": trc20Address},
+		{"payout_channel": "usdt", "payout_network": "trc20", "payout_account": trc20Address[:33]},
+		{"payout_channel": "usdt", "payout_network": "trc20", "payout_account": "T" + strings.Repeat("0", 33)},
+		{"payout_channel": "usdt", "payout_network": "trc20", "payout_account": "t" + trc20Address[1:]},
+		{"payout_channel": "usdt", "payout_network": "erc20", "payout_account": "0x" + strings.Repeat("g", 40)},
+		{"payout_channel": "usdt", "payout_network": "erc20", "payout_account": "0x1234"},
+		{"payout_channel": "usdt", "payout_network": "erc20"},
+		{"payout_channel": "alipay", "payout_name": "王五", "payout_account": "13912345678", "payout_network": "trc20"},
+		{"payout_channel": "paypal", "payout_account": "anything"},
+	} {
+		w = f.do(t, http.MethodPost, "/api/marketplace/seller/onboarding", body, userID)
+		assert.Equal(t, http.StatusBadRequest, w.Code, body)
+		assert.NotContains(t, w.Body.String(), erc20Address, "errors must not echo the address")
+		assert.NotContains(t, w.Body.String(), erc20Normalized)
+		assert.NotContains(t, w.Body.String(), trc20Address, "errors must not echo the address")
+	}
+	require.NoError(t, f.db.Where("user_id = ?", f.buyerID).Take(&row).Error)
+	info, err = ParsePayoutAccount(row.PayoutAccount)
+	require.NoError(t, err)
+	assert.Equal(t, erc20Normalized, info.Account, "a rejected update must not change the bound account")
+	assert.Equal(t, PayoutNetworkERC20, info.Network)
+}
+
+// TestPayoutAccountLegacyAndUSDTCompatibility pins ParsePayoutAccount and
+// Seller.progress for legacy plaintext Alipay rows and old JSON rows written
+// before the network field existed, alongside the new USDT JSON shape.
+func TestPayoutAccountLegacyAndUSDTCompatibility(t *testing.T) {
+	preserveAnonSecret(t)
+	SetAnonSecret("seller-test-secret")
+
+	const trc20Address = "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t"
+	tests := []struct {
+		name     string
+		plain    string
+		want     PayoutAccountInfo
+		wantMask string
+	}{
+		{
+			name:     "legacy plaintext alipay",
+			plain:    "seller@example.com",
+			want:     PayoutAccountInfo{Channel: PayoutChannelAlipay, Account: "seller@example.com"},
+			wantMask: "se***om",
+		},
+		{
+			name:     "legacy alipay json without network",
+			plain:    `{"channel":"alipay","name":"王五","account":"13912345678","qr_code":""}`,
+			want:     PayoutAccountInfo{Channel: PayoutChannelAlipay, Name: "王五", Account: "13912345678"},
+			wantMask: "13***78",
+		},
+		{
+			name:     "legacy wechat json without network",
+			plain:    `{"channel":"wechat","name":"李四","account":"13800138000","qr_code":"data:image/png;base64,fake"}`,
+			want:     PayoutAccountInfo{Channel: PayoutChannelWechat, Name: "李四", Account: "13800138000", QRCode: "data:image/png;base64,fake"},
+			wantMask: "13***00",
+		},
+		{
+			name:     "usdt trc20 json",
+			plain:    `{"channel":"usdt","network":"trc20","name":"张三","account":"` + trc20Address + `","qr_code":""}`,
+			want:     PayoutAccountInfo{Channel: PayoutChannelUSDT, Network: PayoutNetworkTRC20, Name: "张三", Account: trc20Address},
+			wantMask: "TR***6t",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			stored, err := encryptPayoutAccount(tc.plain)
+			require.NoError(t, err)
+
+			info, err := ParsePayoutAccount(stored)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, info)
+
+			progress := Seller{PayoutAccount: stored}.progress()
+			assert.True(t, progress.PayoutAccountBound)
+			assert.Equal(t, tc.want.Channel, progress.PayoutChannel)
+			assert.Equal(t, tc.want.Network, progress.PayoutNetwork)
+			assert.Equal(t, tc.wantMask, progress.PayoutAccountMasked)
+			assert.Equal(t, tc.want.QRCode != "", progress.PayoutHasQRCode)
+			assert.NotEqual(t, tc.want.Account, progress.PayoutAccountMasked)
+		})
+	}
+}
+
 func onboardingSellerView(t *testing.T, w *httptest.ResponseRecorder) map[string]any {
 	t.Helper()
 	data, ok := decodeSellerBody(t, w)["data"].(map[string]any)

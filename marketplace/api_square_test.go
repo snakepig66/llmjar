@@ -283,6 +283,46 @@ func TestApiSquareUnlistedModelsUseOfficialPrice(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, f.get(t, "/api/marketplace/square/models/deepseek-v4-pro").Code)
 }
 
+// TestApiSquareReturnsModelCapabilities covers the public capability contract:
+// the list and detail return the canonical tags from mp_models, a model without
+// tags still carries an empty array, and legacy aliases/duplicates normalize
+// before they reach the public page.
+func TestApiSquareReturnsModelCapabilities(t *testing.T) {
+	f := newSquareFixture(t)
+	require.NoError(t, f.db.Model(&ModelPool{}).Where("name = ?", "deepseek-v4-pro").
+		Update("capabilities", ``).Error)
+	require.NoError(t, f.db.Model(&ModelPool{}).Where("name = ?", "qwen3.8-max").
+		Update("capabilities", `["chat","tools","tools","legacy-free"]`).Error)
+
+	w := f.get(t, "/api/marketplace/square/models")
+	require.Equal(t, http.StatusOK, w.Code, "body: %s", w.Body.String())
+	items := decodeAPIBody(t, w)["data"].([]any)
+	require.Len(t, items, pricedModelCount(t, f.db))
+
+	flash := findSquareItem(t, items, "deepseek-flash")
+	assert.Equal(t, []any{"text", "reasoning", "vision", "tools", "search", "cache"}, flash["capabilities"])
+
+	pro := findSquareItem(t, items, "deepseek-v4-pro")
+	caps, present := pro["capabilities"]
+	assert.True(t, present, "capabilities is always present")
+	assert.Equal(t, []any{}, caps, "a model with no tags returns an empty array")
+
+	qwen := findSquareItem(t, items, "qwen3.8-max")
+	assert.Equal(t, []any{"text", "tools"}, qwen["capabilities"], "legacy values normalize and dedupe")
+	for _, it := range items {
+		_, ok := it.(map[string]any)["capabilities"].([]any)
+		assert.True(t, ok, "every square row carries a capabilities array")
+	}
+	for _, absent := range []string{"key_fingerprint", "key_ciphertext"} {
+		assert.NotContains(t, w.Body.String(), absent, "public capabilities must not pull in channel-private fields")
+	}
+
+	w = f.get(t, "/api/marketplace/square/models/deepseek-flash")
+	require.Equal(t, http.StatusOK, w.Code, "body: %s", w.Body.String())
+	detail := apiData(t, decodeAPIBody(t, w))
+	assert.Equal(t, []any{"text", "reasoning", "vision", "tools", "search", "cache"}, detail["capabilities"])
+}
+
 // A channel coefficient below 1000 halves the buyer price: the square picks
 // the listing with the smallest coefficient × multiplier factor and passes
 // both values to Quote.

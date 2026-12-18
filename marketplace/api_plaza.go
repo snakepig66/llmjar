@@ -75,7 +75,7 @@ func listPlazaModels(c *gin.Context) {
 			Aliases:       parseStringList(row.Aliases),
 			OriginVendor:  vendor,
 			Vendor:        vendor,
-			Capabilities:  parseStringList(row.Capabilities),
+			Capabilities:  parseModelCapabilities(row.Capabilities),
 			ContextLength: row.ContextLength,
 			Status:        row.Status,
 			EnablePlaza:   row.EnablePlaza,

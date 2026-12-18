@@ -1134,6 +1134,78 @@ func TestAdminPoolModelsAPI(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, w.Code)
 }
 
+// TestAdminPoolModelCapabilitiesValidation covers the capability contract of
+// PUT /admin/pool/models: legacy aliases normalize, duplicates collapse, an
+// unknown or wrongly typed tag is a 400 that leaves the stored row untouched,
+// and the list view never echoes a value the save endpoint would reject.
+func TestAdminPoolModelCapabilitiesValidation(t *testing.T) {
+	f := newAdminAPIFixture(t)
+	requirePoolSeed(t, f)
+	const path = "/api/marketplace/admin/pool/models"
+
+	w := f.do(t, http.MethodPut, path, map[string]any{
+		"name": "caps-model", "origin_vendor": "custom", "enable_plaza": false,
+		"capabilities": []string{"chat", "tools", "tools"},
+	}, f.adminID)
+	require.Equal(t, http.StatusOK, w.Code, "body: %s", w.Body.String())
+	row := decodeAdminBody(t, w)["data"].(map[string]any)
+	assert.Equal(t, []any{"text", "tools"}, row["capabilities"])
+	stored, ok := ModelPoolByName(f.db, "caps-model")
+	require.True(t, ok)
+	assert.JSONEq(t, `["text","tools"]`, stored.Capabilities)
+
+	// A later update replaces the set and returns the same shape as the list.
+	w = f.do(t, http.MethodPut, path, map[string]any{
+		"name": "caps-model", "capabilities": []string{"reasoning", "vision"},
+	}, f.adminID)
+	require.Equal(t, http.StatusOK, w.Code, "body: %s", w.Body.String())
+	row = decodeAdminBody(t, w)["data"].(map[string]any)
+	assert.Equal(t, []any{"reasoning", "vision"}, row["capabilities"])
+
+	// Invalid values are rejected and never overwrite the stored set.
+	for _, invalid := range []any{
+		[]string{"text", "teleport"},
+		[]any{"text", 1},
+		"text",
+		map[string]any{"text": true},
+	} {
+		w = f.do(t, http.MethodPut, path, map[string]any{
+			"name": "caps-model", "capabilities": invalid,
+		}, f.adminID)
+		assert.Equal(t, http.StatusBadRequest, w.Code, "capabilities=%v", invalid)
+	}
+	stored, _ = ModelPoolByName(f.db, "caps-model")
+	assert.JSONEq(t, `["reasoning","vision"]`, stored.Capabilities, "a rejected save leaves the row unchanged")
+
+	// An empty array clears the set and still returns an array.
+	w = f.do(t, http.MethodPut, path, map[string]any{
+		"name": "caps-model", "capabilities": []string{},
+	}, f.adminID)
+	require.Equal(t, http.StatusOK, w.Code, "body: %s", w.Body.String())
+	row = decodeAdminBody(t, w)["data"].(map[string]any)
+	assert.Equal(t, []any{}, row["capabilities"])
+	stored, _ = ModelPoolByName(f.db, "caps-model")
+	assert.JSONEq(t, `[]`, stored.Capabilities)
+
+	// Legacy stored rows (alias, duplicate and unknown tags) are normalized on
+	// list, so the console never echoes a value the save endpoint would reject.
+	require.NoError(t, f.db.Model(&ModelPool{}).Where("name = ?", "caps-model").
+		Update("capabilities", `["chat","tools","tools","legacy-free"]`).Error)
+	w = f.do(t, http.MethodGet, path, nil, f.adminID)
+	require.Equal(t, http.StatusOK, w.Code)
+	items := decodeAdminBody(t, w)["data"].(map[string]any)["items"].([]any)
+	var listed map[string]any
+	for _, it := range items {
+		m := it.(map[string]any)
+		if m["name"] == "caps-model" {
+			listed = m
+			break
+		}
+	}
+	require.NotNil(t, listed)
+	assert.Equal(t, []any{"text", "tools"}, listed["capabilities"])
+}
+
 // TestAdminTrustPoolCRUDAndGovernance covers the P5 authentication-pool CRUD,
 // the governance gate, the append-only audit trail and the P5-B two-person
 // confirmation flow in one fixture: they share a single state machine, so

@@ -51,6 +51,7 @@ func TestMigrateCreatesTables(t *testing.T) {
 		"mp_seller_channel_models",
 		"mp_multiplier_changes",
 		"mp_listing_audit",
+		"mp_listing_caller_blocks",
 	}
 	var tables []string
 	switch db.Dialector.Name() {

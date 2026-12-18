@@ -103,7 +103,8 @@ type squareModelEntry struct {
 	BuyerPriceSource  string    `json:"buyer_price_source"`
 	GeneratedAt       time.Time `json:"generated_at"`
 	// Public model metadata (mp_models): capability tags and context window.
-	Capabilities  []string `json:"capabilities,omitempty"`
+	// Capabilities is always an array (empty when no tag is set).
+	Capabilities  []string `json:"capabilities"`
 	ContextLength int      `json:"context_length,omitempty"`
 	// PerCallPriceMicro marks a model sold per call (image / video): the
 	// buyer pays this price (微元/次, plaza multiplier already applied) instead
@@ -481,7 +482,7 @@ func buildSquareEntry(db *gorm.DB, cal *Calendar, model ModelPool, s *squareSupp
 		Prices:           make(map[string]squareTierPrices, 2),
 		BuyerPriceSource: BuyerPriceSourceOfficial,
 		GeneratedAt:      now,
-		Capabilities:     parseStringList(model.Capabilities),
+		Capabilities:     parseModelCapabilities(model.Capabilities),
 		ContextLength:    model.ContextLength,
 	}
 	mult, coeff, vendor := int64(1000), int64(1000), origin

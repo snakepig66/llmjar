@@ -1173,6 +1173,7 @@ func adminRequestTrace(c *gin.Context) {
 type adminPayoutItem struct {
 	Payout
 	PayoutChannel string `json:"payout_channel"`
+	PayoutNetwork string `json:"payout_network"`
 	PayoutName    string `json:"payout_name"`
 	PayoutAccount string `json:"payout_account"`
 	PayoutQRCode  string `json:"payout_qr_code"`
@@ -1213,6 +1214,7 @@ func adminListPayouts(c *gin.Context) {
 		if s, ok := sellerMap[r.SellerID]; ok && s.PayoutAccount != "" {
 			if info, err := ParsePayoutAccount(s.PayoutAccount); err == nil {
 				items[i].PayoutChannel = info.Channel
+				items[i].PayoutNetwork = info.Network
 				items[i].PayoutName = info.Name
 				items[i].PayoutAccount = info.Account
 				items[i].PayoutQRCode = info.QRCode
@@ -1519,7 +1521,7 @@ func toAdminPoolModelView(row ModelPool) adminPoolModelView {
 		Name:                 row.Name,
 		OriginVendor:         row.OriginVendor,
 		ContextLength:        row.ContextLength,
-		Capabilities:         parseStringList(row.Capabilities),
+		Capabilities:         parseModelCapabilities(row.Capabilities),
 		Aliases:              parseStringList(row.Aliases),
 		VerifyPrompt:         row.VerifyPrompt,
 		Status:               row.Status,
@@ -1644,12 +1646,12 @@ func adminPoolPutModel(c *gin.Context) {
 	}
 	capabilities := ""
 	if req.Capabilities.Set {
-		parsed, err := flexArrayString(req.Capabilities)
+		encoded, err := encodeModelCapabilities(string(req.Capabilities.Raw))
 		if err != nil {
-			common.ApiErrorStatus(c, http.StatusBadRequest, errors.New("capabilities must be a JSON array"))
+			common.ApiErrorStatus(c, http.StatusBadRequest, err)
 			return
 		}
-		capabilities = parsed
+		capabilities = encoded
 	}
 	aliases := ""
 	if req.Aliases.Set {

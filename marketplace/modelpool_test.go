@@ -11,6 +11,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
+
+	"github.com/QuantumNous/new-api/common"
 )
 
 // seedPool migrates and seeds the three pool tables on an already migrated
@@ -46,7 +48,7 @@ func TestModelPoolMigrateAndSeedIdempotent(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, "zhipu", glm.OriginVendor)
 	assert.EqualValues(t, 200000, glm.ContextLength)
-	assert.ElementsMatch(t, []string{"text", "tools", "cache"}, parseStringList(glm.Capabilities))
+	assert.ElementsMatch(t, []string{"text", "reasoning", "tools", "search", "cache"}, parseModelCapabilities(glm.Capabilities))
 	assert.ElementsMatch(t, []string{"glm5.3", "GLM-5.3", "zhipu/glm-5.3"}, parseStringList(glm.Aliases))
 	assert.Equal(t, PoolStatusActive, glm.Status)
 	assert.NotEmpty(t, glm.VerifyPrompt)
@@ -71,6 +73,82 @@ func TestModelPoolMigrateAndSeedIdempotent(t *testing.T) {
 	assert.EqualValues(t, len(modelPoolSeeds), countRows(t, db, &ModelPool{}))
 	assert.EqualValues(t, len(channelPoolSeeds), countRows(t, db, &ChannelPool{}))
 	assert.EqualValues(t, len(poolChannelModelSeeds), countRows(t, db, &ChannelModel{}))
+}
+
+// TestModelPoolCapabilitiesSeedAndLegacyUpgrade pins the capability tags of
+// the 20 seeded standard models and the compatibility rules for rows written
+// by earlier releases: a legacy set is upgraded on startup, an operator-edited
+// set is preserved, and legacy aliases/duplicates normalize on read.
+func TestModelPoolCapabilitiesSeedAndLegacyUpgrade(t *testing.T) {
+	db := newTestDB(t)
+	migrateAll(t, db)
+
+	want := map[string][]string{
+		"deepseek-flash":       {CapabilityText, CapabilityReasoning, CapabilityVision, CapabilityTools, CapabilitySearch, CapabilityCache},
+		"deepseek-v4-pro":      {CapabilityText, CapabilityReasoning, CapabilityTools, CapabilitySearch, CapabilityCache},
+		"kimi-k3.1-pro":        {CapabilityText, CapabilityReasoning, CapabilityVision, CapabilityVideo, CapabilityTools, CapabilitySearch, CapabilityCache},
+		"kimi-k3":              {CapabilityText, CapabilityReasoning, CapabilityVision, CapabilityVideo, CapabilityTools, CapabilitySearch, CapabilityCache},
+		"kimi-k2.7-code":       {CapabilityText, CapabilityReasoning, CapabilityTools, CapabilityCache},
+		"kimi-k2.6":            {CapabilityText, CapabilityReasoning, CapabilityTools, CapabilityCache},
+		"kimi-k2":              {CapabilityText, CapabilityTools},
+		"glm-5.3":              {CapabilityText, CapabilityReasoning, CapabilityTools, CapabilitySearch, CapabilityCache},
+		"glm-5.3-flash":        {CapabilityText, CapabilityReasoning, CapabilityVision, CapabilityVideo, CapabilityTools, CapabilitySearch, CapabilityCache},
+		"glm-5.3-flashx":       {CapabilityText, CapabilityReasoning, CapabilityVision, CapabilityVideo, CapabilityTools, CapabilitySearch, CapabilityCache},
+		"glm-5.2":              {CapabilityText, CapabilityReasoning, CapabilityTools, CapabilitySearch, CapabilityCache},
+		"glm-4.7-flash":        {CapabilityText, CapabilityReasoning, CapabilityTools, CapabilitySearch, CapabilityCache},
+		"glm-4.6":              {CapabilityText, CapabilityReasoning, CapabilityTools, CapabilitySearch, CapabilityCache},
+		"minimax-m3":           {CapabilityText, CapabilityReasoning, CapabilityVision, CapabilityVideo, CapabilityTools, CapabilitySearch, CapabilityCache},
+		"minimax-m3.1-flash":   {CapabilityText, CapabilityReasoning, CapabilityVision, CapabilityVideo, CapabilityTools, CapabilitySearch, CapabilityCache},
+		"minimax-m2":           {CapabilityText, CapabilityReasoning, CapabilityTools},
+		"qwen3.8-max":          {CapabilityText, CapabilityReasoning, CapabilityVision, CapabilityVideo, CapabilityTools, CapabilitySearch, CapabilityCache},
+		"qwen3.7-plus":         {CapabilityText, CapabilityReasoning, CapabilityVision, CapabilityVideo, CapabilityTools, CapabilitySearch, CapabilityCache},
+		"qwen3.8-flash":        {CapabilityText, CapabilityReasoning, CapabilityVision, CapabilityVideo, CapabilityTools, CapabilitySearch, CapabilityCache},
+		"doubao-seed-evolving": {CapabilityText, CapabilityReasoning, CapabilityVision, CapabilityVideo, CapabilityAudio, CapabilityTools, CapabilitySearch, CapabilityCache},
+	}
+	require.Len(t, want, len(modelPoolSeeds), "every seeded model has an expected capability set")
+	for i := range modelPoolSeeds {
+		name := modelPoolSeeds[i].Name
+		row, ok := ModelPoolByName(db, name)
+		require.True(t, ok, name)
+		wantCaps := want[name]
+		assert.ElementsMatch(t, wantCaps, parseModelCapabilities(row.Capabilities), name)
+		var stored []string
+		require.NoError(t, common.UnmarshalJsonStr(row.Capabilities, &stored), name)
+		assert.Len(t, stored, len(wantCaps), "%s seed stores each tag once", name)
+	}
+
+	// Simulate an existing deployment: deepseek-flash/glm-4.7-flash/qwen3.8-max
+	// still carry the legacy seed set (qwen with an alias and duplicate), while
+	// glm-5.3 was edited by an operator and deepseek-v4-pro was cleared.
+	legacyOps := []struct {
+		name string
+		raw  string
+	}{
+		{"deepseek-flash", `["text","tools","cache"]`},
+		{"glm-4.7-flash", `["text","tools"]`},
+		{"qwen3.8-max", `["chat","tools","tools","cache","unknown-tag"]`},
+		{"glm-5.3", `["text","tools"]`},
+		{"deepseek-v4-pro", ``},
+	}
+	for _, op := range legacyOps {
+		require.NoError(t, db.Model(&ModelPool{}).Where("name = ?", op.name).
+			Update("capabilities", op.raw).Error)
+	}
+
+	require.NoError(t, SeedModelChannelPool(db))
+	require.NoError(t, SeedModelChannelPool(db), "the upgrade is idempotent")
+
+	capsOf := func(name string) []string {
+		row, ok := ModelPoolByName(db, name)
+		require.True(t, ok, name)
+		return parseModelCapabilities(row.Capabilities)
+	}
+	assert.ElementsMatch(t, want["deepseek-flash"], capsOf("deepseek-flash"), "legacy cache-only seed is upgraded")
+	assert.ElementsMatch(t, want["glm-4.7-flash"], capsOf("glm-4.7-flash"), "legacy text/tools seed is upgraded")
+	assert.ElementsMatch(t, want["qwen3.8-max"], capsOf("qwen3.8-max"), "legacy aliases and duplicates still count as the legacy set")
+	assert.Equal(t, []string{CapabilityText, CapabilityTools}, capsOf("glm-5.3"), "operator-edited capabilities are preserved")
+	assert.Empty(t, capsOf("deepseek-v4-pro"), "an operator-cleared capability set is preserved")
+	assert.Equal(t, []string{CapabilityText, CapabilityTools}, capsOf("kimi-k2"), "a model whose seed set did not change stays as is")
 }
 
 // TestModelPoolResolveAlias covers case-insensitive Name and Aliases matching.

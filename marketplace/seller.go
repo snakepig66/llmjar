@@ -12,8 +12,9 @@ package marketplace
 //
 // Privacy contract (§2.3/§3.1): the real name and the ID-card number are only
 // format-validated — the plaintext is never stored, logged or returned. The
-// Alipay account is AES-256-GCM encrypted at rest with the same key material as
-// listing keys (EncryptListingKey) and is never echoed by any API.
+// payout account (Alipay account, WeChat phone/QR payload or USDT address) is
+// AES-256-GCM encrypted at rest with the same key material as listing keys
+// (EncryptListingKey) and is never echoed by any seller API.
 
 import (
 	"encoding/base64"
@@ -48,6 +49,20 @@ const (
 	SellerRealNameUnverified = "unverified"
 )
 
+// Payout channels accepted by seller onboarding. USDT payouts additionally
+// carry a network from the PayoutNetwork* set; Alipay and WeChat do not.
+const (
+	PayoutChannelAlipay = "alipay"
+	PayoutChannelWechat = "wechat"
+	PayoutChannelUSDT   = "usdt"
+)
+
+// USDT payout networks supported in this first version.
+const (
+	PayoutNetworkTRC20 = "trc20"
+	PayoutNetworkERC20 = "erc20"
+)
+
 // Seller onboarding errors. All carry semantics only, never user input.
 var (
 	ErrSellerNotFound             = errors.New("marketplace: seller not found")
@@ -57,17 +72,25 @@ var (
 	ErrSellerInvalidRealName      = errors.New("marketplace: invalid real name")
 	ErrSellerInvalidIDCardMasked  = errors.New("marketplace: id_card_masked must be a masked id number")
 	ErrSellerInvalidPayoutAccount = errors.New("marketplace: invalid payout account")
+	ErrSellerInvalidPayoutChannel = errors.New("marketplace: invalid payout channel")
+	ErrSellerInvalidPayoutNetwork = errors.New("marketplace: invalid payout network")
+	ErrSellerInvalidPayoutAddress = errors.New("marketplace: invalid payout address")
 )
 
-// PayoutAccountInfo represents the structured payout method (WeChat or Alipay).
+// PayoutAccountInfo represents the structured payout method (WeChat, Alipay or
+// USDT). Network is only populated for USDT; rows written before USDT support
+// have no network in their JSON and still parse.
 type PayoutAccountInfo struct {
-	Channel string `json:"channel"` // "wechat" or "alipay"
-	Name    string `json:"name"`    // 姓名
-	Account string `json:"account"` // 支付宝账号（手机号或邮箱）
-	QRCode  string `json:"qr_code"` // 微信收款码（Base64 data:image/... 或 URL）
+	Channel string `json:"channel"`           // "wechat", "alipay" or "usdt"
+	Network string `json:"network,omitempty"` // USDT network: "trc20" or "erc20"
+	Name    string `json:"name"`              // 姓名
+	Account string `json:"account"`           // 支付宝账号 / 微信手机号 / USDT 地址
+	QRCode  string `json:"qr_code"`           // 微信收款码（Base64 data:image/... 或 URL）
 }
 
-// ParsePayoutAccount decrypts and unmarshals the payout account data.
+// ParsePayoutAccount decrypts and unmarshals the payout account data. Old
+// plaintext Alipay rows and JSON rows without a network keep parsing; their
+// Network stays empty.
 func ParsePayoutAccount(storedEncrypted string) (PayoutAccountInfo, error) {
 	if strings.TrimSpace(storedEncrypted) == "" {
 		return PayoutAccountInfo{}, errors.New("empty payout account")
@@ -97,9 +120,10 @@ type SellerOnboardingInput struct {
 	RealName         string `json:"real_name"`      // optional/legacy
 	IDCardMasked     string `json:"id_card_masked"` // format-checked only, never stored
 	AlipayAccount    string `json:"alipay_account"` // legacy
-	PayoutChannel    string `json:"payout_channel"` // "wechat" or "alipay"
+	PayoutChannel    string `json:"payout_channel"` // "wechat", "alipay" or "usdt"
+	PayoutNetwork    string `json:"payout_network"` // USDT network: "trc20" or "erc20"
 	PayoutName       string `json:"payout_name"`    // 收款人姓名
-	PayoutAccount    string `json:"payout_account"` // 支付宝手机号
+	PayoutAccount    string `json:"payout_account"` // 支付宝账号 / 微信手机号 / USDT 地址
 	PayoutQRCode     string `json:"payout_qr_code"` // 微信收款码
 }
 
@@ -112,6 +136,7 @@ type SellerProgress struct {
 	NextStep            string `json:"next_step"` // agreement / payout_account / done
 	AgreementVersion    string `json:"agreement_version"`
 	PayoutChannel       string `json:"payout_channel,omitempty"`
+	PayoutNetwork       string `json:"payout_network,omitempty"`
 	PayoutName          string `json:"payout_name,omitempty"`
 	PayoutAccountMasked string `json:"payout_account_masked,omitempty"`
 	PayoutHasQRCode     bool   `json:"payout_has_qr_code,omitempty"`
@@ -128,8 +153,9 @@ func (s Seller) progress() SellerProgress {
 	if p.PayoutAccountBound {
 		if info, err := ParsePayoutAccount(s.PayoutAccount); err == nil {
 			p.PayoutChannel = info.Channel
+			p.PayoutNetwork = info.Network
 			p.PayoutName = info.Name
-			if (info.Channel == "alipay" || info.Channel == "wechat") && info.Account != "" {
+			if info.Account != "" {
 				p.PayoutAccountMasked = maskPayoutAccount(info.Account)
 			}
 			p.PayoutHasQRCode = info.QRCode != ""
@@ -238,7 +264,9 @@ func OnboardSeller(db *gorm.DB, userID int64, in SellerOnboardingInput, now time
 		s.RealNameStatus = SellerRealNameVerified
 	}
 
-	// Payout account binding: WeChat (QR code + Name) or Alipay (Account + Name)
+	// Payout account binding: WeChat (QR code + Name), Alipay (Account + Name)
+	// or USDT (network + address). Legacy bodies without a channel still infer
+	// WeChat from a QR code and Alipay from an account.
 	channel := strings.TrimSpace(strings.ToLower(in.PayoutChannel))
 	payoutName := strings.TrimSpace(in.PayoutName)
 	if payoutName == "" {
@@ -252,13 +280,27 @@ func OnboardSeller(db *gorm.DB, userID int64, in SellerOnboardingInput, now time
 
 	if channel == "" && (payoutAccount != "" || payoutQRCode != "") {
 		if payoutQRCode != "" {
-			channel = "wechat"
+			channel = PayoutChannelWechat
 		} else {
-			channel = "alipay"
+			channel = PayoutChannelAlipay
 		}
 	}
 
-	if channel == "wechat" {
+	network := normalizePayoutNetwork(in.PayoutNetwork)
+	switch channel {
+	case "", PayoutChannelWechat, PayoutChannelAlipay:
+		if strings.TrimSpace(in.PayoutNetwork) != "" {
+			return Seller{}, SellerProgress{}, ErrSellerInvalidPayoutNetwork
+		}
+	case PayoutChannelUSDT:
+		if network == "" {
+			return Seller{}, SellerProgress{}, ErrSellerInvalidPayoutNetwork
+		}
+	default:
+		return Seller{}, SellerProgress{}, ErrSellerInvalidPayoutChannel
+	}
+
+	if channel == PayoutChannelWechat {
 		if payoutName != "" && !validRealName(payoutName) {
 			return Seller{}, SellerProgress{}, ErrSellerInvalidRealName
 		}
@@ -283,7 +325,7 @@ func OnboardSeller(db *gorm.DB, userID int64, in SellerOnboardingInput, now time
 		if payoutName != "" {
 			s.RealNameStatus = SellerRealNameVerified
 		}
-	} else if channel == "alipay" {
+	} else if channel == PayoutChannelAlipay {
 		if payoutName != "" && !validRealName(payoutName) {
 			return Seller{}, SellerProgress{}, ErrSellerInvalidRealName
 		}
@@ -313,6 +355,29 @@ func OnboardSeller(db *gorm.DB, userID int64, in SellerOnboardingInput, now time
 				s.RealNameStatus = SellerRealNameVerified
 			}
 		}
+	} else if channel == PayoutChannelUSDT {
+		if payoutName != "" && !validRealName(payoutName) {
+			return Seller{}, SellerProgress{}, ErrSellerInvalidRealName
+		}
+		address := normalizeUSDTPayoutAddress(network, payoutAccount)
+		if address == "" {
+			return Seller{}, SellerProgress{}, ErrSellerInvalidPayoutAddress
+		}
+		info := PayoutAccountInfo{
+			Channel: PayoutChannelUSDT,
+			Network: network,
+			Name:    payoutName,
+			Account: address,
+		}
+		data, _ := common.Marshal(info)
+		stored, err := encryptPayoutAccount(string(data))
+		if err != nil {
+			return Seller{}, SellerProgress{}, err
+		}
+		s.PayoutAccount = stored
+		if payoutName != "" {
+			s.RealNameStatus = SellerRealNameVerified
+		}
 	}
 
 	s.Status = nextSellerStatus(s)
@@ -337,7 +402,7 @@ func OnboardSeller(db *gorm.DB, userID int64, in SellerOnboardingInput, now time
 	return s, s.progress(), nil
 }
 
-// encryptPayoutAccount encrypts the Alipay account with the listing-key
+// encryptPayoutAccount encrypts the payout account with the listing-key
 // AES-256-GCM helper (same key material, §3.1) and base64-encodes the blob.
 // The base64 armor keeps the ciphertext valid UTF-8 in mp_sellers.payout_account
 // (TEXT) on MySQL/PostgreSQL; it is not a second layer of encryption.
@@ -440,6 +505,53 @@ func validAlipayAccount(s string) bool {
 	return true
 }
 
+// normalizePayoutNetwork trims and lower-cases a USDT network, returning ""
+// for anything other than trc20 or erc20.
+func normalizePayoutNetwork(raw string) string {
+	switch network := strings.ToLower(strings.TrimSpace(raw)); network {
+	case PayoutNetworkTRC20, PayoutNetworkERC20:
+		return network
+	default:
+		return ""
+	}
+}
+
+// trc20Base58Alphabet is the Base58 alphabet TRON addresses use.
+const trc20Base58Alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+
+// normalizeUSDTPayoutAddress validates an address for the given USDT network
+// and returns its canonical form, or "" when it is invalid. Surrounding
+// whitespace is trimmed; TRC20 Base58 addresses are case-sensitive and kept
+// as-is, while ERC20 hex addresses are lower-cased.
+func normalizeUSDTPayoutAddress(network, raw string) string {
+	address := strings.TrimSpace(raw)
+	switch network {
+	case PayoutNetworkTRC20:
+		if len(address) != 34 || address[0] != 'T' {
+			return ""
+		}
+		for _, r := range address[1:] {
+			if !strings.ContainsRune(trc20Base58Alphabet, r) {
+				return ""
+			}
+		}
+		return address
+	case PayoutNetworkERC20:
+		address = strings.ToLower(address)
+		if len(address) != 42 || !strings.HasPrefix(address, "0x") {
+			return ""
+		}
+		for _, r := range address[2:] {
+			if (r < '0' || r > '9') && (r < 'a' || r > 'f') {
+				return ""
+			}
+		}
+		return address
+	default:
+		return ""
+	}
+}
+
 // ---------------------------------------------------------------------------
 // L4: seller-side retry-chain redaction
 // ---------------------------------------------------------------------------
@@ -515,7 +627,13 @@ func sellerOnboardingStatus(err error) (int, string) {
 	case errors.Is(err, ErrSellerInvalidIDCardMasked):
 		return 400, "id_card_masked must be a masked id number"
 	case errors.Is(err, ErrSellerInvalidPayoutAccount):
-		return 400, "alipay_account is invalid"
+		return 400, "payout_account is invalid"
+	case errors.Is(err, ErrSellerInvalidPayoutChannel):
+		return 400, "payout_channel must be alipay, wechat or usdt"
+	case errors.Is(err, ErrSellerInvalidPayoutNetwork):
+		return 400, "payout_network must be trc20 or erc20 for usdt"
+	case errors.Is(err, ErrSellerInvalidPayoutAddress):
+		return 400, "payout_account is not a valid address for the selected network"
 	case errors.Is(err, ErrSellerClosed):
 		return 403, "seller account is closed"
 	case errors.Is(err, ErrSellerNotFound):

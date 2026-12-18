@@ -40,7 +40,8 @@ func TestPlazaModelsListAndFiltering(t *testing.T) {
 	}).Error)
 
 	// Add test models to mp_models
-	m1 := ModelPool{Name: "plaza-model-1", OriginVendor: "deepseek", Status: PoolStatusActive, EnablePlaza: true}
+	m1 := ModelPool{Name: "plaza-model-1", OriginVendor: "deepseek", Status: PoolStatusActive, EnablePlaza: true,
+		Capabilities: `["text","reasoning","tools"]`}
 	m2 := ModelPool{Name: "plaza-model-2", OriginVendor: "deepseek", Status: PoolStatusActive, EnablePlaza: false}
 	m3 := ModelPool{Name: "plaza-model-retired", OriginVendor: "deepseek", Status: PoolStatusRetired, EnablePlaza: true}
 	require.NoError(t, db.Create(&m1).Error)
@@ -83,6 +84,8 @@ func TestPlazaModelsListAndFiltering(t *testing.T) {
 		if it.Model == "plaza-model-1" {
 			found1 = true
 			assert.True(t, it.EnablePlaza)
+			assert.Equal(t, []string{"text", "reasoning", "tools"}, it.Capabilities,
+				"plaza models expose their capability tags")
 			// Base price equals the flat price book (multiplier 1).
 			require.NotNil(t, it.BasePrices)
 			assert.EqualValues(t, 1_000_000, it.BasePrices.InputMicroPerMTok)

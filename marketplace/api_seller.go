@@ -176,7 +176,7 @@ func postSellerClose(c *gin.Context) {
 //
 // It covers:
 //
-//	POST /seller/onboarding       协议（必填）→ 实名 / 支付宝（提现前）
+//	POST /seller/onboarding       协议（必填）→ 实名 / 收款账户（支付宝、微信或 USDT，提现前）
 //	GET  /me                      current user + seller progress
 //	POST /seller/listings/probe   dry-run key check (no DB write)
 //	GET  /seller/listings/:id     detail + recent probes + pause reason
@@ -1642,7 +1642,8 @@ type sellerOnboardingRequest struct {
 	RealName         string `json:"real_name"`
 	IDCardMasked     string `json:"id_card_masked"`
 	AlipayAccount    string `json:"alipay_account"`
-	PayoutChannel    string `json:"payout_channel"`
+	PayoutChannel    string `json:"payout_channel"` // "wechat", "alipay" or "usdt"
+	PayoutNetwork    string `json:"payout_network"` // USDT network: "trc20" or "erc20"
 	PayoutName       string `json:"payout_name"`
 	PayoutAccount    string `json:"payout_account"`
 	PayoutQRCode     string `json:"payout_qr_code"`
@@ -1690,6 +1691,7 @@ func postSellerOnboarding(c *gin.Context) {
 		IDCardMasked:     req.IDCardMasked,
 		AlipayAccount:    req.AlipayAccount,
 		PayoutChannel:    req.PayoutChannel,
+		PayoutNetwork:    req.PayoutNetwork,
 		PayoutName:       req.PayoutName,
 		PayoutAccount:    req.PayoutAccount,
 		PayoutQRCode:     req.PayoutQRCode,
