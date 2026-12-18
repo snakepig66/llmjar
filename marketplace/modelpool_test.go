@@ -13,6 +13,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/QuantumNous/new-api/common"
+	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 )
 
 // seedPool migrates and seeds the three pool tables on an already migrated
@@ -553,6 +554,8 @@ func TestChannelProtocolURLsRequireTLS(t *testing.T) {
 		`{"openai":"api.example.com/v1"}`,
 		`{"openai":"https://user:pass@example.com"}`,
 		`{"anthropic":"ftp://example.com"}`,
+		`{"openai_embeddings":"http://evil.example.com/v1"}`,
+		`{"openai_rerank":"https://user:pass@example.com"}`,
 	} {
 		ch := base
 		ch.Protocols = raw
@@ -570,4 +573,49 @@ func TestChannelProtocolURLsRequireTLS(t *testing.T) {
 	loopbackOK.Protocols = `{"openai":"http://127.0.0.1:18080/v1"}`
 	_, err = ChannelPoolCreateOrUpdate(db, loopbackOK)
 	require.NoError(t, err, "loopback http is allowed for local test servers")
+
+	embedOK := base
+	embedOK.Slug = "url-test-embed"
+	embedOK.Protocols = `{"openai":"https://api.example.com/v1","openai_embeddings":"https://embed.example.com/v1","openai_rerank":"https://rerank.example.com/v1"}`
+	_, err = ChannelPoolCreateOrUpdate(db, embedOK)
+	require.NoError(t, err, "embeddings and rerank keys follow the same TLS rules")
+}
+
+// ChannelEndpointBases: embeddings and rerank fall back to the chat base when
+// no dedicated base is configured, and an anthropic-only channel serves
+// neither. A row with only dedicated keys does not silently claim chat.
+func TestChannelEndpointBasesInputOnlyEndpoints(t *testing.T) {
+	chatAndAnthropic := ParseChannelEndpointBases(`{"openai":"https://api.example.com","anthropic":"https://api.example.com/anthropic"}`)
+	assert.Equal(t, "https://api.example.com", chatAndAnthropic.EmbeddingsBase())
+	assert.Equal(t, "https://api.example.com", chatAndAnthropic.RerankBase())
+	for _, kind := range []relayconstant.EndpointKind{
+		relayconstant.EndpointOpenAIChat,
+		relayconstant.EndpointOpenAIResponses,
+		relayconstant.EndpointOpenAIEmbeddings,
+		relayconstant.EndpointOpenAIRerank,
+		relayconstant.EndpointAnthropicMessages,
+	} {
+		assert.True(t, chatAndAnthropic.ServesEndpoint(kind), "a chat base serves %s", kind)
+	}
+
+	dedicated := ParseChannelEndpointBases(`{"openai":"https://api.example.com","openai_embeddings":"https://embed.example.com","openai_rerank":"https://rerank.example.com"}`)
+	assert.Equal(t, "https://embed.example.com", dedicated.EmbeddingsBase(), "the dedicated base wins")
+	assert.Equal(t, "https://rerank.example.com", dedicated.RerankBase(), "the dedicated base wins")
+	assert.True(t, dedicated.ServesEndpoint(relayconstant.EndpointOpenAIEmbeddings))
+	assert.True(t, dedicated.ServesEndpoint(relayconstant.EndpointOpenAIRerank))
+
+	messagesOnly := ParseChannelEndpointBases(`{"anthropic":"https://api.example.com/anthropic"}`)
+	assert.False(t, messagesOnly.ServesEndpoint(relayconstant.EndpointOpenAIEmbeddings))
+	assert.False(t, messagesOnly.ServesEndpoint(relayconstant.EndpointOpenAIRerank))
+
+	rerankOnly := ParseChannelEndpointBases(`{"openai_rerank":"https://rerank.example.com"}`)
+	assert.True(t, rerankOnly.ServesEndpoint(relayconstant.EndpointOpenAIRerank))
+	assert.False(t, rerankOnly.ServesEndpoint(relayconstant.EndpointOpenAIChat))
+	assert.False(t, rerankOnly.ServesEndpoint(relayconstant.EndpointOpenAIEmbeddings),
+		"the embeddings base falls back only to the chat base, not to rerank")
+
+	legacyEmpty := ParseChannelEndpointBases(`{}`)
+	assert.True(t, legacyEmpty.ServesEndpoint(relayconstant.EndpointOpenAIEmbeddings),
+		"rows written before the endpoint split stay unrestricted")
+	assert.True(t, legacyEmpty.ServesEndpoint(relayconstant.EndpointOpenAIRerank))
 }

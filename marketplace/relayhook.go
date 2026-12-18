@@ -522,11 +522,13 @@ func ConvergeOutwardError(apiErr *types.NewAPIError) *types.NewAPIError {
 // has not added the requested model (mapped to a 400 by the caller).
 var ErrModelNotAddedToKey = errors.New("model is not added to this key; add it to the key first")
 
-// isMarketplaceRelayPath reports whether the path is one of the three
-// protocols marketplace v1 serves (§3.10: chat / responses / messages).
+// isMarketplaceRelayPath reports whether the path is one of the protocols
+// marketplace v1 serves (§3.10: chat / responses / messages / embeddings /
+// rerank).
 func isMarketplaceRelayPath(path string) bool {
 	switch path {
-	case "/v1/chat/completions", "/v1/completions", "/v1/responses", "/v1/messages":
+	case "/v1/chat/completions", "/v1/completions", "/v1/responses", "/v1/messages",
+		"/v1/embeddings", "/v1/rerank":
 		return true
 	}
 	return false
@@ -541,6 +543,10 @@ func endpointKindForPath(path string) relayconstant.EndpointKind {
 		return relayconstant.EndpointOpenAIChat
 	case "/v1/responses":
 		return relayconstant.EndpointOpenAIResponses
+	case "/v1/embeddings":
+		return relayconstant.EndpointOpenAIEmbeddings
+	case "/v1/rerank":
+		return relayconstant.EndpointOpenAIRerank
 	case "/v1/messages":
 		return relayconstant.EndpointAnthropicMessages
 	}
@@ -1386,9 +1392,11 @@ func (o *relayResponseObserver) WriteString(s string) (int, error) {
 
 func (o *relayResponseObserver) observe(data []byte) {
 	o.mu.Lock()
-	// Only Responses/Messages carry a replayable upstream id. Chat and legacy
-	// completions skip the scan so a large stream never pays the regex cost.
-	if o.responseID == "" && o.endpoint != relayconstant.EndpointOpenAIChat && o.endpoint != "" {
+	// Only Responses/Messages carry a replayable upstream id. Chat, legacy
+	// completions and the input-only embeddings/rerank endpoints skip the scan
+	// so a large response or stream never pays the regex cost.
+	if o.responseID == "" &&
+		(o.endpoint == relayconstant.EndpointOpenAIResponses || o.endpoint == relayconstant.EndpointAnthropicMessages) {
 		o.pending = append(o.pending, data...)
 		if len(o.pending) > 16384 {
 			// Keep a bounded tail: a response id split across two writes still
@@ -1504,6 +1512,7 @@ func PrepareBilling(c *gin.Context, info *relaycommon.RelayInfo, estimateFn func
 	}
 	freezeAt := s.freezeAt
 	listing := s.listing
+	endpointKind := s.endpointKind
 	s.mu.Unlock()
 
 	meta := &types.TokenCountMeta{TokenType: types.TokenTypeTokenizer}
@@ -1542,12 +1551,21 @@ func PrepareBilling(c *gin.Context, info *relaycommon.RelayInfo, estimateFn func
 	}
 	info.SetEstimatePromptTokens(estInput)
 
-	searchCap := toolCapIfPriced(db, listing.Vendor, ToolItemSearch, freezeAt)
-	fetchCap := toolCapIfPriced(db, listing.Vendor, ToolItemFetch, freezeAt)
+	// Embeddings and rerank are input-only endpoints: they have no generated
+	// output to cap and can never call server-side search/fetch tools, so the
+	// pre-freeze prices the estimated input alone (§3.7).
+	inputOnly := endpointKind == relayconstant.EndpointOpenAIEmbeddings ||
+		endpointKind == relayconstant.EndpointOpenAIRerank
+	searchCap, fetchCap := int64(0), int64(0)
+	if !inputOnly {
+		searchCap = toolCapIfPriced(db, listing.Vendor, ToolItemSearch, freezeAt)
+		fetchCap = toolCapIfPriced(db, listing.Vendor, ToolItemFetch, freezeAt)
+	}
 
 	maxOut := int64(meta.MaxTokens)
-	substituted := maxOut <= 0
-	if substituted {
+	if inputOnly {
+		maxOut = 0
+	} else if maxOut <= 0 {
 		var aerr error
 		maxOut, aerr = s.affordableMaxOutput(db, cal, freezeAt, int64(estInput), searchCap, fetchCap)
 		if errors.Is(aerr, ErrInsufficientBalance) {
@@ -1573,7 +1591,8 @@ func PrepareBilling(c *gin.Context, info *relaycommon.RelayInfo, estimateFn func
 	// switch and output cap the parsed request was priced with. The rewrite
 	// runs before the pre-freeze, so an unusable body fails without a charge.
 	// Input-token estimation is unaffected: these fields never change the
-	// prompt, and meta.MaxTokens is already the value used below.
+	// prompt, and meta.MaxTokens is already the value used below. Input-only
+	// endpoints carry maxOut == 0, so no generation field is written.
 	if apiErr := s.rewritePassthroughBody(c, info, listing, maxOut); apiErr != nil {
 		return apiErr
 	}
@@ -2509,7 +2528,11 @@ func rewritePassthroughJSON(body []byte, in passthroughRewrite) ([]byte, error) 
 	}
 	out := body
 	var err error
-	if in.ForceUpstreamStream {
+	// Embeddings and rerank are input-only protocols: stream switches, usage
+	// frames, output caps and OpenAI store flags are not part of their request
+	// body and must never be injected into it.
+	inputOnly := in.RelayFormat == types.RelayFormatEmbedding || in.RelayFormat == types.RelayFormatRerank
+	if in.ForceUpstreamStream && !inputOnly {
 		if out, err = sjson.SetBytes(out, "stream", true); err != nil {
 			return nil, err
 		}
@@ -2538,13 +2561,13 @@ func rewritePassthroughJSON(body []byte, in passthroughRewrite) ([]byte, error) 
 	// §3.7: a streaming chat request must ask for the usage frame, otherwise
 	// there is nothing to settle against. Responses and Messages carry usage
 	// natively.
-	if in.Stream && in.RelayFormat != types.RelayFormatClaude &&
+	if in.Stream && !inputOnly && in.RelayFormat != types.RelayFormatClaude &&
 		in.RelayFormat != types.RelayFormatOpenAIResponses {
 		if out, err = sjson.SetBytes(out, "stream_options.include_usage", true); err != nil {
 			return nil, err
 		}
 	}
-	if in.MaxOutputTokens > 0 {
+	if in.MaxOutputTokens > 0 && !inputOnly {
 		switch {
 		case in.RelayFormat == types.RelayFormatOpenAIResponses:
 			out, err = sjson.SetBytes(out, "max_output_tokens", in.MaxOutputTokens)
@@ -2560,7 +2583,7 @@ func rewritePassthroughJSON(body []byte, in passthroughRewrite) ([]byte, error) 
 			return nil, err
 		}
 	}
-	if in.ForceStoreFalse {
+	if in.ForceStoreFalse && !inputOnly {
 		if out, err = sjson.SetBytes(out, "store", false); err != nil {
 			return nil, err
 		}
@@ -2638,7 +2661,11 @@ func (s *RelaySession) rewritePassthroughBody(c *gin.Context, info *relaycommon.
 	// WorkBuddy upstreams only accept streamed chats; the channel adaptor
 	// aggregates the SSE back to JSON for non-streaming buyers. Claude-format
 	// requests hit the native Messages endpoint and keep the buyer's flag.
-	forceStream := listing.Vendor == VendorWorkBuddy && info.RelayFormat != types.RelayFormatClaude
+	// Input-only endpoints have no streaming mode and keep their body as-is.
+	forceStream := listing.Vendor == VendorWorkBuddy &&
+		info.RelayFormat != types.RelayFormatClaude &&
+		info.RelayFormat != types.RelayFormatEmbedding &&
+		info.RelayFormat != types.RelayFormatRerank
 	stream := info.IsStream || forceStream
 	rewritten, err := rewritePassthroughJSON(body, passthroughRewrite{
 		UpstreamModel:       upstreamName,
@@ -2667,8 +2694,9 @@ func (s *RelaySession) rewritePassthroughBody(c *gin.Context, info *relaycommon.
 }
 
 // officialOpenAIChannel reports whether a channel points at OpenAI's own API.
-// Requests to it must carry store=false: the marketplace never lets a seller's
-// key retain buyer conversation data on the vendor side.
+// Generation requests to it must carry store=false: the marketplace never lets
+// a seller's key retain buyer conversation data on the vendor side. The
+// input-only embeddings/rerank bodies have no store field and are left alone.
 func officialOpenAIChannel(db *gorm.DB, vendorSlug string) bool {
 	if strings.EqualFold(strings.TrimSpace(vendorSlug), "openai") {
 		return true

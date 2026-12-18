@@ -330,6 +330,19 @@ func OpenaiHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Respo
 			CompletionTokens: completionTokens,
 			TotalTokens:      info.GetEstimatePromptTokens() + completionTokens,
 		}
+		// MP-HOOK: an embeddings response that carries no usage is priced from
+		// the pre-freeze prompt estimate; mark that snapshot estimated so
+		// marketplace settlement records the charge as an estimate (§3.7).
+		if info.RelayFormat == types.RelayFormatEmbedding {
+			fallbackUsage.BillingUsage = &dto.BillingUsage{
+				Semantic:  dto.BillingUsageSemanticOpenAI,
+				Estimated: true,
+				OpenAIUsage: &dto.Usage{
+					PromptTokens: fallbackUsage.PromptTokens,
+					TotalTokens:  fallbackUsage.TotalTokens,
+				},
+			}
+		}
 		simpleResponse.Usage = *fallbackUsage
 		usageModified = true
 	}

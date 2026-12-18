@@ -41,6 +41,7 @@ import (
 	"github.com/QuantumNous/new-api/marketplace"
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
+	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relaykit/types"
 )
 
@@ -186,6 +187,14 @@ func newMPHarness(t *testing.T, buyerQuota int) *mpHarness {
 	})
 	v1.POST("/responses", func(c *gin.Context) {
 		controller.Relay(c, types.RelayFormatOpenAIResponses)
+	})
+	// Input-only protocols: the same marketplace relay chain, with their own
+	// entry formats and settlement rules.
+	v1.POST("/embeddings", func(c *gin.Context) {
+		controller.Relay(c, types.RelayFormatEmbedding)
+	})
+	v1.POST("/rerank", func(c *gin.Context) {
+		controller.Relay(c, types.RelayFormatRerank)
 	})
 	server := httptest.NewServer(engine)
 	t.Cleanup(server.Close)
@@ -546,6 +555,32 @@ func writeResponsesSuccess(modelName, outputJSON string, usage responsesUsageJSO
 	}
 }
 
+// writeEmbeddingSuccess answers a non-streaming /v1/embeddings request. An
+// empty usageJSON omits the usage object (the adaptor's estimate fallback).
+func writeEmbeddingSuccess(modelName, dataJSON, usageJSON string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		body := fmt.Sprintf(`{"object":"list","data":%s,"model":%q`, dataJSON, modelName)
+		if usageJSON != "" {
+			body += `,"usage":` + usageJSON
+		}
+		_, _ = io.WriteString(w, body+"}")
+	}
+}
+
+// writeRerankSuccess answers a non-streaming /v1/rerank request. An empty
+// usageJSON omits the usage object (the settlement estimate fallback).
+func writeRerankSuccess(modelName, resultsJSON, usageJSON string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		body := fmt.Sprintf(`{"id":"rerank-mock","model":%q,"results":%s`, modelName, resultsJSON)
+		if usageJSON != "" {
+			body += `,"usage":` + usageJSON
+		}
+		_, _ = io.WriteString(w, body+"}")
+	}
+}
+
 // responsesSSEFrame renders one event/data frame of the Responses API.
 func responsesSSEFrame(eventType, data string) string {
 	return "event: " + eventType + "\ndata: " + data + "\n\n"
@@ -613,6 +648,18 @@ func (h *mpHarness) doMessages(body string, extra http.Header) chatResult {
 func (h *mpHarness) doResponses(body string) chatResult {
 	h.t.Helper()
 	return h.doRelayURL(h.server.URL+"/v1/responses", body, nil)
+}
+
+// doEmbeddings posts one /v1/embeddings request through the whole relay chain.
+func (h *mpHarness) doEmbeddings(body string) chatResult {
+	h.t.Helper()
+	return h.doRelayURL(h.server.URL+"/v1/embeddings", body, nil)
+}
+
+// doRerank posts one /v1/rerank request through the whole relay chain.
+func (h *mpHarness) doRerank(body string) chatResult {
+	h.t.Helper()
+	return h.doRelayURL(h.server.URL+"/v1/rerank", body, nil)
 }
 
 // doRelayURL posts payload with the buyer token and reads the response to the
@@ -787,6 +834,18 @@ func (h *mpHarness) reconcileSuccess(requestID string, listing marketplace.Listi
 // cache dimensions as well as plain input/output.
 func (h *mpHarness) reconcileSuccessUsage(requestID string, listing marketplace.Listing, u expectedUsage) {
 	h.t.Helper()
+	h.reconcileSuccessUsageWithEstimated(requestID, listing, u, false)
+}
+
+// reconcileSuccessEstimated is reconcileSuccessUsage for a request whose
+// charge was estimated because the upstream returned no usage (§3.7).
+func (h *mpHarness) reconcileSuccessEstimated(requestID string, listing marketplace.Listing, u expectedUsage) {
+	h.t.Helper()
+	h.reconcileSuccessUsageWithEstimated(requestID, listing, u, true)
+}
+
+func (h *mpHarness) reconcileSuccessUsageWithEstimated(requestID string, listing marketplace.Listing, u expectedUsage, estimated bool) {
+	h.t.Helper()
 	rec := h.recordOf(requestID)
 	assert.Equal(h.t, marketplace.RequestSuccess, rec.Status)
 	assert.Equal(h.t, listing.ID, rec.ListingID)
@@ -799,7 +858,7 @@ func (h *mpHarness) reconcileSuccessUsage(requestID string, listing marketplace.
 	assert.Equal(h.t, u.cacheRead, rec.CacheReadTokens)
 	assert.Equal(h.t, u.cacheWrite, rec.CacheWriteTokens)
 	assert.Equal(h.t, u.search, rec.SearchCount)
-	assert.False(h.t, rec.UsageEstimated)
+	assert.Equal(h.t, estimated, rec.UsageEstimated)
 	// The recorded tier must be the calendar's tier at the pricing instant (§3.3).
 	cal, err := marketplace.LoadCalendar(h.db)
 	require.NoError(h.t, err)
@@ -901,6 +960,20 @@ func messagesBody(stream bool, maxTokens int) string {
 func responsesBody(stream bool, maxOutputTokens int) string {
 	return fmt.Sprintf(`{"model":%q,"input":"hi","max_output_tokens":%d,"stream":%t}`,
 		itModel, maxOutputTokens, stream)
+}
+
+// embeddingBody builds a /v1/embeddings request carrying a long input so the
+// pre-freeze input estimate comfortably covers the mock's reported usage.
+func embeddingBody(input string) string {
+	return fmt.Sprintf(`{"model":%q,"input":%q}`, itModel, input)
+}
+
+// rerankBody builds a /v1/rerank request carrying a long query and documents so
+// the pre-freeze input estimate comfortably covers the mock's reported usage.
+func rerankBody() string {
+	longText := strings.Repeat("rerank candidate document ", 40)
+	return fmt.Sprintf(`{"model":%q,"query":%q,"documents":[%q,%q],"top_n":2}`,
+		itModel, "which document matches the query", longText, longText+"second")
 }
 
 // responseBindingOf polls for the §3.7 binding row of an upstream response id
@@ -1720,4 +1793,174 @@ func TestRelayIT_ResponsesToolCall(t *testing.T) {
 	h.reconcileSuccess(res.requestID, listing, 1000, 200, 0)
 	rec := h.recordOf(res.requestID)
 	assert.Zero(t, rec.ToolDebitMicro)
+}
+
+// ---------------------------------------------------------------------------
+// P1 group 5 — embeddings and rerank (input-only protocols)
+// ---------------------------------------------------------------------------
+
+// Non-streaming embeddings: the upstream receives the fixed /v1/embeddings
+// path with the seller's real key, the buyer's response is returned and the
+// reported prompt tokens are billed at the input price with no output tokens.
+func TestRelayIT_EmbeddingsNonStream(t *testing.T) {
+	h := newMPHarness(t, itBuyerQuota)
+	upstream := newMockUpstream(t, writeEmbeddingSuccess(itModel,
+		`[{"object":"embedding","index":0,"embedding":[0.1,0.2]}]`,
+		`{"prompt_tokens":40,"total_tokens":40}`))
+	sellerKey := "sk-seller-embed"
+	listing := h.addListing(upstream.url(), sellerKey, 1000)
+
+	res := h.doEmbeddings(embeddingBody(strings.Repeat("embedding input token ", 100)))
+	require.Equal(t, http.StatusOK, res.status, string(res.body))
+	require.Equal(t, 1, upstream.callCount())
+	assert.Equal(t, "/v1/embeddings", upstream.path(0))
+	assert.Equal(t, "Bearer "+sellerKey, upstream.auth(0))
+	assert.Contains(t, upstream.body(0), `"model":"`+itModel+`"`)
+	assert.Contains(t, string(res.body), `"embedding"`)
+	assert.NotContains(t, string(res.body), sellerKey, "the seller key must never be echoed to the buyer")
+	assert.NotContains(t, string(res.body), h.tokenKey)
+
+	h.reconcileSuccessUsage(res.requestID, listing, expectedUsage{input: 40, output: 0})
+	rec := h.recordOf(res.requestID)
+	assert.Equal(t, string(relayconstant.EndpointOpenAIEmbeddings), rec.Endpoint)
+	assert.Zero(t, rec.OutputTokens)
+}
+
+// An embeddings response without usage (here with an empty data list) is
+// charged from the pre-freeze input estimate and recorded as estimated (§3.7);
+// it must never be failed for having no output tokens.
+func TestRelayIT_EmbeddingsMissingUsageEstimated(t *testing.T) {
+	h := newMPHarness(t, itBuyerQuota)
+	upstream := newMockUpstream(t, writeEmbeddingSuccess(itModel, `[]`, ""))
+	listing := h.addListing(upstream.url(), "sk-seller-embed-est", 1000)
+
+	res := h.doEmbeddings(embeddingBody(strings.Repeat("embedding input token ", 100)))
+	require.Equal(t, http.StatusOK, res.status, string(res.body))
+	require.Equal(t, 1, upstream.callCount())
+
+	rec := h.recordOf(res.requestID)
+	assert.Equal(t, marketplace.RequestSuccess, rec.Status)
+	assert.True(t, rec.UsageEstimated, "a synthesized input estimate must be labelled estimated")
+	assert.Zero(t, rec.OutputTokens)
+	require.Greater(t, rec.InputTokens, int64(0))
+	h.reconcileSuccessEstimated(res.requestID, listing, expectedUsage{input: rec.InputTokens, output: 0})
+	assert.Equal(t, string(relayconstant.EndpointOpenAIEmbeddings), h.recordOf(res.requestID).Endpoint)
+}
+
+// Non-streaming rerank: total_tokens is the reported total consumed, billed at
+// the input price only; the raw rerank body reaches /v1/rerank without any
+// generation fields injected.
+func TestRelayIT_RerankNonStream(t *testing.T) {
+	h := newMPHarness(t, itBuyerQuota)
+	upstream := newMockUpstream(t, writeRerankSuccess(itModel,
+		`[{"index":0,"relevance_score":0.9}]`, `{"total_tokens":40}`))
+	sellerKey := "sk-seller-rerank"
+	listing := h.addListing(upstream.url(), sellerKey, 1000)
+
+	res := h.doRerank(rerankBody())
+	require.Equal(t, http.StatusOK, res.status, string(res.body))
+	require.Equal(t, 1, upstream.callCount())
+	assert.Equal(t, "/v1/rerank", upstream.path(0))
+	assert.Equal(t, "Bearer "+sellerKey, upstream.auth(0))
+	assert.Contains(t, upstream.body(0), `"query"`)
+	assert.Contains(t, upstream.body(0), `"documents"`)
+	assert.Contains(t, upstream.body(0), `"top_n":2`)
+	for _, field := range []string{`"stream"`, `"stream_options"`, `"max_tokens"`, `"store"`} {
+		assert.NotContains(t, upstream.body(0), field, "rerank must not gain %s", field)
+	}
+	assert.Contains(t, string(res.body), `"results"`)
+	assert.NotContains(t, string(res.body), sellerKey)
+
+	h.reconcileSuccessUsage(res.requestID, listing, expectedUsage{input: 40, output: 0})
+	rec := h.recordOf(res.requestID)
+	assert.Equal(t, string(relayconstant.EndpointOpenAIRerank), rec.Endpoint)
+	assert.Zero(t, rec.OutputTokens)
+}
+
+// A rerank provider that reports only prompt_tokens keeps that real value (the
+// adaptor no longer overwrites it with an absent total_tokens); an empty
+// results list does not suppress the charge the upstream usage supports.
+func TestRelayIT_RerankPromptTokensOnly(t *testing.T) {
+	h := newMPHarness(t, itBuyerQuota)
+	upstream := newMockUpstream(t, writeRerankSuccess(itModel, `[]`, `{"prompt_tokens":37}`))
+	listing := h.addListing(upstream.url(), "sk-seller-rerank-prompt", 1000)
+
+	res := h.doRerank(rerankBody())
+	require.Equal(t, http.StatusOK, res.status, string(res.body))
+	require.Equal(t, 1, upstream.callCount())
+
+	h.reconcileSuccessUsage(res.requestID, listing, expectedUsage{input: 37, output: 0})
+}
+
+// A valid rerank response carrying no usage (empty results, no usage object)
+// is priced from the pre-freeze input estimate and marked estimated (§3.7).
+func TestRelayIT_RerankNoUsageEstimated(t *testing.T) {
+	h := newMPHarness(t, itBuyerQuota)
+	upstream := newMockUpstream(t, writeRerankSuccess(itModel, `[]`, ""))
+	listing := h.addListing(upstream.url(), "sk-seller-rerank-est", 1000)
+
+	res := h.doRerank(rerankBody())
+	require.Equal(t, http.StatusOK, res.status, string(res.body))
+	require.Equal(t, 1, upstream.callCount())
+
+	rec := h.recordOf(res.requestID)
+	assert.Equal(t, marketplace.RequestSuccess, rec.Status)
+	assert.True(t, rec.UsageEstimated, "rerank without usage must be labelled estimated")
+	assert.Zero(t, rec.OutputTokens)
+	require.Greater(t, rec.InputTokens, int64(0))
+	h.reconcileSuccessEstimated(res.requestID, listing, expectedUsage{input: rec.InputTokens, output: 0})
+	assert.Equal(t, string(relayconstant.EndpointOpenAIRerank), h.recordOf(res.requestID).Endpoint)
+}
+
+// The supplier switch works for embeddings too: a 500 on the first listing
+// moves the retry chain to the second listing, the retry chain folds into one
+// record, and the buyer pays the second listing's price once.
+func TestRelayIT_EmbeddingsSwitchListingOn500(t *testing.T) {
+	h := newMPHarness(t, itBuyerQuota)
+	first := newMockUpstream(t, writeUpstreamError(http.StatusInternalServerError, "upstream exploded", "server_error"))
+	second := newMockUpstream(t, writeEmbeddingSuccess(itModel,
+		`[{"object":"embedding","index":0,"embedding":[0.3]}]`,
+		`{"prompt_tokens":40,"total_tokens":40}`))
+	// The selector picks the lowest multiplier first: A=500 then B=1000.
+	listingA := h.addListing(first.url(), "sk-embed-a", 500)
+	listingB := h.addListing(second.url(), "sk-embed-b", 1000)
+
+	res := h.doEmbeddings(embeddingBody(strings.Repeat("embedding input token ", 100)))
+	require.Equal(t, http.StatusOK, res.status, string(res.body))
+	assert.Equal(t, 1, first.callCount())
+	assert.Equal(t, 1, second.callCount())
+	assert.Equal(t, "/v1/embeddings", first.path(0))
+	assert.Equal(t, "/v1/embeddings", second.path(0))
+
+	h.reconcileSuccessUsage(res.requestID, listingB, expectedUsage{input: 40, output: 0})
+	rec := h.recordOf(res.requestID)
+	assert.NotEqual(t, listingA.ID, rec.ListingID)
+	assert.Equal(t, string(relayconstant.EndpointOpenAIEmbeddings), rec.Endpoint)
+	assert.Equal(t, []string{
+		marketplace.HopEventSelect,
+		marketplace.HopEventError,
+		marketplace.HopEventSwitch,
+	}, hopEvents(hopsOf(t, rec)))
+}
+
+// Failed rerank (one listing, transient 500 twice) charges nothing: the
+// pre-freeze is refunded, no ledger rows are written and the failed record
+// carries the endpoint and the retry chain.
+func TestRelayIT_RerankFailureRefunds(t *testing.T) {
+	h := newMPHarness(t, itBuyerQuota)
+	upstream := newMockUpstream(t, writeUpstreamError(http.StatusInternalServerError, "rerank broken", "server_error"))
+	listing := h.addListing(upstream.url(), "sk-seller-rerank-fail", 1000)
+
+	res := h.doRerank(rerankBody())
+	assert.Equal(t, http.StatusServiceUnavailable, res.status, string(res.body))
+	assert.Equal(t, 2, upstream.callCount(), "one initial attempt + one in-place retry (§3.7)")
+	assert.Equal(t, "/v1/rerank", upstream.path(0))
+	assert.Equal(t, "/v1/rerank", upstream.path(1))
+	assert.NotContains(t, string(res.body), "sk-seller-rerank-fail")
+
+	rec := h.reconcileFailed(res.requestID)
+	assert.Equal(t, listing.ID, rec.ListingID)
+	assert.Equal(t, string(relayconstant.EndpointOpenAIRerank), rec.Endpoint)
+	assert.Contains(t, hopEvents(hopsOf(t, rec)), marketplace.HopEventInPlaceRetry)
+	assert.NotContains(t, hopEvents(hopsOf(t, rec)), marketplace.HopEventSwitch)
 }

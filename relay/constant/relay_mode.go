@@ -157,8 +157,13 @@ func Path2RelayModeMidjourney(path string) int {
 type EndpointKind string
 
 const (
-	EndpointOpenAIChat        EndpointKind = "openai_chat"
-	EndpointOpenAIResponses   EndpointKind = "openai_responses"
+	EndpointOpenAIChat      EndpointKind = "openai_chat"
+	EndpointOpenAIResponses EndpointKind = "openai_responses"
+	// MP-HOOK: embeddings and rerank are OpenAI-compatible input-only
+	// protocols. Both are appended here so the existing endpoint values stay
+	// unchanged.
+	EndpointOpenAIEmbeddings  EndpointKind = "openai_embeddings"
+	EndpointOpenAIRerank      EndpointKind = "openai_rerank"
 	EndpointAnthropicMessages EndpointKind = "anthropic_messages"
 )
 
@@ -167,6 +172,10 @@ func EndpointPath(kind EndpointKind) string {
 	switch kind {
 	case EndpointOpenAIResponses:
 		return "/v1/responses"
+	case EndpointOpenAIEmbeddings:
+		return "/v1/embeddings"
+	case EndpointOpenAIRerank:
+		return "/v1/rerank"
 	case EndpointAnthropicMessages:
 		return "/v1/messages"
 	default:

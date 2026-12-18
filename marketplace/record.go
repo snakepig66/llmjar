@@ -47,14 +47,19 @@ type marketplaceUsage struct {
 // a converted response keeps its upstream protocol's totals (the relay carries
 // a BillingUsage sidecar that service.effectiveBillingUsage canonicalizes
 // before settlement), so a /v1/chat/completions request answered by a Claude
-// upstream is read with Anthropic semantics.
+// upstream is read with Anthropic semantics. Embeddings and rerank are the
+// exception: they are input-only endpoints, so their usage is always read as
+// prompt/input tokens with no output dimension, and an upstream response that
+// reports no tokens at all falls back to the pre-freeze input estimate (§3.7).
 func extractMarketplaceUsage(info *relaycommon.RelayInfo, usage *dto.Usage, kind relayconstant.EndpointKind) marketplaceUsage {
 	if usage == nil {
-		estimated := int64(0)
-		if info != nil {
-			estimated = int64(info.GetEstimatePromptTokens())
-		}
-		return marketplaceUsage{inputTokens: estimated, estimated: true}
+		return estimatedMarketplaceInput(info)
+	}
+	switch kind {
+	case relayconstant.EndpointOpenAIEmbeddings:
+		return extractEmbeddingMarketplaceUsage(info, usage)
+	case relayconstant.EndpointOpenAIRerank:
+		return extractRerankMarketplaceUsage(info, usage)
 	}
 	switch marketplaceUsageSemantic(info, usage, kind) {
 	case dto.BillingUsageSemanticAnthropic:
@@ -65,6 +70,68 @@ func extractMarketplaceUsage(info *relaycommon.RelayInfo, usage *dto.Usage, kind
 		}
 		return extractChatMarketplaceUsage(usage)
 	}
+}
+
+// estimatedMarketplaceInput is the §3.7 fallback when the upstream returned no
+// billable usage: the pre-freeze input estimate, marked as estimated.
+func estimatedMarketplaceInput(info *relaycommon.RelayInfo) marketplaceUsage {
+	estimated := int64(0)
+	if info != nil {
+		estimated = int64(info.GetEstimatePromptTokens())
+	}
+	return marketplaceUsage{inputTokens: max(estimated, 0), estimated: true}
+}
+
+// extractEmbeddingMarketplaceUsage reads an embeddings response. Embeddings
+// bill input tokens only: prompt_tokens is the prompt total (total_tokens and
+// input_tokens are fallbacks for providers that omit it), and there is no
+// generated-output dimension even if an upstream reports one.
+func extractEmbeddingMarketplaceUsage(info *relaycommon.RelayInfo, usage *dto.Usage) marketplaceUsage {
+	input := int64(usage.PromptTokens)
+	if input <= 0 {
+		input = int64(usage.TotalTokens)
+	}
+	if input <= 0 {
+		input = int64(usage.InputTokens)
+	}
+	if input <= 0 {
+		return estimatedMarketplaceInput(info)
+	}
+	u := marketplaceUsage{inputTokens: input}
+	// The OpenAI adaptor substitutes the pre-freeze prompt estimate when an
+	// embeddings response has no usage and tags the snapshot estimated; keep
+	// that fact on the marketplace record (§3.7).
+	if usage.BillingUsage != nil && usage.BillingUsage.Estimated {
+		u.estimated = true
+	}
+	return u
+}
+
+// extractRerankMarketplaceUsage reads a rerank response. Rerank bills the
+// tokens consumed by the query and documents, with no generated output:
+// total_tokens is the reported total (Jina/Cohere style), prompt_tokens is the
+// fallback for OpenAI-compatible rerankers that report it directly, and
+// input_tokens covers converted usage. total_tokens wins so a provider that
+// reports both is billed the total it actually consumed.
+func extractRerankMarketplaceUsage(info *relaycommon.RelayInfo, usage *dto.Usage) marketplaceUsage {
+	input := int64(usage.TotalTokens)
+	if input <= 0 {
+		input = int64(usage.PromptTokens)
+	}
+	if input <= 0 {
+		input = int64(usage.InputTokens)
+	}
+	if input <= 0 {
+		return estimatedMarketplaceInput(info)
+	}
+	u := marketplaceUsage{inputTokens: input}
+	// The rerank handler substitutes the pre-freeze input estimate when a
+	// marketplace response carries no usage and tags the snapshot estimated;
+	// keep that fact on the marketplace record (§3.7).
+	if usage.BillingUsage != nil && usage.BillingUsage.Estimated {
+		u.estimated = true
+	}
+	return u
 }
 
 // marketplaceUsageSemantic picks the token semantics of a usage snapshot.
@@ -199,7 +266,13 @@ func usageOutputTokens(usage *dto.Usage) int64 {
 // completion_tokens/output_tokens, and Responses reports output_tokens (which
 // additionally includes reasoning and generated tool arguments). A zero output
 // therefore always means the buyer received nothing billable, for all three.
-func zeroOutputFails(kind relayconstant.EndpointKind, u marketplaceUsage) bool {
+//
+// Embeddings and rerank are input-only: they never report output tokens, so a
+// zero output is normal and must not fail them. They fail when the upstream
+// returned no usage at all, or when no billable input exists — an all-zero
+// usage is replaced by the pre-freeze estimate in extraction, leaving only a
+// zero estimate as the "nothing delivered" failure.
+func zeroOutputFails(kind relayconstant.EndpointKind, usage *dto.Usage, u marketplaceUsage) bool {
 	if u.outputTokens > 0 {
 		return false
 	}
@@ -208,10 +281,13 @@ func zeroOutputFails(kind relayconstant.EndpointKind, u marketplaceUsage) bool {
 		relayconstant.EndpointOpenAIResponses,
 		relayconstant.EndpointAnthropicMessages:
 		return true
+	case relayconstant.EndpointOpenAIEmbeddings,
+		relayconstant.EndpointOpenAIRerank:
+		return usage == nil || u.inputTokens <= 0
 	default:
-		// "" is the legacy /v1/completions path, billed like chat. Embedding
-		// and image are not marketplace v1 endpoints; if one ever reaches
-		// settlement, charge nothing rather than apply an unpriced rule.
+		// "" is the legacy /v1/completions path, billed like chat. Any other
+		// endpoint that reaches settlement keeps the conservative failure
+		// rule rather than apply an unpriced rule.
 		return true
 	}
 }
@@ -265,6 +341,10 @@ func SettleRelay(ctx *gin.Context, info *relaycommon.RelayInfo, usage *dto.Usage
 			kind = relayconstant.EndpointOpenAIResponses
 		case types.RelayFormatClaude:
 			kind = relayconstant.EndpointAnthropicMessages
+		case types.RelayFormatEmbedding:
+			kind = relayconstant.EndpointOpenAIEmbeddings
+		case types.RelayFormatRerank:
+			kind = relayconstant.EndpointOpenAIRerank
 		default:
 			kind = relayconstant.EndpointOpenAIChat
 		}
@@ -284,7 +364,7 @@ func SettleRelay(ctx *gin.Context, info *relaycommon.RelayInfo, usage *dto.Usage
 	listing := s.CurrentListing()
 	freezeAt := s.FreezeAt()
 
-	failed := zeroOutputFails(kind, u)
+	failed := zeroOutputFails(kind, usage, u)
 	failEvent := HopEventZeroOutput
 	if !failed {
 		// §10-1 暂定: 流式中途断开（客户端取消）不收费; §3.7: 截断的流判失

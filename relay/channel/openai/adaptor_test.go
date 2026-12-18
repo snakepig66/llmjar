@@ -11,8 +11,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The marketplace's two OpenAI endpoints are built from the configured base
-// plus a fixed path. The buyer's request path and the legacy strip setting are
+// The marketplace's OpenAI endpoints are built from the configured base plus a
+// fixed path. The buyer's request path and the legacy strip setting are
 // deliberately ignored.
 func TestGetRequestURLUsesFixedEndpointPaths(t *testing.T) {
 	tests := []struct {
@@ -53,6 +53,36 @@ func TestGetRequestURLUsesFixedEndpointPaths(t *testing.T) {
 			requestPath: "/v1/responses",
 			mode:        relayconstant.RelayModeResponses, format: types.RelayFormatOpenAIResponses,
 			want: "https://api.openai.com/v1/responses",
+		},
+		{
+			name: "embeddings from a bare base", base: "https://api.deepseek.com",
+			requestPath: "/v1/embeddings?client=1",
+			mode:        relayconstant.RelayModeEmbeddings, format: types.RelayFormatEmbedding,
+			want: "https://api.deepseek.com/v1/embeddings",
+		},
+		{
+			name: "embeddings does not double a version segment", base: "https://api.moonshot.cn/v1",
+			requestPath: "/v1/embeddings",
+			mode:        relayconstant.RelayModeEmbeddings, format: types.RelayFormatEmbedding,
+			want: "https://api.moonshot.cn/v1/embeddings",
+		},
+		{
+			name: "embeddings from a v3 base", base: "https://ark.cn-beijing.volces.com/api/v3",
+			requestPath: "/v1/embeddings",
+			mode:        relayconstant.RelayModeEmbeddings, format: types.RelayFormatEmbedding,
+			want: "https://ark.cn-beijing.volces.com/api/v3/embeddings",
+		},
+		{
+			name: "rerank from a bare base", base: "https://api.jina.ai",
+			requestPath: "/v1/rerank",
+			mode:        relayconstant.RelayModeRerank, format: types.RelayFormatRerank,
+			want: "https://api.jina.ai/v1/rerank",
+		},
+		{
+			name: "rerank does not double a version segment", base: "https://api.siliconflow.cn/v1",
+			requestPath: "/v1/rerank?trace=1",
+			mode:        relayconstant.RelayModeRerank, format: types.RelayFormatRerank,
+			want: "https://api.siliconflow.cn/v1/rerank",
 		},
 		{
 			name: "claude format uses the stored messages endpoint", base: "https://api.deepseek.com",

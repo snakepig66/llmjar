@@ -638,6 +638,69 @@ func TestExtractMarketplaceUsage(t *testing.T) {
 	assert.Zero(t, u.outputTokens)
 }
 
+// Embeddings and rerank bill input tokens only: their usage fields are read
+// into the input dimension with no output, and an all-zero usage falls back to
+// the pre-freeze input estimate and is marked estimated (§3.7).
+func TestExtractMarketplaceUsageInputOnlyEndpoints(t *testing.T) {
+	info := newEmbeddingInfo("deepseek-flash")
+	info.SetEstimatePromptTokens(1234)
+
+	// Embeddings: prompt_tokens is the prompt total; total_tokens/input_tokens
+	// are fallbacks; a reported completion count never bills as output.
+	u := extractMarketplaceUsage(info, &dto.Usage{PromptTokens: 900, CompletionTokens: 40},
+		relayconstant.EndpointOpenAIEmbeddings)
+	assert.Equal(t, int64(900), u.inputTokens)
+	assert.Zero(t, u.outputTokens)
+	assert.False(t, u.estimated)
+
+	u = extractMarketplaceUsage(info, &dto.Usage{TotalTokens: 800},
+		relayconstant.EndpointOpenAIEmbeddings)
+	assert.Equal(t, int64(800), u.inputTokens)
+	assert.Zero(t, u.outputTokens)
+
+	u = extractMarketplaceUsage(info, &dto.Usage{},
+		relayconstant.EndpointOpenAIEmbeddings)
+	assert.Equal(t, int64(1234), u.inputTokens)
+	assert.True(t, u.estimated)
+	assert.Zero(t, u.outputTokens)
+
+	// The OpenAI adaptor tags an estimate it synthesized for a usage-less
+	// embedding response; the marketplace record keeps that fact.
+	tagged := &dto.Usage{
+		PromptTokens: 555, TotalTokens: 555,
+		BillingUsage: &dto.BillingUsage{
+			Semantic:    dto.BillingUsageSemanticOpenAI,
+			Estimated:   true,
+			OpenAIUsage: &dto.Usage{PromptTokens: 555, TotalTokens: 555},
+		},
+	}
+	u = extractMarketplaceUsage(info, tagged, relayconstant.EndpointOpenAIEmbeddings)
+	assert.Equal(t, int64(555), u.inputTokens)
+	assert.True(t, u.estimated)
+	assert.Zero(t, u.outputTokens)
+
+	// Rerank: total_tokens wins as the reported total; prompt_tokens is the
+	// fallback for providers that report only it (e.g. after the rerank handler
+	// preserves a prompt-only usage object).
+	u = extractMarketplaceUsage(info, &dto.Usage{PromptTokens: 700, TotalTokens: 900},
+		relayconstant.EndpointOpenAIRerank)
+	assert.Equal(t, int64(900), u.inputTokens)
+	assert.Zero(t, u.outputTokens)
+	assert.False(t, u.estimated)
+
+	u = extractMarketplaceUsage(info, &dto.Usage{PromptTokens: 700},
+		relayconstant.EndpointOpenAIRerank)
+	assert.Equal(t, int64(700), u.inputTokens)
+	assert.Zero(t, u.outputTokens)
+	assert.False(t, u.estimated)
+
+	u = extractMarketplaceUsage(info, &dto.Usage{},
+		relayconstant.EndpointOpenAIRerank)
+	assert.Equal(t, int64(1234), u.inputTokens)
+	assert.True(t, u.estimated)
+	assert.Zero(t, u.outputTokens)
+}
+
 // Every v1 endpoint settles through the same Quote at the freeze instant, with
 // the protocol's own usage fields read into the same price dimensions (§3.2).
 func TestSettleRelayPerEndpointUsage(t *testing.T) {
@@ -761,6 +824,178 @@ func TestSettleRelayPerEndpointUsage(t *testing.T) {
 			assert.Equal(t, tc.wantOutput, rec.OutputTokens)
 			assert.Equal(t, tc.wantCacheR, rec.CacheReadTokens)
 			assert.Equal(t, tc.wantCacheW, rec.CacheWriteTokens)
+		})
+	}
+}
+
+// Embeddings and rerank settle through the same Quote at the freeze instant:
+// the reported input tokens are billed at the input price, output is zero, and
+// the pre-freeze reserved estimated input only (no output, no tool caps).
+func TestSettleRelayInputOnlyEndpointsCharged(t *testing.T) {
+	cases := []struct {
+		name      string
+		path      string
+		body      string
+		info      func() *relaycommon.RelayInfo
+		kind      relayconstant.EndpointKind
+		usage     func() *dto.Usage
+		wantInput int64
+	}{
+		{
+			name: "embeddings prompt tokens",
+			path: "/v1/embeddings", body: `{"model":"deepseek-flash","input":"hello world"}`,
+			info:      func() *relaycommon.RelayInfo { return newEmbeddingInfo("deepseek-flash") },
+			kind:      relayconstant.EndpointOpenAIEmbeddings,
+			usage:     func() *dto.Usage { return &dto.Usage{PromptTokens: 900} },
+			wantInput: 900,
+		},
+		{
+			name: "embeddings total_tokens fallback",
+			path: "/v1/embeddings", body: `{"model":"deepseek-flash","input":"hello world"}`,
+			info:      func() *relaycommon.RelayInfo { return newEmbeddingInfo("deepseek-flash") },
+			kind:      relayconstant.EndpointOpenAIEmbeddings,
+			usage:     func() *dto.Usage { return &dto.Usage{TotalTokens: 800} },
+			wantInput: 800,
+		},
+		{
+			name: "rerank total_tokens",
+			path: "/v1/rerank", body: `{"model":"deepseek-flash","query":"q","documents":["a","b"]}`,
+			info:      func() *relaycommon.RelayInfo { return newRerankInfo("deepseek-flash") },
+			kind:      relayconstant.EndpointOpenAIRerank,
+			usage:     func() *dto.Usage { return &dto.Usage{PromptTokens: 900, TotalTokens: 900} },
+			wantInput: 900,
+		},
+		{
+			name: "rerank prompt_tokens only",
+			path: "/v1/rerank", body: `{"model":"deepseek-flash","query":"q","documents":["a","b"]}`,
+			info:      func() *relaycommon.RelayInfo { return newRerankInfo("deepseek-flash") },
+			kind:      relayconstant.EndpointOpenAIRerank,
+			usage:     func() *dto.Usage { return &dto.Usage{PromptTokens: 700} },
+			wantInput: 700,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			info := tc.info()
+			f, c, info, l := settleFixtureEndpoint(t, tc.path, info, []byte(tc.body))
+			s := CurrentRelaySession(c)
+			require.Equal(t, tc.kind, s.EndpointKind())
+
+			// Pre-freeze: estimated input (1000) only, no output cap.
+			frozen, qerr := Quote(f.db, f.cal, QuoteInput{
+				Model: "deepseek-flash", Vendor: l.Vendor, MultiplierMilli: 500,
+				At: s.FreezeAt(), InputTokens: 1000, OutputTokens: 0,
+			})
+			require.NoError(t, qerr)
+			assert.Equal(t, int(frozen.TotalDebit), info.Billing.GetPreConsumedQuota())
+
+			micro := SettleRelay(c, info, tc.usage())
+			require.Greater(t, micro, 0)
+
+			expected, err := Quote(f.db, f.cal, QuoteInput{
+				Model: "deepseek-flash", Vendor: l.Vendor, MultiplierMilli: 500,
+				At: s.FreezeAt(), InputTokens: tc.wantInput, OutputTokens: 0,
+			})
+			require.NoError(t, err)
+			assert.Equal(t, int(expected.TotalDebit), micro)
+
+			var rec Request
+			require.NoError(t, f.db.Where("request_id = ?", "req_relayhook_test").Take(&rec).Error)
+			assert.Equal(t, RequestSuccess, rec.Status)
+			assert.Equal(t, string(tc.kind), rec.Endpoint)
+			assert.Equal(t, tc.wantInput, rec.InputTokens)
+			assert.Zero(t, rec.OutputTokens)
+			assert.False(t, rec.UsageEstimated)
+			assert.Equal(t, int64(expected.TotalDebit), rec.TotalDebitMicro)
+
+			// The ledger identities hold for input-only endpoints too.
+			rows := ledgerRows(t, f.db, "req_relayhook_test")
+			require.Len(t, rows, 3, "no tool_debit row is written")
+			fee, credit, ferr := SplitPlatformFee(expected.TotalDebit)
+			require.NoError(t, ferr)
+			assert.Equal(t, -int64(expected.TokenDebit), rows[0].AmountMicro)
+			assert.Equal(t, int64(credit), rows[1].AmountMicro)
+			assert.Equal(t, int64(fee), rows[2].AmountMicro)
+		})
+	}
+}
+
+// Input-only failure protection: a nil usage (empty/broken response) fails
+// free; an all-zero usage is estimated from the pre-freeze input and marked
+// estimated; when even that estimate is zero the request fails free.
+func TestSettleRelayInputOnlyEndpointsUsageFallbacks(t *testing.T) {
+	endpoints := []struct {
+		name string
+		path string
+		body string
+		info func() *relaycommon.RelayInfo
+	}{
+		{"embeddings", "/v1/embeddings", `{"model":"deepseek-flash","input":"hello world"}`,
+			func() *relaycommon.RelayInfo { return newEmbeddingInfo("deepseek-flash") }},
+		{"rerank", "/v1/rerank", `{"model":"deepseek-flash","query":"q","documents":["a","b"]}`,
+			func() *relaycommon.RelayInfo { return newRerankInfo("deepseek-flash") }},
+	}
+
+	for _, ep := range endpoints {
+		t.Run(ep.name+" nil usage fails free", func(t *testing.T) {
+			f, c, info, l := settleFixtureEndpoint(t, ep.path, ep.info(), []byte(ep.body))
+			assert.Zero(t, SettleRelay(c, info, nil))
+			require.NoError(t, info.Billing.Settle(0))
+			assert.Equal(t, 10_000_000, buyerQuota(t, int64(f.buyerID)))
+
+			var rec Request
+			require.NoError(t, f.db.Where("request_id = ?", "req_relayhook_test").Take(&rec).Error)
+			assert.Equal(t, RequestFailed, rec.Status)
+			assert.Zero(t, rec.TotalDebitMicro)
+			assert.Contains(t, rec.RetryChain, HopEventZeroOutput)
+			assert.Empty(t, ledgerRows(t, f.db, "req_relayhook_test"))
+			assert.Equal(t, 0, f.selector.Slots.InFlight(l.ID))
+		})
+
+		t.Run(ep.name+" zero usage uses estimate", func(t *testing.T) {
+			f, c, info, l := settleFixtureEndpoint(t, ep.path, ep.info(), []byte(ep.body))
+			s := CurrentRelaySession(c)
+			micro := SettleRelay(c, info, &dto.Usage{})
+			require.Greater(t, micro, 0)
+
+			expected, err := Quote(f.db, f.cal, QuoteInput{
+				Model: "deepseek-flash", Vendor: l.Vendor, MultiplierMilli: 500,
+				At: s.FreezeAt(), InputTokens: 1000, OutputTokens: 0,
+			})
+			require.NoError(t, err)
+			assert.Equal(t, int(expected.TotalDebit), micro)
+
+			var rec Request
+			require.NoError(t, f.db.Where("request_id = ?", "req_relayhook_test").Take(&rec).Error)
+			assert.Equal(t, RequestSuccess, rec.Status)
+			assert.True(t, rec.UsageEstimated, "the estimate must be labelled estimated")
+			assert.Equal(t, int64(1000), rec.InputTokens)
+			assert.Zero(t, rec.OutputTokens)
+		})
+
+		t.Run(ep.name+" zero usage and zero estimate fails free", func(t *testing.T) {
+			f := newRelayFixture(t, 10_000_000)
+			l := f.addListing(t, 500)
+			f.addKeyModel(t, 77, "deepseek-flash", 0)
+			c := f.newRelayContextAt(t, ep.path, []byte(ep.body))
+			_, handled, _, err := BeginDistribute(c, "deepseek-flash")
+			require.NoError(t, err)
+			require.True(t, handled)
+			info := ep.info()
+			require.Nil(t, PrepareBilling(c, info, stubEstimator(0)))
+
+			micro := SettleRelay(c, info, &dto.Usage{})
+			assert.Zero(t, micro)
+			require.NoError(t, info.Billing.Settle(0))
+			assert.Equal(t, 10_000_000, buyerQuota(t, int64(f.buyerID)))
+
+			var rec Request
+			require.NoError(t, f.db.Where("request_id = ?", "req_relayhook_test").Take(&rec).Error)
+			assert.Equal(t, RequestFailed, rec.Status)
+			assert.Zero(t, rec.TotalDebitMicro)
+			assert.Contains(t, rec.RetryChain, HopEventZeroOutput)
+			assert.Empty(t, ledgerRows(t, f.db, "req_relayhook_test"))
+			assert.Equal(t, 0, f.selector.Slots.InFlight(l.ID))
 		})
 	}
 }

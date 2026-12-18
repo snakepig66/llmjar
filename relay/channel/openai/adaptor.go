@@ -180,16 +180,22 @@ func (a *Adaptor) GetRequestURL(info *relaycommon.RelayInfo) (string, error) {
 		url = strings.Replace(url, "{model}", info.UpstreamModelName, -1)
 		return url, nil
 	default:
-		// The two marketplace v1 endpoints use a fixed path appended to the
-		// endpoint base; the buyer's request path and the strip setting no
-		// longer decide the upstream URL. RelayMode wins over RelayFormat: a
-		// Claude/OpenAI request converted to the Responses API keeps its
-		// Claude entry format but must reach /v1/responses.
+		// The marketplace v1 endpoints use a fixed path appended to the endpoint
+		// base; the buyer's request path and the strip setting no longer decide
+		// the upstream URL. RelayMode wins over RelayFormat: a Claude/OpenAI
+		// request converted to the Responses API keeps its Claude entry format
+		// but must reach /v1/responses.
 		switch info.RelayMode {
 		case relayconstant.RelayModeResponses:
 			return relayconstant.BuildEndpointURL(info.ChannelBaseUrl, relayconstant.EndpointOpenAIResponses), nil
 		case relayconstant.RelayModeChatCompletions:
 			return relayconstant.BuildEndpointURL(info.ChannelBaseUrl, relayconstant.EndpointOpenAIChat), nil
+		// MP-HOOK: embeddings and rerank are protocol endpoints of their own,
+		// built from the configured base and a fixed path.
+		case relayconstant.RelayModeEmbeddings:
+			return relayconstant.BuildEndpointURL(info.ChannelBaseUrl, relayconstant.EndpointOpenAIEmbeddings), nil
+		case relayconstant.RelayModeRerank:
+			return relayconstant.BuildEndpointURL(info.ChannelBaseUrl, relayconstant.EndpointOpenAIRerank), nil
 		}
 		// MP-HOOK: a Claude-format request goes to the vendor-native Messages
 		// endpoint when pass-through is enabled or an Anthropic base is specified.
@@ -206,9 +212,8 @@ func (a *Adaptor) GetRequestURL(info *relaycommon.RelayInfo) (string, error) {
 		if info.RelayFormat == types.RelayFormatGemini {
 			return relayconstant.BuildEndpointURL(info.ChannelBaseUrl, relayconstant.EndpointOpenAIChat), nil
 		}
-		// Every other OpenAI-compatible endpoint (completions, embeddings, image,
-		// audio, compact, ...) keeps the legacy buyer-path mapping. Marketplace
-		// v1 only serves chat/responses/messages, covered above.
+		// Every other OpenAI-compatible endpoint (completions, image, audio,
+		// compact, ...) keeps the legacy buyer-path mapping.
 		requestPath := info.RequestURLPath
 		if info.ChannelSetting.MPStripV1Prefix {
 			requestPath = strings.TrimPrefix(requestPath, "/v1")

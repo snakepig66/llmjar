@@ -41,6 +41,11 @@ func TestBuildEndpointURL(t *testing.T) {
 		{"v1 responses base is not doubled", "https://api.openai.com/v1", EndpointOpenAIResponses, "https://api.openai.com/v1/responses"},
 		{"ark v3 base", "https://ark.cn-beijing.volces.com/api/v3", EndpointOpenAIChat, "https://ark.cn-beijing.volces.com/api/v3/chat/completions"},
 		{"zhipu v4 base", "https://open.bigmodel.cn/api/paas/v4", EndpointOpenAIChat, "https://open.bigmodel.cn/api/paas/v4/chat/completions"},
+		{"embeddings bare base", "https://api.deepseek.com", EndpointOpenAIEmbeddings, "https://api.deepseek.com/v1/embeddings"},
+		{"embeddings v1 base is not doubled", "https://api.moonshot.cn/v1", EndpointOpenAIEmbeddings, "https://api.moonshot.cn/v1/embeddings"},
+		{"embeddings ark v3 base", "https://ark.cn-beijing.volces.com/api/v3", EndpointOpenAIEmbeddings, "https://ark.cn-beijing.volces.com/api/v3/embeddings"},
+		{"rerank bare base", "https://api.jina.ai", EndpointOpenAIRerank, "https://api.jina.ai/v1/rerank"},
+		{"rerank v1 base is not doubled", "https://api.siliconflow.cn/v1", EndpointOpenAIRerank, "https://api.siliconflow.cn/v1/rerank"},
 		{"anthropic base", "https://api.deepseek.com/anthropic", EndpointAnthropicMessages, "https://api.deepseek.com/anthropic/v1/messages"},
 		{"anthropic v1 base", "https://api.anthropic.com/v1", EndpointAnthropicMessages, "https://api.anthropic.com/v1/messages"},
 		{"empty base", "", EndpointOpenAIChat, ""},
@@ -50,6 +55,11 @@ func TestBuildEndpointURL(t *testing.T) {
 			assert.Equal(t, tt.want, BuildEndpointURL(tt.base, tt.kind))
 		})
 	}
+}
+
+func TestEndpointPathInputOnlyEndpoints(t *testing.T) {
+	assert.Equal(t, "/v1/embeddings", EndpointPath(EndpointOpenAIEmbeddings))
+	assert.Equal(t, "/v1/rerank", EndpointPath(EndpointOpenAIRerank))
 }
 
 func TestFilterAnthropicBetaValues(t *testing.T) {

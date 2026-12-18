@@ -982,12 +982,15 @@ func ChannelPoolAll(db *gorm.DB) []ChannelPool {
 }
 
 // ChannelEndpointBases holds the fixed upstream base of each relay endpoint a
-// channel may serve. openai_chat / openai_responses / anthropic_messages are
-// the endpoint-specific keys; openai / anthropic are the legacy bases and stay
-// the fallback for rows seeded before the endpoint split.
+// channel may serve. openai_chat / openai_responses / openai_embeddings /
+// openai_rerank / anthropic_messages are the endpoint-specific keys; openai /
+// anthropic are the legacy bases and stay the fallback for rows seeded before
+// the endpoint split.
 type ChannelEndpointBases struct {
 	OpenAIChat        string `json:"openai_chat,omitempty"`
 	OpenAIResponses   string `json:"openai_responses,omitempty"`
+	OpenAIEmbeddings  string `json:"openai_embeddings,omitempty"`
+	OpenAIRerank      string `json:"openai_rerank,omitempty"`
 	AnthropicMessages string `json:"anthropic_messages,omitempty"`
 	OpenAI            string `json:"openai,omitempty"`
 	Anthropic         string `json:"anthropic,omitempty"`
@@ -1024,6 +1027,24 @@ func (b ChannelEndpointBases) ResponsesBase() string {
 	return b.ChatBase()
 }
 
+// EmbeddingsBase is the base of the OpenAI embeddings endpoint; it falls back
+// to the chat base when no separate embeddings base is configured.
+func (b ChannelEndpointBases) EmbeddingsBase() string {
+	if b.OpenAIEmbeddings != "" {
+		return b.OpenAIEmbeddings
+	}
+	return b.ChatBase()
+}
+
+// RerankBase is the base of the OpenAI rerank endpoint; it falls back to the
+// chat base when no separate rerank base is configured.
+func (b ChannelEndpointBases) RerankBase() string {
+	if b.OpenAIRerank != "" {
+		return b.OpenAIRerank
+	}
+	return b.ChatBase()
+}
+
 // MessagesBase is the base of the Anthropic messages endpoint.
 func (b ChannelEndpointBases) MessagesBase() string {
 	if b.AnthropicMessages != "" {
@@ -1043,8 +1064,8 @@ func (b ChannelEndpointBases) ServesEndpoint(kind relayconstant.EndpointKind) bo
 	if kind == "" {
 		return true
 	}
-	empty := b.OpenAIChat == "" && b.OpenAIResponses == "" && b.AnthropicMessages == "" &&
-		b.OpenAI == "" && b.Anthropic == ""
+	empty := b.OpenAIChat == "" && b.OpenAIResponses == "" && b.OpenAIEmbeddings == "" &&
+		b.OpenAIRerank == "" && b.AnthropicMessages == "" && b.OpenAI == "" && b.Anthropic == ""
 	if empty {
 		return true
 	}
@@ -1053,6 +1074,10 @@ func (b ChannelEndpointBases) ServesEndpoint(kind relayconstant.EndpointKind) bo
 		return strings.TrimSpace(b.ChatBase()) != ""
 	case relayconstant.EndpointOpenAIResponses:
 		return strings.TrimSpace(b.ResponsesBase()) != ""
+	case relayconstant.EndpointOpenAIEmbeddings:
+		return strings.TrimSpace(b.EmbeddingsBase()) != ""
+	case relayconstant.EndpointOpenAIRerank:
+		return strings.TrimSpace(b.RerankBase()) != ""
 	case relayconstant.EndpointAnthropicMessages:
 		return strings.TrimSpace(b.MessagesBase()) != ""
 	default:
@@ -1156,7 +1181,8 @@ func validateChannelProtocolURLs(raw string) error {
 	}
 	for _, value := range []string{
 		protocols.OpenAI, protocols.Anthropic,
-		protocols.OpenAIChat, protocols.OpenAIResponses, protocols.AnthropicMessages,
+		protocols.OpenAIChat, protocols.OpenAIResponses, protocols.OpenAIEmbeddings,
+		protocols.OpenAIRerank, protocols.AnthropicMessages,
 	} {
 		value = strings.TrimSpace(value)
 		if value == "" {

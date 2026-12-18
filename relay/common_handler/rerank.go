@@ -7,6 +7,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/logger"
+	"github.com/QuantumNous/new-api/marketplace"
 	"github.com/QuantumNous/new-api/relay/channel/xinference"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/dto"
@@ -65,7 +66,28 @@ func RerankHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Respo
 		if err != nil {
 			return nil, types.NewOpenAIError(err, types.ErrorCodeBadResponseBody, http.StatusInternalServerError)
 		}
-		jinaResp.Usage.PromptTokens = jinaResp.Usage.TotalTokens
+		// MP-HOOK: rerank usage is reported either as total_tokens (Jina/Cohere
+		// style) or directly as prompt_tokens (OpenAI-compatible rerankers), and
+		// some report both. Backfill PromptTokens from TotalTokens only when it
+		// is absent so a real prompt_tokens value is never erased.
+		if jinaResp.Usage.TotalTokens > 0 && jinaResp.Usage.PromptTokens == 0 {
+			jinaResp.Usage.PromptTokens = jinaResp.Usage.TotalTokens
+		}
+		// MP-HOOK: a marketplace rerank response without any usage is priced
+		// from the pre-freeze input estimate (§3.7). Fill it and mark it
+		// estimated so settlement and the consume log agree; non-marketplace
+		// behavior is unchanged.
+		if marketplace.IsRelayRequest(c) && jinaResp.Usage.PromptTokens == 0 &&
+			jinaResp.Usage.TotalTokens == 0 && jinaResp.Usage.InputTokens == 0 {
+			estimate := max(info.GetEstimatePromptTokens(), 0)
+			jinaResp.Usage.PromptTokens = estimate
+			jinaResp.Usage.TotalTokens = estimate
+			jinaResp.Usage.BillingUsage = &dto.BillingUsage{
+				Semantic:    dto.BillingUsageSemanticOpenAI,
+				Estimated:   true,
+				OpenAIUsage: &dto.Usage{PromptTokens: estimate, TotalTokens: estimate},
+			}
+		}
 	}
 
 	c.Writer.Header().Set("Content-Type", "application/json")

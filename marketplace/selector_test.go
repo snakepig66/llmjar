@@ -696,6 +696,20 @@ func TestSelectEndpointKind(t *testing.T) {
 		})
 		require.NoError(t, err)
 		assert.Equal(t, messages.ID, got.ID)
+
+		// Embeddings and rerank do not convert from Anthropic; they only use
+		// channels that serve an OpenAI-compatible base, so the legacy chat
+		// listing wins even though the messages-only listing is cheaper.
+		for _, kind := range []relayconstant.EndpointKind{
+			relayconstant.EndpointOpenAIEmbeddings,
+			relayconstant.EndpointOpenAIRerank,
+		} {
+			got, err = NewSelector().Select(db, SelectInput{
+				Model: "deepseek-flash", Now: now, EndpointKind: kind,
+			})
+			require.NoError(t, err)
+			assert.Equal(t, chat.ID, got.ID, "a messages-only channel cannot serve %s", kind)
+		}
 	})
 
 	t.Run("legacy openai-only channel serves chat and responses but not messages", func(t *testing.T) {
@@ -707,6 +721,8 @@ func TestSelectEndpointKind(t *testing.T) {
 		for _, kind := range []relayconstant.EndpointKind{
 			relayconstant.EndpointOpenAIChat,
 			relayconstant.EndpointOpenAIResponses,
+			relayconstant.EndpointOpenAIEmbeddings,
+			relayconstant.EndpointOpenAIRerank,
 		} {
 			got, err := NewSelector().Select(db, SelectInput{
 				Model: "deepseek-flash", Now: now, EndpointKind: kind,
@@ -753,6 +769,14 @@ func TestHasLiveListingForEndpoint(t *testing.T) {
 	has, err = hasLiveListingForModel(db, "deepseek-flash", relayconstant.EndpointAnthropicMessages)
 	require.NoError(t, err)
 	assert.True(t, has)
+
+	has, err = hasLiveListingForModel(db, "deepseek-flash", relayconstant.EndpointOpenAIEmbeddings)
+	require.NoError(t, err)
+	assert.False(t, has, "a messages-only channel cannot serve embeddings")
+
+	has, err = hasLiveListingForModel(db, "deepseek-flash", relayconstant.EndpointOpenAIRerank)
+	require.NoError(t, err)
+	assert.False(t, has, "a messages-only channel cannot serve rerank")
 }
 
 // TestSelectAffinityPreference locks P4-A's promise: the bound listing ranks

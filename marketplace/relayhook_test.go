@@ -150,6 +150,24 @@ func newChatInfo(modelName string, maxTokens *uint) *relaycommon.RelayInfo {
 	}
 }
 
+// newEmbeddingInfo builds the relay info of a /v1/embeddings buyer request.
+func newEmbeddingInfo(modelName string) *relaycommon.RelayInfo {
+	return &relaycommon.RelayInfo{
+		OriginModelName: modelName,
+		RelayFormat:     types.RelayFormatEmbedding,
+		Request:         &dto.EmbeddingRequest{Model: modelName, Input: "hello world"},
+	}
+}
+
+// newRerankInfo builds the relay info of a /v1/rerank buyer request.
+func newRerankInfo(modelName string) *relaycommon.RelayInfo {
+	return &relaycommon.RelayInfo{
+		OriginModelName: modelName,
+		RelayFormat:     types.RelayFormatRerank,
+		Request:         &dto.RerankRequest{Model: modelName, Query: "q", Documents: []any{"a", "b"}},
+	}
+}
+
 func stubEstimator(tokens int) func(*types.TokenCountMeta) (int, error) {
 	return func(*types.TokenCountMeta) (int, error) { return tokens, nil }
 }
@@ -165,7 +183,8 @@ func TestIsMarketplaceRelayPath(t *testing.T) {
 	assert.True(t, isMarketplaceRelayPath("/v1/completions"))
 	assert.True(t, isMarketplaceRelayPath("/v1/responses"))
 	assert.True(t, isMarketplaceRelayPath("/v1/messages"))
-	assert.False(t, isMarketplaceRelayPath("/v1/embeddings"))
+	assert.True(t, isMarketplaceRelayPath("/v1/embeddings"))
+	assert.True(t, isMarketplaceRelayPath("/v1/rerank"))
 	assert.False(t, isMarketplaceRelayPath("/v1/images/generations"))
 }
 
@@ -208,7 +227,7 @@ func TestBeginDistributeNotMarketplace(t *testing.T) {
 	f.addListing(t, 500)
 	w := httptest.NewRecorder()
 	c2, _ := gin.CreateTestContext(w)
-	c2.Request = httptest.NewRequest(http.MethodPost, "/v1/embeddings", nil)
+	c2.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", nil)
 	c2.Set("token_id", 77)
 	_, handled, _, err = BeginDistribute(c2, "deepseek-flash")
 	require.NoError(t, err)
@@ -268,6 +287,91 @@ func TestBeginDistributeSelectsAndPins(t *testing.T) {
 	realKey, derr := DecryptListingKey(l.KeyCiphertext)
 	require.NoError(t, derr)
 	assert.Equal(t, realKey, common.GetContextKeyString(c, constant.ContextKeyChannelKey))
+}
+
+// Embeddings and rerank are selected by model + endpoint just like the text
+// protocols: BeginDistribute pins the serving listing and records the endpoint
+// kind for the whole retry chain. PrepareBilling then pre-freezes estimated
+// input only — no output tokens, no server-tool caps — and never injects
+// generation fields into their request bodies.
+func TestBeginDistributeInputOnlyEndpoints(t *testing.T) {
+	cases := []struct {
+		name     string
+		path     string
+		body     string
+		kind     relayconstant.EndpointKind
+		info     func() *relaycommon.RelayInfo
+		forbids  []string
+		preserve []string
+	}{
+		{
+			name:     "embeddings",
+			path:     "/v1/embeddings",
+			body:     `{"model":"deepseek-flash","input":["hello","world"]}`,
+			kind:     relayconstant.EndpointOpenAIEmbeddings,
+			info:     func() *relaycommon.RelayInfo { return newEmbeddingInfo("deepseek-flash") },
+			forbids:  []string{"stream", "stream_options", "max_tokens", "store"},
+			preserve: []string{"input"},
+		},
+		{
+			name:     "rerank",
+			path:     "/v1/rerank",
+			body:     `{"model":"deepseek-flash","query":"q","documents":["a","b"],"top_n":1}`,
+			kind:     relayconstant.EndpointOpenAIRerank,
+			info:     func() *relaycommon.RelayInfo { return newRerankInfo("deepseek-flash") },
+			forbids:  []string{"stream", "stream_options", "max_tokens", "store"},
+			preserve: []string{"query", "documents", "top_n"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newRelayFixture(t, 10_000_000)
+			l := f.addListing(t, 500)
+			f.addKeyModel(t, 77, "deepseek-flash", 0)
+			c := f.newRelayContextAt(t, tc.path, []byte(tc.body))
+			ch, handled, status, err := BeginDistribute(c, "deepseek-flash")
+			require.NoError(t, err)
+			require.True(t, handled)
+			assert.Zero(t, status)
+			require.NotNil(t, ch)
+			assert.Equal(t, int(l.ChannelID), ch.Id)
+
+			s := CurrentRelaySession(c)
+			require.NotNil(t, s)
+			assert.Equal(t, tc.kind, s.EndpointKind())
+
+			// Freeze after the per-call Search/Fetch switch-on date: a chat
+			// request would reserve tool caps here, an input-only request must
+			// not (it can never call server tools).
+			c.Set("test_freeze_at", shTime(2026, time.November, 5, 12, 0, 0))
+			info := tc.info()
+			require.Nil(t, PrepareBilling(c, info, stubEstimator(1000)))
+			require.NotNil(t, info.Billing)
+
+			expected, qerr := PreFreezeQuote(f.db, f.cal, l.Vendor, "deepseek-flash", 500,
+				1000, 0, 0, 0, s.FreezeAt())
+			require.NoError(t, qerr)
+			assert.Equal(t, int(expected.TotalDebit), info.Billing.GetPreConsumedQuota(),
+				"the pre-freeze prices estimated input only")
+			assert.Zero(t, s.maxOutputTokens, "no output tokens are reserved")
+			assert.Zero(t, s.searchCap, "embeddings/rerank cannot call server tools")
+			assert.Zero(t, s.fetchCap)
+
+			storage, gerr := common.GetBodyStorage(c)
+			require.NoError(t, gerr)
+			raw, berr := storage.Bytes()
+			require.NoError(t, berr)
+			for _, field := range tc.forbids {
+				assert.False(t, gjson.GetBytes(raw, field).Exists(),
+					"input-only bodies must not gain %q", field)
+			}
+			for _, field := range tc.preserve {
+				assert.True(t, gjson.GetBytes(raw, field).Exists(),
+					"the buyer's %q field must survive the rewrite", field)
+			}
+			assert.Equal(t, "deepseek-flash", gjson.GetBytes(raw, "model").String())
+		})
+	}
 }
 
 func TestBeginDistributePriceCapFilters(t *testing.T) {
@@ -1054,6 +1158,35 @@ func TestRewritePassthroughJSON(t *testing.T) {
 			},
 		},
 		{
+			name: "embeddings only maps model and pseudonym",
+			body: `{"model":"buyer-model","input":["a","b"],"user":"buyer-1"}`,
+			in: passthroughRewrite{UpstreamModel: "embed-upstream", MaxOutputTokens: 321, Stream: true,
+				ForceUpstreamStream: true, RelayFormat: types.RelayFormatEmbedding,
+				ForceStoreFalse: true, UserPseudonym: "mp_pseudo"},
+			check: func(t *testing.T, got []byte) {
+				assert.Equal(t, "embed-upstream", gjson.GetBytes(got, "model").String())
+				assert.Equal(t, "mp_pseudo", gjson.GetBytes(got, "user").String())
+				assert.Equal(t, `["a","b"]`, gjson.GetBytes(got, "input").Raw)
+				for _, field := range []string{"stream", "stream_options", "max_tokens", "max_completion_tokens", "store"} {
+					assert.False(t, gjson.GetBytes(got, field).Exists(), "embeddings must not gain %q", field)
+				}
+			},
+		},
+		{
+			name: "rerank only maps model",
+			body: `{"model":"buyer-model","query":"q","documents":["a","b"],"top_n":1}`,
+			in: passthroughRewrite{UpstreamModel: "rerank-upstream", MaxOutputTokens: 321, Stream: true,
+				ForceUpstreamStream: true, RelayFormat: types.RelayFormatRerank, ForceStoreFalse: true},
+			check: func(t *testing.T, got []byte) {
+				assert.Equal(t, "rerank-upstream", gjson.GetBytes(got, "model").String())
+				assert.Equal(t, `["a","b"]`, gjson.GetBytes(got, "documents").Raw)
+				assert.Equal(t, int64(1), gjson.GetBytes(got, "top_n").Int())
+				for _, field := range []string{"stream", "stream_options", "max_tokens", "max_completion_tokens", "store"} {
+					assert.False(t, gjson.GetBytes(got, field).Exists(), "rerank must not gain %q", field)
+				}
+			},
+		},
+		{
 			name: "absent user is not invented",
 			body: `{"model":"m"}`,
 			in:   passthroughRewrite{UpstreamModel: "u", UserPseudonym: "mp_x"},
@@ -1137,6 +1270,56 @@ func TestPrepareBillingRewritesPassthroughBody(t *testing.T) {
 	ApplyRelayChannelKey(c)
 	settings, _ = common.GetContextKeyType[dto.ChannelSettings](c, constant.ContextKeyChannelSetting)
 	assert.True(t, settings.PassThroughBodyEnabled)
+}
+
+// A rerank request forwarded as a raw pass-through body still gets the
+// seller's upstream model mapping and keeps every rerank field it arrived
+// with; it gains no generation fields and freezes estimated input only.
+func TestPrepareBillingRewritesRerankPassthroughBody(t *testing.T) {
+	f := newRelayFixture(t, 10_000_000)
+	f.addListing(t, 500)
+	f.addKeyModel(t, 77, "deepseek-flash", 0)
+	require.NoError(t, f.db.Model(&ChannelModel{}).
+		Where("channel_slug = ? AND model = ?", SeedVendorDeepSeek, "deepseek-flash").
+		Update("upstream_model", "rerank-renamed").Error)
+
+	body := `{"model":"deepseek-flash","query":"q","documents":["a","b"],"top_n":1}`
+	c := f.newRelayContextAt(t, "/v1/rerank", []byte(body))
+	_, handled, _, err := BeginDistribute(c, "deepseek-flash")
+	require.NoError(t, err)
+	require.True(t, handled)
+
+	// The channel setting override enables raw-body forwarding per model.
+	common.SetContextKey(c, constant.ContextKeyChannelSetting, dto.ChannelSettings{})
+	ApplyRelayChannelKey(c)
+	settings, ok := common.GetContextKeyType[dto.ChannelSettings](c, constant.ContextKeyChannelSetting)
+	require.True(t, ok)
+	assert.True(t, settings.PassThroughBodyEnabled)
+
+	info := &relaycommon.RelayInfo{
+		OriginModelName: "deepseek-flash",
+		RelayFormat:     types.RelayFormatRerank,
+		Request:         &dto.RerankRequest{Model: "deepseek-flash", Query: "q", Documents: []any{"a", "b"}},
+	}
+	require.Nil(t, PrepareBilling(c, info, stubEstimator(100)))
+
+	storage, gerr := common.GetBodyStorage(c)
+	require.NoError(t, gerr)
+	raw, berr := storage.Bytes()
+	require.NoError(t, berr)
+	assert.Equal(t, "rerank-renamed", gjson.GetBytes(raw, "model").String())
+	assert.Equal(t, "q", gjson.GetBytes(raw, "query").String())
+	assert.Equal(t, `["a","b"]`, gjson.GetBytes(raw, "documents").Raw)
+	assert.Equal(t, int64(1), gjson.GetBytes(raw, "top_n").Int())
+	for _, field := range []string{"stream", "stream_options", "max_tokens", "store"} {
+		assert.False(t, gjson.GetBytes(raw, field).Exists(), "rerank must not gain %q", field)
+	}
+
+	s := CurrentRelaySession(c)
+	expected, qerr := PreFreezeQuote(f.db, f.cal, SeedVendorDeepSeek, "deepseek-flash", 500,
+		100, 0, 0, 0, s.FreezeAt())
+	require.NoError(t, qerr)
+	assert.Equal(t, int(expected.TotalDebit), info.Billing.GetPreConsumedQuota())
 }
 
 func TestPrepareBillingRejectsMalformedPassthroughBody(t *testing.T) {
