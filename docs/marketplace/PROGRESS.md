@@ -1287,3 +1287,22 @@ T+7（已按 T+7 实现）；流式截断不收费（已实现）；改倍率不
 
 ### 第九批门禁
 - `go build ./...` ✅；`go vet ./marketplace/...` ✅；`go test ./marketplace/... -count=1` ✅（SQLite 全量）。
+
+---
+
+## ShareLLM 全量对齐 · 第十批（2026-12-19）
+
+### 图片自定义请求头策略验真按能力分流（task-22）
+- `headers.go` 的 `verifyPendingHeaders` 改用 `probeModelByCapabilityWithHeaders`，header 策略验真按能力走 chat/embedding/rerank/image 探针并带 candidate headers；`/models` 仍带 headers；分类/能力未知 fail-closed；上游 key/candidate header/原始 body 不进 probe/通知/审计。
+- 共享探针 helper 参数化 headers，非 header 验真/指纹/巡检路径保持不变；测试覆盖 chat/embedding/rerank/image 成功与失败、2xx 非 200、未知能力、无 headers 默认路径、key 脱敏；`go test ./marketplace/... -count=1`（130.5s）与 race 目标测试通过。
+
+### 卖家向导/文档适配按次图片模型（task-23）
+- 前端核对后端真实字段：`/seller/vendors` 的 models 仍是 `[]string`，按次单价来自 probe/upstream/models 响应的 `per_call_price_micro` 与 `buyer_per_call_price_micro`。
+- `ChannelModelsEditor` / `ListingEditDrawer` / `ModelPicker` / `preview.ts` / 新建渠道页支持纯按次图片模型可选、显示“按次 ¥X/次”、按倍率×系数预览买家价（未改倍率优先用后端 buyer 价，改动后按共享预览公式）、保存 payload 不误加 token 字段；token 模型逻辑保持。
+- `/docs` images 章节补充 `/images/generations`、`/images/edits`、JSON/multipart、仅 OpenAI 适配器在售渠道、按次计费与失败/空响应/流式截断不扣费；示例模型动态选能力含 image 的在售按次模型；搜索/测试同步。
+- 新增 10 例前端测试（含新建渠道按次模型 payload 仅 `model/upstream_model/multiplier_milli`）；site 全量 121 文件 / 755 测试通过；typecheck/build 通过。
+- 遗留：卖家 `pool_models`/`seller models` 响应不含 capabilities（前端按 `per_call_price_micro` 显示按次，不按名称猜能力）；后端无实时预览 API（本地共享预览公式与结算同公式）。
+
+### 第十批门禁
+- `go build ./...` ✅；`go vet ./marketplace/...` ✅；`go test ./marketplace/... -count=1` ✅。
+- `cd site && bun run typecheck && bun run test && bun run build` ✅（755 tests）。
