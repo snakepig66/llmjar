@@ -888,6 +888,8 @@ console.log(response.choices[0].message.content)
         text: '文本生成',
         images: '图像',
         embeddings: '向量 / Embeddings',
+        rerank: '重排 / Rerank',
+        playground: 'Playground',
         errors: '错误码',
         billing: '计费说明',
         balance: '余额查询',
@@ -903,6 +905,36 @@ console.log(response.choices[0].message.content)
         ],
         modelsLabel: '当前可用模型（自动同步自模型池）',
         note: '<你的Key> 只在创建时显示一次，请立即保存；示例里的模型 ID 可以换成广场里的任意在售模型。',
+        protocolsTitle: '多协议接入',
+        protocolsNote:
+          '同一个 Key 可以按模型与在售渠道的支持情况调用以下协议；下表的路径都挂在站点根地址下，OpenAI 兼容 SDK 的 Base URL 填 /v1，Anthropic Messages 客户端把 Base URL 填站点根地址。',
+        protocols: [
+          {
+            name: 'OpenAI Chat',
+            path: 'POST /v1/chat/completions',
+            body: '对话与流式输出，兼容 OpenAI SDK。',
+          },
+          {
+            name: 'OpenAI Responses',
+            path: 'POST /v1/responses',
+            body: 'OpenAI Responses 协议。',
+          },
+          {
+            name: 'Anthropic Messages',
+            path: 'POST /v1/messages',
+            body: 'Anthropic Messages 协议，Claude Code 等客户端使用。',
+          },
+          {
+            name: 'OpenAI Embeddings',
+            path: 'POST /v1/embeddings',
+            body: '文本向量，按输入 tokens 计费。',
+          },
+          {
+            name: 'Rerank',
+            path: 'POST /v1/rerank',
+            body: '候选文档重排序，按输入 tokens 计费。',
+          },
+        ],
         code: {
           curl: (baseUrl: string, model: string) =>
             `curl "${baseUrl}/chat/completions" \\\n  -H "Authorization: Bearer <你的Key>" \\\n  -H "Content-Type: application/json" \\\n  -d '{"model":"${model}","messages":[{"role":"user","content":"你好"}]}'`,
@@ -914,6 +946,8 @@ console.log(response.choices[0].message.content)
       },
       text: {
         body: '文本生成走 OpenAI 兼容的 /chat/completions。messages 按 role 传入，temperature、max_tokens 等参数原样透传。',
+        multiProtocolNote:
+          '同一 Key 还可以调用 OpenAI Responses（/v1/responses）、Anthropic Messages（/v1/messages）、OpenAI Embeddings（/v1/embeddings）与 Rerank（/v1/rerank）；各协议入口与 Base URL 填法见「快速开始」的多协议接入。',
         note: '多轮对话把历史消息一并放进 messages；系统提示词用 role: "system"。',
         streamTitle: '流式输出',
         streamBody: '请求体加 "stream": true，响应会以 SSE 逐块返回。curl 需要 -N 关闭输出缓冲；SDK 里直接遍历 stream。',
@@ -948,16 +982,65 @@ console.log(response.choices[0].message.content)
         },
       },
       embeddings: {
-        body: '向量接口 /embeddings 接收单个字符串或字符串数组，返回等长的向量列表。',
-        note: 'input 按顺序返回；向量维度以模型详情页为准，写入索引前请先确认维度。',
+        body: '向量接口 /embeddings 接收单个字符串或字符串数组，返回等长的向量列表。Embeddings 也已接入模型市场：在模型广场选择支持 Embeddings 的在售模型后，用同一个 Key 和 Base URL 即可调用。',
+        note: 'input 按顺序返回；向量维度以模型详情页为准，写入索引前请先确认维度。计费只按输入 tokens（没有输出计费）；接口未返回 usage 时按请求内容估算输入 tokens。示例里的模型 ID 请换成模型广场中在售的 Embeddings 模型。',
         code: {
-          curl: (baseUrl: string) =>
-            `curl "${baseUrl}/embeddings" \\\n  -H "Authorization: Bearer <你的Key>" \\\n  -H "Content-Type: application/json" \\\n  -d '{"model":"text-embedding-3-small","input":["你好","LLM Jar"]}'`,
-          python: (baseUrl: string) =>
-            `from openai import OpenAI\n\nclient = OpenAI(base_url="${baseUrl}", api_key="<你的Key>")\nresponse = client.embeddings.create(\n    model="text-embedding-3-small",\n    input=["你好", "LLM Jar"],\n)\nfor item in response.data:\n    print(len(item.embedding))`,
-          node: (baseUrl: string) =>
-            `import OpenAI from "openai"\n\nconst client = new OpenAI({\n  baseURL: "${baseUrl}",\n  apiKey: "<你的Key>",\n})\n\nconst response = await client.embeddings.create({\n  model: "text-embedding-3-small",\n  input: ["你好", "LLM Jar"],\n})\n\nconsole.log(response.data.map((item) => item.embedding.length))`,
+          curl: (baseUrl: string, model: string) =>
+            `curl "${baseUrl}/embeddings" \\\n  -H "Authorization: Bearer <你的Key>" \\\n  -H "Content-Type: application/json" \\\n  -d '{"model":"${model}","input":["你好","LLM Jar"]}'`,
+          python: (baseUrl: string, model: string) =>
+            `from openai import OpenAI\n\nclient = OpenAI(base_url="${baseUrl}", api_key="<你的Key>")\nresponse = client.embeddings.create(\n    model="${model}",\n    input=["你好", "LLM Jar"],\n)\nfor item in response.data:\n    print(len(item.embedding))`,
+          node: (baseUrl: string, model: string) =>
+            `import OpenAI from "openai"\n\nconst client = new OpenAI({\n  baseURL: "${baseUrl}",\n  apiKey: "<你的Key>",\n})\n\nconst response = await client.embeddings.create({\n  model: "${model}",\n  input: ["你好", "LLM Jar"],\n})\n\nconsole.log(response.data.map((item) => item.embedding.length))`,
         },
+      },
+      rerank: {
+        body: '重排接口 /v1/rerank 用查询 query 对候选文档 documents 计算相关性并排序，适合在检索后挑出最相关的几条再交给模型。模型市场支持 Rerank，与 Embeddings、对话共用同一个 Key 和 Base URL。',
+        fieldsTitle: '请求字段',
+        fields: [
+          { name: 'model', note: '模型 ID，必填；使用模型广场中在售的 Rerank 模型。' },
+          { name: 'query', note: '查询文本，必填。' },
+          { name: 'documents', note: '候选文档数组，必填；元素可以是字符串或对象。' },
+          { name: 'top_n', note: '可选，限制返回的结果条数；不传时以上游默认值为准。' },
+          {
+            name: 'return_documents',
+            note: '可选，默认 false；设为 true 时在结果里带回原文档。',
+          },
+        ],
+        note: '返回 results 数组，每项包含 index（对应 documents 下标）、relevance_score 和可选的 document。',
+        billingTitle: '计费说明',
+        billingBody:
+          'Rerank 只按输入 tokens 计费，没有输出计费：优先使用接口返回的 usage；市场渠道在接口未返回 usage 时，会按请求内容估算输入 tokens 作为兜底。',
+        code: {
+          curl: (baseUrl: string, model: string) =>
+            `curl "${baseUrl}/rerank" \\\n  -H "Authorization: Bearer <你的Key>" \\\n  -H "Content-Type: application/json" \\\n  -d '{"model":"${model}","query":"如何重置 API Key？","documents":["在控制台 API Key 页面创建新 Key。","余额不足时请先充值。","联系客服可以修改计费方式。"],"top_n":2}'`,
+          python: (baseUrl: string, model: string) =>
+            `import requests\n\nresponse = requests.post(\n    "${baseUrl}/rerank",\n    headers={"Authorization": "Bearer <你的Key>"},\n    json={\n        "model": "${model}",\n        "query": "如何重置 API Key？",\n        "documents": [\n            "在控制台 API Key 页面创建新 Key。",\n            "余额不足时请先充值。",\n            "联系客服可以修改计费方式。",\n        ],\n        "top_n": 2,\n    },\n)\nprint(response.json()["results"])`,
+          node: (baseUrl: string, model: string) =>
+            `const response = await fetch("${baseUrl}/rerank", {\n  method: "POST",\n  headers: {\n    Authorization: "Bearer <你的Key>",\n    "Content-Type": "application/json",\n  },\n  body: JSON.stringify({\n    model: "${model}",\n    query: "如何重置 API Key？",\n    documents: [\n      "在控制台 API Key 页面创建新 Key。",\n      "余额不足时请先充值。",\n      "联系客服可以修改计费方式。",\n    ],\n    top_n: 2,\n  }),\n})\n\nconst data = await response.json()\nconsole.log(data.results)`,
+        },
+      },
+      playground: {
+        body: 'Playground 是站内的对话调试页：登录后打开 /playground，选择官方在售的对话模型，输入问题就能多轮对话；调用按官方价从账户余额扣费，不需要创建 Key。',
+        stepsTitle: '使用步骤',
+        steps: [
+          {
+            title: '打开 Playground',
+            body: '在顶部导航、控制台侧栏或命令面板点击 Playground，也可以直接访问 /playground；未登录时会先跳到登录页。',
+          },
+          {
+            title: '选择模型',
+            body: '在模型下拉列表中选择官方在售的对话模型；仅支持向量、重排、图像等非对话能力的模型不会出现在这里。',
+          },
+          {
+            title: '多轮对话',
+            body: '输入消息后按 Enter 发送（Shift+Enter 换行），历史消息会一并发送；可以随时清空对话或开始新会话。',
+          },
+          {
+            title: '计费与余额',
+            body: '每轮请求按官方价从账户余额扣费，不需要 Key；余额不足时请求会失败，到钱包充值后即可继续。',
+          },
+        ],
+        note: '页面通过登录会话调用 /pg/chat/completions，请求固定非流式，默认 max_tokens 为 2048；它只用于页面内对话调试，正式接入请使用 Key 调用 /v1/chat/completions。',
       },
       errors: {
         body: '错误响应统一为 {"error":{"message":"...","type":"...","code":"..."}}，HTTP 状态码与 code 一一对应。',

@@ -28,6 +28,8 @@ const SECTION_IDS = [
   'text',
   'images',
   'embeddings',
+  'rerank',
+  'playground',
   'errors',
   'billing',
   'balance',
@@ -276,6 +278,14 @@ export function DocsPage() {
   // The first live model keeps the snippets runnable; the seed id is only a
   // fallback while the square request is in flight or unavailable.
   const model = models.data?.[0]?.model ?? 'deepseek-flash'
+  // Embedding/rerank snippets only run when the plaza sells a matching model;
+  // otherwise keep an explicit placeholder so the example never names a model
+  // the reader cannot call.
+  const embeddingModel =
+    models.data?.find((item) => item.capabilities?.includes('embedding'))?.model ??
+    '<模型ID>'
+  const rerankModel =
+    models.data?.find((item) => item.capabilities?.includes('rerank'))?.model ?? '<模型ID>'
   const query = search.trim().toLowerCase()
 
   const keywords: Record<SectionId, string> = useMemo(
@@ -284,10 +294,14 @@ export function DocsPage() {
         docs.sections.quickstart,
         docs.quickstart.body,
         ...docs.quickstart.steps.map((step) => `${step.title} ${step.body}`),
+        docs.quickstart.protocolsTitle,
+        docs.quickstart.protocolsNote,
+        ...docs.quickstart.protocols.map((item) => `${item.name} ${item.path} ${item.body}`),
       ].join(' '),
       text: [
         docs.sections.text,
         docs.text.body,
+        docs.text.multiProtocolNote,
         docs.text.note,
         docs.text.streamTitle,
         docs.text.streamBody,
@@ -295,6 +309,22 @@ export function DocsPage() {
       ].join(' '),
       images: [docs.sections.images, docs.images.body, docs.images.note].join(' '),
       embeddings: [docs.sections.embeddings, docs.embeddings.body, docs.embeddings.note].join(' '),
+      rerank: [
+        docs.sections.rerank,
+        docs.rerank.body,
+        docs.rerank.fieldsTitle,
+        ...docs.rerank.fields.map((field) => `${field.name} ${field.note}`),
+        docs.rerank.note,
+        docs.rerank.billingTitle,
+        docs.rerank.billingBody,
+      ].join(' '),
+      playground: [
+        docs.sections.playground,
+        docs.playground.body,
+        docs.playground.stepsTitle,
+        ...docs.playground.steps.map((step) => `${step.title} ${step.body}`),
+        docs.playground.note,
+      ].join(' '),
       errors: [
         docs.sections.errors,
         docs.errors.body,
@@ -490,10 +520,27 @@ export function DocsPage() {
                   </div>
                 </div>
               ) : null}
+
+              <h3 className="mt-8 text-h3 font-semibold text-ink">
+                {docs.quickstart.protocolsTitle}
+              </h3>
+              <p>{docs.quickstart.protocolsNote}</p>
+              <ul className="mt-4 grid gap-3 sm:grid-cols-2">
+                {docs.quickstart.protocols.map((item) => (
+                  <li key={item.path} className="glass-inset px-3.5 py-3">
+                    <div className="text-body font-medium text-ink">{item.name}</div>
+                    <code className="mt-1 block break-all font-mono text-meta text-brand-ink">
+                      {item.path}
+                    </code>
+                    <p className="mt-1 text-meta leading-5 text-ink-3">{item.body}</p>
+                  </li>
+                ))}
+              </ul>
             </Section>
 
             <Section id="text" title={docs.sections.text}>
               <p>{docs.text.body}</p>
+              <p>{docs.text.multiProtocolNote}</p>
               <CodeBlock
                 tabs={requestTabs(docs.codeTabs, {
                   curl: docs.text.code.curl(baseUrl, model),
@@ -531,12 +578,61 @@ export function DocsPage() {
               <p>{docs.embeddings.body}</p>
               <CodeBlock
                 tabs={requestTabs(docs.codeTabs, {
-                  curl: docs.embeddings.code.curl(baseUrl),
-                  python: docs.embeddings.code.python(baseUrl),
-                  node: docs.embeddings.code.node(baseUrl),
+                  curl: docs.embeddings.code.curl(baseUrl, embeddingModel),
+                  python: docs.embeddings.code.python(baseUrl, embeddingModel),
+                  node: docs.embeddings.code.node(baseUrl, embeddingModel),
                 })}
               />
               <p className="text-meta leading-6 text-ink-3">{docs.embeddings.note}</p>
+            </Section>
+
+            <Section id="rerank" title={docs.sections.rerank}>
+              <p>{docs.rerank.body}</p>
+              <h3 className="mt-6 text-h3 font-semibold text-ink">
+                {docs.rerank.fieldsTitle}
+              </h3>
+              <ul className="list-disc space-y-1 pl-5">
+                {docs.rerank.fields.map((field) => (
+                  <li key={field.name}>
+                    <code className="font-mono text-meta text-ink">{field.name}</code>：{field.note}
+                  </li>
+                ))}
+              </ul>
+              <CodeBlock
+                tabs={requestTabs(docs.codeTabs, {
+                  curl: docs.rerank.code.curl(baseUrl, rerankModel),
+                  python: docs.rerank.code.python(baseUrl, rerankModel),
+                  node: docs.rerank.code.node(baseUrl, rerankModel),
+                })}
+              />
+              <p className="text-meta leading-6 text-ink-3">{docs.rerank.note}</p>
+              <div className="glass-inset px-4 py-3">
+                <div className="text-body font-medium text-ink">
+                  {docs.rerank.billingTitle}
+                </div>
+                <p className="mt-1 text-meta leading-6 text-ink-2">{docs.rerank.billingBody}</p>
+              </div>
+            </Section>
+
+            <Section id="playground" title={docs.sections.playground}>
+              <p>{docs.playground.body}</p>
+              <h3 className="mt-6 text-h3 font-semibold text-ink">
+                {docs.playground.stepsTitle}
+              </h3>
+              <ol className="space-y-3">
+                {docs.playground.steps.map((step, index) => (
+                  <li key={step.title} className="flex gap-3">
+                    <span className="mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full bg-brand-soft text-caption font-medium tabular-nums text-brand-ink">
+                      {index + 1}
+                    </span>
+                    <div>
+                      <div className="text-body font-medium text-ink">{step.title}</div>
+                      <p className="mt-0.5 text-body leading-6 text-ink-2">{step.body}</p>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+              <p className="text-meta leading-6 text-ink-3">{docs.playground.note}</p>
             </Section>
 
             <Section id="errors" title={docs.sections.errors}>

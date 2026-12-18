@@ -22,8 +22,13 @@ function renderDocsPage() {
     path: '/docs',
     component: DocsPage,
   })
+  const modelDetailRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/models/$id',
+    component: () => null,
+  })
   const router = createRouter({
-    routeTree: rootRoute.addChildren([docsRoute]),
+    routeTree: rootRoute.addChildren([docsRoute, modelDetailRoute]),
     history: createMemoryHistory({ initialEntries: ['/docs'] }),
   })
 
@@ -73,6 +78,10 @@ describe('docs navigation and scroll behavior', () => {
     const navLinks = screen.getAllByRole('link', { name: '快速开始' })
     expect(navLinks.length).toBeGreaterThan(0)
     expect(screen.getAllByRole('link', { name: '计费说明' }).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('link', { name: '重排 / Rerank' }).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('link', { name: 'Playground' }).length).toBeGreaterThan(0)
+    expect(screen.getByRole('heading', { level: 2, name: '重排 / Rerank' })).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 2, name: 'Playground' })).toBeTruthy()
   })
 
   it('smoothly scrolls to section and updates active state and URL hash without jumping', async () => {
@@ -119,5 +128,90 @@ describe('docs navigation and scroll behavior', () => {
     expect(screen.queryByRole('link', { name: '图像' })).toBeNull()
     // Matching link should remain visible
     expect(screen.getAllByRole('link', { name: '向量 / Embeddings' }).length).toBeGreaterThan(0)
+  })
+
+  it.each([
+    ['重排 / Rerank', '#rerank'],
+    ['Playground', '#playground'],
+  ])('navigates to %s and updates the hash', async (name, hash) => {
+    renderDocsPage()
+
+    await screen.findByRole('heading', { level: 1, name: '文档' })
+
+    const links = screen.getAllByRole('link', { name })
+    fireEvent.click(links[0])
+
+    expect(links[0].getAttribute('aria-current')).toBe('location')
+    expect(window.history.replaceState).toHaveBeenCalledWith(null, '', hash)
+  })
+
+  it('keeps rerank content searchable by its request fields', async () => {
+    renderDocsPage()
+
+    await screen.findByRole('heading', { level: 1, name: '文档' })
+
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'relevance_score' } })
+
+    expect(screen.getAllByRole('link', { name: '重排 / Rerank' }).length).toBeGreaterThan(0)
+    expect(screen.queryByRole('link', { name: '快速开始' })).toBeNull()
+    expect(screen.queryByRole('link', { name: '图像' })).toBeNull()
+  })
+
+  it('keeps Playground content searchable', async () => {
+    renderDocsPage()
+
+    await screen.findByRole('heading', { level: 1, name: '文档' })
+
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Playground' } })
+
+    expect(screen.getAllByRole('link', { name: 'Playground' }).length).toBeGreaterThan(0)
+    expect(screen.queryByRole('link', { name: '快速开始' })).toBeNull()
+    expect(screen.queryByRole('link', { name: '错误码' })).toBeNull()
+  })
+
+  it('keeps the protocol overview searchable by protocol name', async () => {
+    renderDocsPage()
+
+    await screen.findByRole('heading', { level: 1, name: '文档' })
+
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Responses' } })
+
+    expect(screen.getAllByRole('link', { name: '快速开始' }).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('link', { name: '文本生成' }).length).toBeGreaterThan(0)
+    expect(screen.queryByRole('link', { name: '图像' })).toBeNull()
+  })
+
+  it('uses on-sale embedding and rerank models in their code examples', async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          success: true,
+          data: [
+            { model: 'deepseek-flash', capabilities: ['text'] },
+            { model: 'embed-on-sale', capabilities: ['embedding'] },
+            { model: 'rerank-on-sale', capabilities: ['rerank'] },
+          ],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      ),
+    )
+    renderDocsPage()
+
+    await screen.findByRole('heading', { level: 1, name: '文档' })
+
+    expect(
+      await screen.findByText(
+        (_, element) =>
+          element?.tagName === 'CODE' &&
+          (element.textContent ?? '').includes('"model":"rerank-on-sale"'),
+      ),
+    ).toBeTruthy()
+    expect(
+      screen.getByText(
+        (_, element) =>
+          element?.tagName === 'CODE' &&
+          (element.textContent ?? '').includes('"model":"embed-on-sale"'),
+      ),
+    ).toBeTruthy()
   })
 })
