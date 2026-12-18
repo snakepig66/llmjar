@@ -78,6 +78,14 @@ export function getConsoleNavIcon(to: string): ReactNode {
         </svg>
       )
 
+    case '/console/reviews':
+      // 我的评价: A five-point star
+      return (
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          <path d="m10 2.8 2.2 4.5 4.9.7-3.5 3.5.8 4.9L10 14.1l-4.4 2.3.8-4.9L2.9 8l4.9-.7L10 2.8Z" />
+        </svg>
+      )
+
     case '/console/records#sales':
       // 被调用记录: inbound calls (arrow into tray) — deliberately distinct
       // from the outbound 使用记录 document icon.
@@ -242,6 +250,15 @@ export function getConsoleNavIcon(to: string): ReactNode {
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
           <rect x="3.5" y="3" width="13" height="14" rx="2" />
           <path d="m7 10 2 2 4-4" />
+        </svg>
+      )
+
+    case '/console/ops/reviews':
+      // 评价审核: Review card with a star
+      return (
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="3.5" y="3" width="13" height="14" rx="2" />
+          <path d="m10 6.8.9 1.9 2.1.3-1.5 1.4.4 2.1-1.9-1-1.9 1 .4-2.1-1.5-1.4 2.1-.3.9-1.9Z" />
         </svg>
       )
 

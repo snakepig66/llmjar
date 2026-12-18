@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router'
 
 import { copy } from '@/copy'
+import { RatingBadge } from '@/features/reviews/components/Rating'
 import { cn } from '@/lib/cn'
 import { formatYuan } from '@/lib/money'
 
@@ -92,12 +93,18 @@ export function ModelCard({
         </div>
 
         {/* Subtitle: Vendor + trust signals */}
-        <p className="mt-1 flex items-center gap-1.5 text-caption text-ink-3">
+        <p className="mt-1 flex flex-wrap items-center gap-1.5 text-caption text-ink-3">
           {vendorLabel(origin, vendorMeta)}
           {model.official_available ? (
             <span className="rounded-full bg-brand-soft px-1.5 py-px text-[10px] font-medium text-brand-ink">
               {copy.pages.models.trust.officialDirect}
             </span>
+          ) : null}
+          {(model.rating_count ?? 0) > 0 ? (
+            <RatingBadge
+              average={model.rating_avg ?? 0}
+              count={model.rating_count ?? 0}
+            />
           ) : null}
         </p>
         <CapabilityBadges

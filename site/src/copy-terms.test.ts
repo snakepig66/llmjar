@@ -32,6 +32,7 @@ const buyerBlocks = [
   copy.pages.home,
   copy.pages.models,
   copy.pages.modelDetail,
+  copy.pages.reviews,
   copy.pages.login,
   copy.pages.forgotPassword,
   copy.pages.resetPassword,
@@ -41,6 +42,7 @@ const buyerBlocks = [
   copy.pages.consoleKeys,
   copy.pages.consoleKeyDetail,
   copy.pages.consoleRecords,
+  copy.pages.consoleReviews,
   copy.pages.consoleAccount,
   copy.pages.consoleWallet,
 ]

@@ -36,6 +36,7 @@ export function consoleGroups({
       items: [
         { to: '/console/keys', label: nav.keys },
         { to: '/console/records', label: nav.records },
+        { to: '/console/reviews', label: nav.reviews },
         { to: '/playground', label: copy.nav.playground },
       ],
     },
@@ -79,6 +80,7 @@ export function consoleGroups({
                     { to: '/console/ops/models', label: '供给与定价' },
                     { to: '/console/ops/plaza', label: '广场上架' },
                     { to: '/console/ops/review', label: '审核与风控' },
+                    { to: '/console/ops/reviews', label: copy.pages.adminCommon.nav.reviews },
                     { to: '/console/ops/tools', label: '团体工具' },
                     { to: '/console/ops/settings', label: '系统设置' },
                     { to: '/console/ops/task-plugins', label: '任务插件' },

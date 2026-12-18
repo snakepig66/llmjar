@@ -58,6 +58,9 @@ export function adminErrorMessage(error: unknown): string {
   if (match(raw, ['already reversed'])) return errors.alreadyReversed
   if (match(raw, ['no buyer matches this code'])) return errors.deanonNotFound
   if (match(raw, ['request_id is required'])) return errors.requestIdRequired
+  if (match(raw, ['review not found'])) return errors.reviewNotFound
+  if (match(raw, ['invalid review id'])) return errors.reviewInvalidId
+  if (match(raw, ['status must be visible or hidden'])) return errors.reviewStatusInvalid
   if (match(raw, ['subscription plan title cannot be empty'])) {
     return subscriptionErrors.titleRequired
   }

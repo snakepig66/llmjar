@@ -61,14 +61,23 @@ export interface ErrorBlockProps {
   error: unknown
   onRetry?: () => void
   className?: string
+  /** 业务层已翻译的原因；缺省使用 ApiError.message 或通用文案。 */
+  message?: string
 }
 
 /**
  * Error state for one panel. ApiError already carries the Chinese message
  * mapped from the backend code in lib/api.ts.
  */
-export function ErrorBlock({ error, onRetry, className }: ErrorBlockProps) {
-  const message = error instanceof ApiError ? error.message : copy.pages.consoleShared.errorHint
+export function ErrorBlock({
+  error,
+  onRetry,
+  className,
+  message: messageOverride,
+}: ErrorBlockProps) {
+  const message =
+    messageOverride ??
+    (error instanceof ApiError ? error.message : copy.pages.consoleShared.errorHint)
   const code = error instanceof ApiError && error.code ? error.code : null
   return (
     <div

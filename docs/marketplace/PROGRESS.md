@@ -1160,3 +1160,23 @@ T+7（已按 T+7 实现）；流式截断不收费（已实现）；改倍率不
 - `go build ./...` ✅；`go vet ./marketplace/... ./router/... ./middleware/... ./controller/...` ✅。
 - `go test ./marketplace/... -count=1` ✅（94.4s）；`go test ./router/... ./middleware/... -count=1` ✅；`go test ./controller -run TestGetStatusAdvertisesDefaultDashboard` ✅。
 - `cd site && bun run typecheck && bun run test && bun run build` ✅（547 tests）。
+
+---
+
+## ShareLLM 全量对齐 · 第四批（2026-12-19）
+
+### 渠道评价前端（task-11）
+- 模型详情 `/models/$id`：评分徽章（count>0 才显示）、渠道表评分列、公开评价列表分页（匿名买家代号、评分、内容、https 图片外链、加载/空/错误）。
+- 模型列表卡片：count>0 显示评分徽章。
+- 买家 `/console/reviews`（控制台「使用」组）：可评价渠道（`GET /reviews/eligible`：模型、渠道备注/vendor、成功次数、是否已评/已隐藏）+ 我的评价分页；评价抽屉/弹窗（1–5 星、内容 ≤1000 字、最多 3 个 https 图片、幂等更新、toast 与加载/错误）。
+- 卖家挂单编辑抽屉新增只读「渠道评价」区块（`GET /seller/listings/:id/reviews`，买家代号/评分/内容/可见隐藏状态/分页）。
+- 运营 `/console/ops/reviews`（root-only）：状态筛选（全部/可见/已隐藏）、分页、隐藏/恢复（`POST /admin/reviews/:id/hide|show`）、失败中文提示。
+- 新增 41 例评价测试；site 全量 105 文件 / 588 测试通过；typecheck/build 通过。
+
+### 其他后端
+- 新增 `GET /api/marketplace/reviews/eligible`：返回当前买家有成功请求的 listing（供评价表单拿到广场隐藏的 listing_id）。
+- MySQL TEXT 默认值修复（task-10）完成并三方言目标矩阵复验，详见上方条目。
+
+### 第四批门禁
+- `go build ./...` ✅；`go test ./marketplace/ -run 'TestEligibleReviewListings|TestReview|TestMigrate' -count=1` ✅；全量 SQLite 与三方言目标矩阵由 task-10 复验。
+- `cd site && bun run typecheck && bun run test && bun run build` ✅（588 tests）。

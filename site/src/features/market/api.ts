@@ -92,6 +92,10 @@ export interface SquareModel {
   context_length?: number
   /** 1h/24h/7d reliability; absent when the model has no request history. */
   metrics?: SquareMetrics
+  /** Visible-review aggregate: mean rating rounded to two decimals; 0 when none. */
+  rating_avg?: number
+  /** Number of visible reviews behind {@link rating_avg}. */
+  rating_count?: number
 }
 
 /**
@@ -119,6 +123,10 @@ export interface SquareChannel {
   max_multiplier_milli: number
   /** 24h per-channel reliability; absent when it served no request. */
   metrics?: SquareChannelMetrics
+  /** This channel's visible-review aggregate for the model. */
+  rating_avg?: number
+  /** Visible reviews behind {@link rating_avg}. */
+  rating_count?: number
 }
 
 export interface SquareModelDetail extends SquareModel {

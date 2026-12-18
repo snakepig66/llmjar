@@ -247,6 +247,30 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
   if (url === '/api/marketplace/seller/listings/7/caller-blocks' && method === 'GET') {
     return jsonResponse({ success: true, data: { blocks: [] } })
   }
+  if (url.startsWith('/api/marketplace/seller/listings/7/reviews') && method === 'GET') {
+    return jsonResponse({
+      success: true,
+      data: {
+        page: 1,
+        page_size: 5,
+        total: 1,
+        items: [
+          {
+            id: 31,
+            listing_id: 7,
+            model: 'deepseek-flash',
+            rating: 4,
+            content: '响应很快，稳定',
+            images: [],
+            status: 'visible',
+            buyer_code: '7f3a9c21',
+            created_at: '2026-10-25T09:00:00+08:00',
+            updated_at: '2026-10-25T09:00:00+08:00',
+          },
+        ],
+      },
+    })
+  }
   if (url === '/api/marketplace/seller/listings/7/models/deepseek-flash' && method === 'PUT') {
     const requested = (body?.multiplier_milli as number | undefined) ?? flashState.multiplier_milli
     if (requested <= flashState.multiplier_milli) {
@@ -340,6 +364,7 @@ describe('ListingEditDrawer', () => {
       '限制',
       '验真与巡检',
       '调用方拉黑',
+      '渠道评价',
       '高级',
     ]) {
       expect(within(nav).getByRole('button', { name: label })).toBeTruthy()
@@ -379,6 +404,12 @@ describe('ListingEditDrawer', () => {
 
     // 调用方拉黑：空态提示
     expect(screen.getByText('还没有拉黑的买家')).toBeTruthy()
+
+    // 渠道评价：只读列表展示买家代号、评分、内容与时间
+    expect(screen.getAllByText('渠道评价').length).toBeGreaterThanOrEqual(2)
+    expect(await screen.findByText('响应很快，稳定')).toBeTruthy()
+    expect(screen.getByText('7f3a9c21')).toBeTruthy()
+    expect(screen.getByText('2026-10-25 09:00:00')).toBeTruthy()
   })
 
   it('saves only the dirty label field via updateListingSettings', async () => {

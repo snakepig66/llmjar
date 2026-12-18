@@ -19,6 +19,8 @@ import { CopyButton } from '@/features/market/copy-button'
 import { QueryError } from '@/features/market/query-error'
 import { currentBaseUrl } from '@/features/market/url'
 import { isOfficialVendor, toVendorLookup, vendorLabel } from '@/features/market/vendors'
+import { ModelReviewsSection } from '@/features/reviews/components/ModelReviewsSection'
+import { RatingBadge } from '@/features/reviews/components/Rating'
 import { vendorsQuery } from '@/features/seller/api'
 import { ApiError } from '@/lib/api'
 import { formatYuan } from '@/lib/money'
@@ -191,6 +193,9 @@ export function ModelDetailPage() {
   const capabilities = capabilitiesOf(data.model, data.capabilities)
   const onSale = isOnSale(data)
   const channels = data.channels ?? []
+  const ratingCount = data.rating_count ?? 0
+  const ratingAvg = data.rating_avg ?? 0
+  const hasRating = ratingCount > 0
   const trust = copy.pages.models.trust
   const hasVerifiedChannel = channels.some((channel) => channel.verified)
   const hasOfficialChannel = channels.some((channel) => channel.kind === 'official')
@@ -243,8 +248,16 @@ export function ModelDetailPage() {
             ))}
           </div>
         ) : null}
-        {hasVerifiedChannel || hasOfficialChannel || success24h || avgLatency || metrics ? (
+        {hasVerifiedChannel ||
+        hasOfficialChannel ||
+        success24h ||
+        avgLatency ||
+        metrics ||
+        hasRating ? (
           <div className="mt-3 flex flex-wrap items-center gap-2">
+            {hasRating ? (
+              <RatingBadge average={ratingAvg} count={ratingCount} />
+            ) : null}
             {hasOfficialChannel && !isOfficialVendor(originVendor, vendorMeta) ? (
               <Tag tone="brand">{trust.officialDirect}</Tag>
             ) : null}
@@ -352,6 +365,7 @@ export function ModelDetailPage() {
                       <TableHeaderCell>{page.channels.columns.kind}</TableHeaderCell>
                       <TableHeaderCell>{page.channels.columns.verified}</TableHeaderCell>
                       <TableHeaderCell numeric>{page.channels.columns.listings}</TableHeaderCell>
+                      <TableHeaderCell>{page.channels.columns.rating}</TableHeaderCell>
                       <TableHeaderCell>{page.channels.columns.differences}</TableHeaderCell>
                     </TableRow>
                   </TableHead>
@@ -382,6 +396,16 @@ export function ModelDetailPage() {
                           </TableCell>
                           <TableCell numeric>{channel.listing_count}</TableCell>
                           <TableCell>
+                            {(channel.rating_count ?? 0) > 0 ? (
+                              <RatingBadge
+                                average={channel.rating_avg ?? 0}
+                                count={channel.rating_count ?? 0}
+                              />
+                            ) : (
+                              <span className="text-meta text-ink-3">{copy.common.none}</span>
+                            )}
+                          </TableCell>
+                          <TableCell>
                             {notes.length === 0 ? (
                               <span className="text-meta text-ink-3">
                                 {page.channels.differences.none}
@@ -403,6 +427,8 @@ export function ModelDetailPage() {
             </div>
             <p className="mt-3 text-meta leading-6 text-ink-3">{page.channels.note}</p>
           </details>
+
+          <ModelReviewsSection model={data.model} />
         </div>
 
         <aside className="lg:sticky lg:top-24">

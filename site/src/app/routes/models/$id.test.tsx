@@ -63,6 +63,15 @@ function detail(overrides: Record<string, unknown> = {}) {
 
 const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
   const url = String(input)
+  if (url.includes('/reviews')) {
+    return new Response(
+      JSON.stringify({
+        success: true,
+        data: { page: 1, page_size: 5, total: 0, items: [] },
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    )
+  }
   if (url.startsWith('/api/marketplace/square/models/')) {
     return new Response(JSON.stringify({ success: true, data: detail() }), {
       status: 200,
@@ -136,6 +145,15 @@ describe('model detail channels', () => {
   it('shows not available status and an empty channel list without supply', async () => {
     fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
       const url = String(input)
+      if (url.includes('/reviews')) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            data: { page: 1, page_size: 5, total: 0, items: [] },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        )
+      }
       if (!url.startsWith('/api/marketplace/square/models/')) {
         return new Response(JSON.stringify({ success: false, message: 'not found' }), {
           status: 404,

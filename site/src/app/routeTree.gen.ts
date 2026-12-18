@@ -42,6 +42,7 @@ import { Route as ConsoleOnboardingRouteImport } from './routes/console/onboardi
 import { Route as ConsoleOpsRouteImport } from './routes/console/ops'
 import { Route as ConsoleRecordsRouteImport } from './routes/console/records'
 import { Route as ConsoleReferralsRouteImport } from './routes/console/referrals'
+import { Route as ConsoleReviewsRouteImport } from './routes/console/reviews'
 import { Route as ConsoleWalletRouteImport } from './routes/console/wallet'
 import { Route as ModelsIndexRouteImport } from './routes/models/index'
 import { Route as ModelsIdRouteImport } from './routes/models/$id'
@@ -67,6 +68,7 @@ import { Route as ConsoleOpsPlazaRouteImport } from './routes/console/ops/plaza'
 import { Route as ConsoleOpsPricingRouteImport } from './routes/console/ops/pricing'
 import { Route as ConsoleOpsRequestPoliciesRouteImport } from './routes/console/ops/request-policies'
 import { Route as ConsoleOpsReviewRouteImport } from './routes/console/ops/review'
+import { Route as ConsoleOpsReviewsRouteImport } from './routes/console/ops/reviews'
 import { Route as ConsoleOpsRiskRouteImport } from './routes/console/ops/risk'
 import { Route as ConsoleOpsSettingsRouteImport } from './routes/console/ops/settings'
 import { Route as ConsoleOpsSubscriptionsRouteImport } from './routes/console/ops/subscriptions'
@@ -249,6 +251,11 @@ const ConsoleReferralsRoute = ConsoleReferralsRouteImport.update({
   path: '/referrals',
   getParentRoute: () => ConsoleRoute,
 } as any)
+const ConsoleReviewsRoute = ConsoleReviewsRouteImport.update({
+  id: '/reviews',
+  path: '/reviews',
+  getParentRoute: () => ConsoleRoute,
+} as any)
 const ConsoleWalletRoute = ConsoleWalletRouteImport.update({
   id: '/wallet',
   path: '/wallet',
@@ -375,6 +382,11 @@ const ConsoleOpsReviewRoute = ConsoleOpsReviewRouteImport.update({
   path: '/review',
   getParentRoute: () => ConsoleOpsRoute,
 } as any)
+const ConsoleOpsReviewsRoute = ConsoleOpsReviewsRouteImport.update({
+  id: '/reviews',
+  path: '/reviews',
+  getParentRoute: () => ConsoleOpsRoute,
+} as any)
 const ConsoleOpsRiskRoute = ConsoleOpsRiskRouteImport.update({
   id: '/risk',
   path: '/risk',
@@ -490,6 +502,7 @@ export interface FileRoutesByFullPath {
   '/console/ops': typeof ConsoleOpsRouteWithChildren
   '/console/records': typeof ConsoleRecordsRoute
   '/console/referrals': typeof ConsoleReferralsRoute
+  '/console/reviews': typeof ConsoleReviewsRoute
   '/console/wallet': typeof ConsoleWalletRoute
   '/models/$id': typeof ModelsIdRoute
   '/oauth/$provider': typeof OauthProviderRoute
@@ -513,6 +526,7 @@ export interface FileRoutesByFullPath {
   '/console/ops/pricing': typeof ConsoleOpsPricingRouteWithChildren
   '/console/ops/request-policies': typeof ConsoleOpsRequestPoliciesRoute
   '/console/ops/review': typeof ConsoleOpsReviewRouteWithChildren
+  '/console/ops/reviews': typeof ConsoleOpsReviewsRoute
   '/console/ops/risk': typeof ConsoleOpsRiskRoute
   '/console/ops/settings': typeof ConsoleOpsSettingsRoute
   '/console/ops/subscriptions': typeof ConsoleOpsSubscriptionsRoute
@@ -561,6 +575,7 @@ export interface FileRoutesByTo {
   '/console/onboarding': typeof ConsoleOnboardingRoute
   '/console/records': typeof ConsoleRecordsRoute
   '/console/referrals': typeof ConsoleReferralsRoute
+  '/console/reviews': typeof ConsoleReviewsRoute
   '/console/wallet': typeof ConsoleWalletRoute
   '/models/$id': typeof ModelsIdRoute
   '/oauth/$provider': typeof OauthProviderRoute
@@ -582,6 +597,7 @@ export interface FileRoutesByTo {
   '/console/ops/payload-logs': typeof ConsoleOpsPayloadLogsRoute
   '/console/ops/plaza': typeof ConsoleOpsPlazaRoute
   '/console/ops/request-policies': typeof ConsoleOpsRequestPoliciesRoute
+  '/console/ops/reviews': typeof ConsoleOpsReviewsRoute
   '/console/ops/risk': typeof ConsoleOpsRiskRoute
   '/console/ops/settings': typeof ConsoleOpsSettingsRoute
   '/console/ops/subscriptions': typeof ConsoleOpsSubscriptionsRoute
@@ -635,6 +651,7 @@ export interface FileRoutesById {
   '/console/ops': typeof ConsoleOpsRouteWithChildren
   '/console/records': typeof ConsoleRecordsRoute
   '/console/referrals': typeof ConsoleReferralsRoute
+  '/console/reviews': typeof ConsoleReviewsRoute
   '/console/wallet': typeof ConsoleWalletRoute
   '/models/$id': typeof ModelsIdRoute
   '/oauth/$provider': typeof OauthProviderRoute
@@ -658,6 +675,7 @@ export interface FileRoutesById {
   '/console/ops/pricing': typeof ConsoleOpsPricingRouteWithChildren
   '/console/ops/request-policies': typeof ConsoleOpsRequestPoliciesRoute
   '/console/ops/review': typeof ConsoleOpsReviewRouteWithChildren
+  '/console/ops/reviews': typeof ConsoleOpsReviewsRoute
   '/console/ops/risk': typeof ConsoleOpsRiskRoute
   '/console/ops/settings': typeof ConsoleOpsSettingsRoute
   '/console/ops/subscriptions': typeof ConsoleOpsSubscriptionsRoute
@@ -713,6 +731,7 @@ export interface FileRouteTypes {
     | '/console/ops'
     | '/console/records'
     | '/console/referrals'
+    | '/console/reviews'
     | '/console/wallet'
     | '/models/$id'
     | '/oauth/$provider'
@@ -736,6 +755,7 @@ export interface FileRouteTypes {
     | '/console/ops/pricing'
     | '/console/ops/request-policies'
     | '/console/ops/review'
+    | '/console/ops/reviews'
     | '/console/ops/risk'
     | '/console/ops/settings'
     | '/console/ops/subscriptions'
@@ -784,6 +804,7 @@ export interface FileRouteTypes {
     | '/console/onboarding'
     | '/console/records'
     | '/console/referrals'
+    | '/console/reviews'
     | '/console/wallet'
     | '/models/$id'
     | '/oauth/$provider'
@@ -805,6 +826,7 @@ export interface FileRouteTypes {
     | '/console/ops/payload-logs'
     | '/console/ops/plaza'
     | '/console/ops/request-policies'
+    | '/console/ops/reviews'
     | '/console/ops/risk'
     | '/console/ops/settings'
     | '/console/ops/subscriptions'
@@ -857,6 +879,7 @@ export interface FileRouteTypes {
     | '/console/ops'
     | '/console/records'
     | '/console/referrals'
+    | '/console/reviews'
     | '/console/wallet'
     | '/models/$id'
     | '/oauth/$provider'
@@ -880,6 +903,7 @@ export interface FileRouteTypes {
     | '/console/ops/pricing'
     | '/console/ops/request-policies'
     | '/console/ops/review'
+    | '/console/ops/reviews'
     | '/console/ops/risk'
     | '/console/ops/settings'
     | '/console/ops/subscriptions'
@@ -1158,6 +1182,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ConsoleReferralsRouteImport
       parentRoute: typeof ConsoleRoute
     }
+    '/console/reviews': {
+      id: '/console/reviews'
+      path: '/reviews'
+      fullPath: '/console/reviews'
+      preLoaderRoute: typeof ConsoleReviewsRouteImport
+      parentRoute: typeof ConsoleRoute
+    }
     '/console/wallet': {
       id: '/console/wallet'
       path: '/wallet'
@@ -1331,6 +1362,13 @@ declare module '@tanstack/react-router' {
       path: '/review'
       fullPath: '/console/ops/review'
       preLoaderRoute: typeof ConsoleOpsReviewRouteImport
+      parentRoute: typeof ConsoleOpsRoute
+    }
+    '/console/ops/reviews': {
+      id: '/console/ops/reviews'
+      path: '/reviews'
+      fullPath: '/console/ops/reviews'
+      preLoaderRoute: typeof ConsoleOpsReviewsRouteImport
       parentRoute: typeof ConsoleOpsRoute
     }
     '/console/ops/risk': {
@@ -1560,6 +1598,7 @@ interface ConsoleOpsRouteChildren {
   ConsoleOpsPricingRoute: typeof ConsoleOpsPricingRouteWithChildren
   ConsoleOpsRequestPoliciesRoute: typeof ConsoleOpsRequestPoliciesRoute
   ConsoleOpsReviewRoute: typeof ConsoleOpsReviewRouteWithChildren
+  ConsoleOpsReviewsRoute: typeof ConsoleOpsReviewsRoute
   ConsoleOpsRiskRoute: typeof ConsoleOpsRiskRoute
   ConsoleOpsSettingsRoute: typeof ConsoleOpsSettingsRoute
   ConsoleOpsSubscriptionsRoute: typeof ConsoleOpsSubscriptionsRoute
@@ -1583,6 +1622,7 @@ const ConsoleOpsRouteChildren: ConsoleOpsRouteChildren = {
   ConsoleOpsPricingRoute: ConsoleOpsPricingRouteWithChildren,
   ConsoleOpsRequestPoliciesRoute: ConsoleOpsRequestPoliciesRoute,
   ConsoleOpsReviewRoute: ConsoleOpsReviewRouteWithChildren,
+  ConsoleOpsReviewsRoute: ConsoleOpsReviewsRoute,
   ConsoleOpsRiskRoute: ConsoleOpsRiskRoute,
   ConsoleOpsSettingsRoute: ConsoleOpsSettingsRoute,
   ConsoleOpsSubscriptionsRoute: ConsoleOpsSubscriptionsRoute,
@@ -1606,6 +1646,7 @@ interface ConsoleRouteChildren {
   ConsoleOpsRoute: typeof ConsoleOpsRouteWithChildren
   ConsoleRecordsRoute: typeof ConsoleRecordsRoute
   ConsoleReferralsRoute: typeof ConsoleReferralsRoute
+  ConsoleReviewsRoute: typeof ConsoleReviewsRoute
   ConsoleWalletRoute: typeof ConsoleWalletRoute
   ConsoleIndexRoute: typeof ConsoleIndexRoute
   ConsoleKeysIdRoute: typeof ConsoleKeysIdRoute
@@ -1620,6 +1661,7 @@ const ConsoleRouteChildren: ConsoleRouteChildren = {
   ConsoleOpsRoute: ConsoleOpsRouteWithChildren,
   ConsoleRecordsRoute: ConsoleRecordsRoute,
   ConsoleReferralsRoute: ConsoleReferralsRoute,
+  ConsoleReviewsRoute: ConsoleReviewsRoute,
   ConsoleWalletRoute: ConsoleWalletRoute,
   ConsoleIndexRoute: ConsoleIndexRoute,
   ConsoleKeysIdRoute: ConsoleKeysIdRoute,

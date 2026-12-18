@@ -20,6 +20,7 @@ describe('console navigation', () => {
     expect(groups.at(-1)?.items.map((item) => item.label)).toEqual(['账号设置'])
     expect(labels(groups)).toContain('API 密钥')
     expect(labels(groups)).toContain('使用记录')
+    expect(labels(groups)).toContain('我的评价')
     expect(labels(groups)).toContain('Playground')
     expect(labels(groups)).toContain('钱包')
     expect(labels(groups)).toContain('分享渠道')
@@ -94,6 +95,7 @@ describe('console navigation', () => {
       '供给与定价',
       '广场上架',
       '审核与风控',
+      '评价审核',
       '团体工具',
       '系统设置',
       '任务插件',
@@ -104,6 +106,7 @@ describe('console navigation', () => {
     // because the 广场倍率 editor lives there.
     expect(ops?.items.map((item) => item.to)).not.toContain('/console/ops/payload-logs')
     expect(ops?.items.map((item) => item.to)).toContain('/console/ops/plaza')
+    expect(ops?.items.map((item) => item.to)).toContain('/console/ops/reviews')
     expect(ops?.items.map((item) => item.to)).toContain('/console/ops/subscriptions')
 
     // A plain administrator keeps the read-only monitoring pages but not the

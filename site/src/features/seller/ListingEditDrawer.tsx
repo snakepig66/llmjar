@@ -37,6 +37,7 @@ import {
   useToast,
 } from '@/ui'
 
+import { SellerListingReviewsPanel } from '@/features/reviews/components/SellerListingReviewsPanel'
 import {
   checkinListing,
   modelChangeErrors,
@@ -96,6 +97,7 @@ type SectionKey =
   | 'limits'
   | 'verify'
   | 'blocks'
+  | 'reviews'
   | 'advanced'
 
 const SECTION_ORDER: SectionKey[] = [
@@ -106,6 +108,7 @@ const SECTION_ORDER: SectionKey[] = [
   'limits',
   'verify',
   'blocks',
+  'reviews',
   'advanced',
 ]
 
@@ -1683,7 +1686,12 @@ export function ListingEditDrawer({
               <CallerBlocksPanel listingId={listingId} />
             </Section>
 
-            {/* 8. 高级 */}
+            {/* 8. 渠道评价（只读） */}
+            <Section id="reviews" title={page.reviews.title} lead={page.reviews.lead}>
+              <SellerListingReviewsPanel listingId={listingId} />
+            </Section>
+
+            {/* 9. 高级 */}
             <Section
               id="advanced"
               title={page.advanced.title}
