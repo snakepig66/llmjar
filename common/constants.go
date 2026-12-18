@@ -130,6 +130,11 @@ var TelegramBotName = ""
 var QuotaForNewUser = 0
 var QuotaForInviter = 0
 var QuotaForInvitee = 0
+
+// InviteRebatePercent is the lifetime rebate percentage an inviter earns from
+// the credited quota of each top-up made by an invited user. 0 disables the
+// rebate; the default is 3.
+var InviteRebatePercent = 3
 var ChannelDisableThreshold = 5.0
 var AutomaticDisableChannelEnabled = false
 var AutomaticEnableChannelEnabled = false
