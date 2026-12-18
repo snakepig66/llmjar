@@ -151,6 +151,50 @@ describe('subscription display helpers', () => {
       subscriptionErrorMessage(new ApiError(500, undefined, 'database error'), '购买失败'),
     ).toBe('购买失败')
 
+    // External subscription payment failures.
+    expect(
+      subscriptionErrorMessage(
+        new ApiError(200, undefined, 'Stripe is not configured or key is invalid', {
+          message_key: 'Stripe is not configured or key is invalid',
+        }),
+        '购买失败',
+      ),
+    ).toBe('该支付方式尚未配置完整，请选择其他支付方式。')
+
+    expect(
+      subscriptionErrorMessage(
+        new ApiError(200, undefined, 'CreemProductId is not configured for this plan'),
+        '购买失败',
+      ),
+    ).toBe('该支付方式尚未配置完整，请选择其他支付方式。')
+
+    expect(
+      subscriptionErrorMessage(
+        new ApiError(200, undefined, 'Payment method does not exist', {
+          message_key: 'Payment method does not exist',
+        }),
+        '购买失败',
+      ),
+    ).toBe('该支付方式当前不可用，请选择其他支付方式。')
+
+    expect(
+      subscriptionErrorMessage(
+        new ApiError(200, undefined, 'Plan amount is too low', {
+          message_key: 'Plan amount is too low',
+        }),
+        '购买失败',
+      ),
+    ).toBe('套餐价格过低，无法使用在线支付。')
+
+    expect(
+      subscriptionErrorMessage(
+        new ApiError(200, undefined, 'Failed to start payment', {
+          message_key: 'Failed to start payment',
+        }),
+        '购买失败',
+      ),
+    ).toBe('创建支付订单失败，请稍后重试。')
+
     // Coded errors already carry the localized copy from lib/api.ts.
     expect(
       subscriptionErrorMessage(new ApiError(401, 'AUTH_UNAUTHORIZED', 'unauthorized'), '购买失败'),

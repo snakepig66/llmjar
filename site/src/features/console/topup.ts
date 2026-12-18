@@ -290,6 +290,24 @@ export function clearLastTopup(): void {
   }
 }
 
+/** Navigate the whole tab to the gateway with its hidden form fields. */
+export function submitPaymentForm(url: string, params: Record<string, string>): void {
+  const form = document.createElement('form')
+  form.action = url
+  form.method = 'POST'
+  form.style.display = 'none'
+  for (const [key, value] of Object.entries(params)) {
+    const input = document.createElement('input')
+    input.type = 'hidden'
+    input.name = key
+    input.value = String(value)
+    form.appendChild(input)
+  }
+  document.body.appendChild(form)
+  form.submit()
+  form.remove()
+}
+
 /**
  * Localize the payment-gateway business errors. These endpoints return English
  * common.NewMessage keys (message_key + message_params) rather than stable

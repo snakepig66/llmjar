@@ -32,6 +32,9 @@ import type {
   KeyTokenLimitsInput,
   PageInfo,
   StripePayment,
+  SubscriptionCreemPayment,
+  SubscriptionStripePayment,
+  SubscriptionWaffoPancakePayment,
   TokenRecord,
   TopupInfo,
   TopUpRecord,
@@ -547,6 +550,61 @@ export async function requestWaffoPancakeTopup(
     '/user/waffo-pancake/pay',
     { amount },
     copy.pages.consoleWallet.recharge.errors.failed,
+  )
+}
+
+/**
+ * POST /subscription/epay/pay — epay subscription purchase. Like /user/pay the
+ * answer is not an envelope: it carries the gateway URL plus the hidden form
+ * fields, and the form's out_trade_no is the subscription order number.
+ */
+export async function requestSubscriptionEpayPay(
+  planId: number,
+  paymentMethod: string,
+): Promise<EpayPayment> {
+  const payload = await api.post<EpayPayment | Record<string, unknown>>(
+    '/subscription/epay/pay',
+    { plan_id: planId, payment_method: paymentMethod },
+  )
+  if (isPaymentErrorPayload(payload)) {
+    throw paymentPayloadError(
+      payload,
+      copy.pages.consoleWallet.subscription.errors.gatewayFailed,
+    )
+  }
+  return payload as EpayPayment
+}
+
+/** POST /subscription/stripe/pay — Stripe Checkout pay link for one plan. */
+export async function requestSubscriptionStripePay(
+  planId: number,
+): Promise<SubscriptionStripePayment> {
+  return requestPaymentJson<SubscriptionStripePayment>(
+    '/subscription/stripe/pay',
+    { plan_id: planId },
+    copy.pages.consoleWallet.subscription.errors.gatewayFailed,
+  )
+}
+
+/** POST /subscription/creem/pay — Creem checkout URL + order reference. */
+export async function requestSubscriptionCreemPay(
+  planId: number,
+): Promise<SubscriptionCreemPayment> {
+  return requestPaymentJson<SubscriptionCreemPayment>(
+    '/subscription/creem/pay',
+    { plan_id: planId },
+    copy.pages.consoleWallet.subscription.errors.gatewayFailed,
+  )
+}
+
+/** POST /subscription/waffo-pancake/pay — Pancake checkout URL + order reference. */
+export async function requestSubscriptionWaffoPancakePay(
+  planId: number,
+): Promise<SubscriptionWaffoPancakePayment> {
+  return requestPaymentJson<SubscriptionWaffoPancakePayment>(
+    '/subscription/waffo-pancake/pay',
+    { plan_id: planId },
+    copy.pages.consoleWallet.subscription.errors.gatewayFailed,
   )
 }
 

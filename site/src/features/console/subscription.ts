@@ -7,6 +7,12 @@
  *  - POST /subscription/balance/pay     -> { plan_id } charged from the wallet quota
  *  - PUT  /subscription/self/preference -> { billing_preference }
  *
+ * External payment endpoints live in subscription-payment.ts and api.ts:
+ *  - POST /subscription/epay/pay         -> { plan_id, payment_method }
+ *  - POST /subscription/stripe/pay       -> { plan_id }
+ *  - POST /subscription/creem/pay        -> { plan_id }
+ *  - POST /subscription/waffo-pancake/pay -> { plan_id }
+ *
  * A plan's `total_amount` is quota units and the site treats 1 quota as 1
  * micro-yuan (QUOTA_PER_UNIT=1000000), so both quota and the CNY price are
  * rendered through formatYuan. `price_amount` itself is a decimal yuan value,
@@ -53,6 +59,10 @@ export interface SubscriptionPlan {
   total_amount?: number
   quota_reset_period?: string
   quota_reset_custom_seconds?: number
+  /** Gateway product references configured per plan by the operator. */
+  stripe_price_id?: string
+  creem_product_id?: string
+  waffo_pancake_product_id?: string
 }
 
 export interface UserSubscription {
@@ -224,12 +234,24 @@ const KNOWN_SUBSCRIPTION_ERRORS: ReadonlyArray<readonly [RegExp, string]> = [
   [/subscription plan is not enabled/i, page.errors.planDisabled],
   [/quota unit is misconfigured/i, page.errors.quotaMisconfigured],
   [/invalid parameters/i, page.errors.invalidParameters],
+  [/payment method does not exist|unsupported payment/i, page.errors.paymentMethodUnsupported],
+  [/plan amount is too low|payment amount is too low/i, page.errors.amountTooLow],
+  [
+    /is not configured|not configured by administrator|webhook is not configured|key is invalid|callback url configuration error/i,
+    page.errors.gatewayUnavailable,
+  ],
+  [/failed to start payment|failed to create order|read query error/i, page.errors.gatewayFailed],
 ]
 
 export function subscriptionErrorMessage(error: unknown, fallback: string): string {
   if (!(error instanceof ApiError)) return fallback
   const messageKey = error.details?.message_key
-  const candidates = [messageKey, error.message].filter(
+  const candidates = [
+    messageKey,
+    error.message,
+    error.details?.message,
+    error.details?.data,
+  ].filter(
     (value): value is string => typeof value === 'string' && value.length > 0,
   )
   for (const [pattern, text] of KNOWN_SUBSCRIPTION_ERRORS) {
@@ -247,7 +269,7 @@ async function fetchSubscriptionPlans(): Promise<SubscriptionPlanRecord[]> {
   return rows.filter((row): row is SubscriptionPlanRecord => Boolean(row?.plan))
 }
 
-async function fetchSubscriptionSelf(): Promise<SubscriptionSelf> {
+export async function fetchSubscriptionSelf(): Promise<SubscriptionSelf> {
   const raw = await api.get<Partial<SubscriptionSelf> | null>('/subscription/self')
   const toRecords = (rows: unknown): UserSubscriptionRecord[] =>
     Array.isArray(rows)

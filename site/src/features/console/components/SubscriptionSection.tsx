@@ -2,8 +2,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 
 import { copy } from '@/copy'
+import { assignWindowLocation } from '@/lib/navigation'
 import { Empty, useToast } from '@/ui'
 
+import { topupInfoQuery } from '../api'
 import {
   normalizeBillingPreference,
   purchaseSubscriptionWithBalance,
@@ -16,6 +18,17 @@ import {
   type SubscriptionSelf,
   type UserSubscriptionRecord,
 } from '../subscription'
+import {
+  BALANCE_PAYMENT_ID,
+  baselineSubscriptionIds,
+  buildSubscriptionMethods,
+  clearPendingSubscription,
+  prepareSubscriptionPayment,
+  rememberPendingSubscription,
+  subscriptionPaymentErrorMessage,
+  type SubscriptionPaymentMethod,
+} from '../subscription-payment'
+import { clearLastTopup, submitPaymentForm } from '../topup'
 
 import { ErrorBlock, Section, Skeleton } from './DataState'
 import { SubscriptionPlanCard } from './SubscriptionPlanCard'
@@ -45,18 +58,21 @@ function pickSubscriptions(data: SubscriptionSelf | undefined): UserSubscription
 
 /**
  * Wallet subscription block: current subscriptions with expiry and remaining
- * quota, billing preference, and the purchasable plans. Every plan is bought
- * from the wallet balance after an explicit confirmation.
+ * quota, billing preference, and the purchasable plans. Each plan can be paid
+ * from the wallet balance or through any online gateway the operator enabled
+ * and the plan is configured for; unconfigured gateways stay hidden.
  */
 export function SubscriptionSection() {
   const toast = useToast()
   const queryClient = useQueryClient()
   const plans = useQuery(subscriptionPlansQuery())
   const self = useQuery(subscriptionSelfQuery())
+  const topupInfo = useQuery(topupInfoQuery())
 
   const [preference, setPreference] = useState<BillingPreference>('subscription_first')
   const [savingPreference, setSavingPreference] = useState(false)
   const [purchaseTarget, setPurchaseTarget] = useState<SubscriptionPlan | null>(null)
+  const [selectedMethodId, setSelectedMethodId] = useState(BALANCE_PAYMENT_ID)
   const [purchaseError, setPurchaseError] = useState('')
   const [purchasing, setPurchasing] = useState(false)
 
@@ -74,6 +90,26 @@ export function SubscriptionSection() {
     () => countPurchases(self.data?.all_subscriptions),
     [self.data],
   )
+
+  const methodsByPlanId = useMemo(() => {
+    const map = new Map<number, SubscriptionPaymentMethod[]>()
+    for (const record of plans.data ?? []) {
+      map.set(record.plan.id, buildSubscriptionMethods(record.plan, topupInfo.data))
+    }
+    return map
+  }, [plans.data, topupInfo.data])
+
+  const purchaseMethods = useMemo(
+    () => (purchaseTarget ? buildSubscriptionMethods(purchaseTarget, topupInfo.data) : []),
+    [purchaseTarget, topupInfo.data],
+  )
+
+  useEffect(() => {
+    if (!purchaseTarget || purchaseMethods.length === 0) return
+    if (!purchaseMethods.some((method) => method.id === selectedMethodId)) {
+      setSelectedMethodId(purchaseMethods[0].id)
+    }
+  }, [purchaseTarget, purchaseMethods, selectedMethodId])
 
   const subscriptions = pickSubscriptions(self.data)
   const activeCount = self.data?.subscriptions.length ?? 0
@@ -101,7 +137,9 @@ export function SubscriptionSection() {
   }
 
   function openPurchase(plan: SubscriptionPlan) {
+    const available = buildSubscriptionMethods(plan, topupInfo.data)
     setPurchaseError('')
+    setSelectedMethodId(available[0]?.id ?? BALANCE_PAYMENT_ID)
     setPurchaseTarget(plan)
   }
 
@@ -113,22 +151,54 @@ export function SubscriptionSection() {
 
   async function confirmPurchase() {
     if (!purchaseTarget || purchasing) return
+    const plan = purchaseTarget
+    const method =
+      purchaseMethods.find((item) => item.id === selectedMethodId) ?? purchaseMethods[0]
+    if (!method) {
+      setPurchaseError(page.errors.paymentMethodUnsupported)
+      return
+    }
     setPurchasing(true)
     setPurchaseError('')
+
+    if (method.kind === 'balance') {
+      try {
+        await purchaseSubscriptionWithBalance(plan.id)
+        clearPendingSubscription()
+        toast.show({ title: page.buySuccess, tone: 'success' })
+        setPurchaseTarget(null)
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ['console', 'subscription', 'self'] }),
+          queryClient.invalidateQueries({ queryKey: ['console', 'subscription', 'plans'] }),
+          queryClient.invalidateQueries({ queryKey: ['console', 'wallet'] }),
+          queryClient.invalidateQueries({ queryKey: ['console', 'wallet-transactions'] }),
+        ])
+      } catch (error) {
+        setPurchaseError(subscriptionErrorMessage(error, page.buyFailed))
+      } finally {
+        setPurchasing(false)
+      }
+      return
+    }
+
+    clearLastTopup()
     try {
-      await purchaseSubscriptionWithBalance(purchaseTarget.id)
-      toast.show({ title: page.buySuccess, tone: 'success' })
-      setPurchaseTarget(null)
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['console', 'subscription', 'self'] }),
-        queryClient.invalidateQueries({ queryKey: ['console', 'subscription', 'plans'] }),
-        queryClient.invalidateQueries({ queryKey: ['console', 'wallet'] }),
-        queryClient.invalidateQueries({ queryKey: ['console', 'wallet-transactions'] }),
-      ])
+      const action = await prepareSubscriptionPayment(method, plan)
+      rememberPendingSubscription({
+        provider: action.provider,
+        tradeNo: action.tradeNo,
+        planId: plan.id,
+        baselineIds: baselineSubscriptionIds(self.data),
+      })
+      toast.show({ title: page.redirecting, tone: 'success' })
+      if (action.kind === 'form') {
+        submitPaymentForm(action.url, action.params)
+        return
+      }
+      assignWindowLocation(action.url)
     } catch (error) {
-      setPurchaseError(subscriptionErrorMessage(error, page.buyFailed))
-    } finally {
       setPurchasing(false)
+      setPurchaseError(subscriptionPaymentErrorMessage(error, page.errors.gatewayFailed))
     }
   }
 
@@ -180,6 +250,7 @@ export function SubscriptionSection() {
             key={record.plan.id}
             plan={record.plan}
             purchaseCount={purchaseCounts.get(record.plan.id) ?? 0}
+            paymentMethods={methodsByPlanId.get(record.plan.id) ?? []}
             onBuy={openPurchase}
           />
         ))}
@@ -200,6 +271,12 @@ export function SubscriptionSection() {
 
       <SubscriptionPurchaseDialog
         plan={purchaseTarget}
+        methods={purchaseMethods}
+        selectedMethodId={selectedMethodId}
+        onSelectMethod={(methodId) => {
+          setSelectedMethodId(methodId)
+          setPurchaseError('')
+        }}
         error={purchaseError}
         purchasing={purchasing}
         onClose={closePurchase}

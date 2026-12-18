@@ -40,6 +40,7 @@ import {
 } from '@/features/console/components/DataState'
 import { RechargePanel } from '@/features/console/components/RechargePanel'
 import { SubscriptionSection } from '@/features/console/components/SubscriptionSection'
+import { SubscriptionReturnWatcher } from '@/features/console/components/SubscriptionReturnWatcher'
 import { TopupReturnWatcher } from '@/features/console/components/TopupReturnWatcher'
 import { Notice } from '@/features/console/components/form'
 import { redeemCodeSchema } from '@/features/console/schemas'
@@ -211,6 +212,7 @@ export function WalletPage() {
       <PageHeader title={page.title} lead={page.lead} />
 
       <TopupReturnWatcher topup={topup} />
+      <SubscriptionReturnWatcher topup={topup} />
 
       <Notice tone="warning" title={page.warningTitle} className="mt-5">
         {page.warning}

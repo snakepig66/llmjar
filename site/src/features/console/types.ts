@@ -388,6 +388,29 @@ export interface WaffoPancakePayment {
   token_expires_at?: string
 }
 
+/** POST /api/subscription/stripe/pay — Stripe Checkout for one plan. */
+export interface SubscriptionStripePayment {
+  pay_link: string
+}
+
+/** POST /api/subscription/creem/pay — Creem checkout for one plan. */
+export interface SubscriptionCreemPayment {
+  checkout_url: string
+  /** Our trade number (reference_id), used for the return poll. */
+  order_id: string
+}
+
+/** POST /api/subscription/waffo-pancake/pay — Pancake checkout for one plan. */
+export interface SubscriptionWaffoPancakePayment {
+  checkout_url: string
+  /** Our trade number (trade_no), used for the return poll. */
+  order_id: string
+  session_id?: string
+  expires_at?: string
+  token?: string
+  token_expires_at?: string
+}
+
 /** GET /api/user/alipay/status — active trade query and local settlement. */
 export interface AlipayTradeStatus {
   message: string

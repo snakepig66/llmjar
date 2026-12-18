@@ -28,7 +28,9 @@ import {
   paymentErrorMessage,
   redirectErrorMessage,
   rememberLastTopup,
+  submitPaymentForm,
 } from '../topup'
+import { clearPendingSubscription } from '../subscription-payment'
 import type { CreemProduct } from '../types'
 
 import { ErrorBlock, Skeleton } from './DataState'
@@ -133,6 +135,7 @@ export function RechargePanel() {
       }
       setSubmitting(true)
       clearLastTopup()
+      clearPendingSubscription()
       try {
         const payment = await requestCreemTopup(selectedCreemProduct.productId)
         const invalid = redirectErrorMessage(payment?.checkout_url)
@@ -174,6 +177,7 @@ export function RechargePanel() {
 
     setSubmitting(true)
     clearLastTopup()
+    clearPendingSubscription()
     try {
       if (method === 'alipay_direct') {
         const client =
@@ -560,22 +564,4 @@ function formatDiscount(discount: number): string {
  */
 function formatExchange(discount: number): string {
   return discount.toFixed(2).replace(/\.?0+$/, '')
-}
-
-/** Navigate the whole tab to the gateway with its hidden form fields. */
-function submitPaymentForm(url: string, params: Record<string, string>) {
-  const form = document.createElement('form')
-  form.action = url
-  form.method = 'POST'
-  form.style.display = 'none'
-  for (const [key, value] of Object.entries(params)) {
-    const input = document.createElement('input')
-    input.type = 'hidden'
-    input.name = key
-    input.value = String(value)
-    form.appendChild(input)
-  }
-  document.body.appendChild(form)
-  form.submit()
-  form.remove()
 }

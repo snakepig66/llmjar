@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react'
+
 import { copy } from '@/copy'
 import { Button } from '@/ui'
 
@@ -8,6 +10,10 @@ import {
   formatPlanReset,
   type SubscriptionPlan,
 } from '../subscription'
+import {
+  hasExternalSubscriptionMethods,
+  type SubscriptionPaymentMethod,
+} from '../subscription-payment'
 
 const page = copy.pages.consoleWallet.subscription
 
@@ -15,13 +21,15 @@ export interface SubscriptionPlanCardProps {
   plan: SubscriptionPlan
   /** How many times this user already bought this plan. */
   purchaseCount: number
+  /** Payment options currently usable for this plan (balance and/or gateways). */
+  paymentMethods: SubscriptionPaymentMethod[]
   onBuy: (plan: SubscriptionPlan) => void
 }
 
 /**
  * One available plan: price, quota, period, reset rule and purchase rules.
- * Only balance payment exists in the console, so "用余额购买" opens the
- * confirmation dialog; plans that forbid balance payment stay disabled.
+ * The button opens the purchase dialog; plans that allow neither balance nor a
+ * configured online gateway stay disabled.
  */
 export function SubscriptionPlanCard(props: SubscriptionPlanCardProps) {
   const plan = props.plan
@@ -30,6 +38,45 @@ export function SubscriptionPlanCard(props: SubscriptionPlanCardProps) {
   const reached = limit > 0 && props.purchaseCount >= limit
   const balanceAllowed = plan.allow_balance_pay !== false
   const overflowAllowed = plan.allow_wallet_overflow !== false
+  const externalMethods = props.paymentMethods.filter(
+    (method) => method.kind !== 'balance',
+  )
+  const hasExternal = hasExternalSubscriptionMethods(props.paymentMethods)
+  const canBuy = balanceAllowed || hasExternal
+  let action: ReactNode
+  if (reached) {
+    action = (
+      <Button
+        variant="secondary"
+        className="w-full"
+        disabled
+        aria-label={`${page.plan.limitReached} ${title}`}
+      >
+        {page.plan.limitReached}
+      </Button>
+    )
+  } else if (canBuy) {
+    action = (
+      <Button
+        className="w-full"
+        aria-label={hasExternal ? page.plan.purchaseFor(title) : page.plan.buyFor(title)}
+        onClick={() => props.onBuy(plan)}
+      >
+        {hasExternal ? page.plan.purchase : page.plan.buy}
+      </Button>
+    )
+  } else {
+    action = (
+      <Button
+        className="w-full"
+        disabled
+        title={page.plan.balancePayBlocked}
+        aria-label={page.plan.buyFor(title)}
+      >
+        {page.plan.buy}
+      </Button>
+    )
+  }
 
   return (
     <article className="flex h-full flex-col rounded-xl border border-line bg-surface/70 p-4">
@@ -55,6 +102,11 @@ export function SubscriptionPlanCard(props: SubscriptionPlanCardProps) {
           plan.upgrade_group ? page.plan.upgradeGroup(plan.upgrade_group) : null,
           limit > 0 ? page.plan.purchaseLimit(limit, props.purchaseCount) : null,
           overflowAllowed ? page.plan.overflowAllowed : page.plan.overflowBlocked,
+          hasExternal
+            ? page.plan.onlinePayments(
+                externalMethods.map((method) => method.label).join(' / '),
+              )
+            : null,
         ].map((line) =>
           line ? (
             <li key={line} className="flex gap-2 text-meta leading-5 text-ink-2">
@@ -75,28 +127,7 @@ export function SubscriptionPlanCard(props: SubscriptionPlanCardProps) {
         )}
       </ul>
 
-      <div className="mt-4">
-        {reached ? (
-          <Button
-            variant="secondary"
-            className="w-full"
-            disabled
-            aria-label={`${page.plan.limitReached} ${title}`}
-          >
-            {page.plan.limitReached}
-          </Button>
-        ) : (
-          <Button
-            className="w-full"
-            disabled={!balanceAllowed}
-            title={balanceAllowed ? undefined : page.plan.balancePayBlocked}
-            aria-label={page.plan.buyFor(title)}
-            onClick={() => props.onBuy(plan)}
-          >
-            {page.plan.buy}
-          </Button>
-        )}
-      </div>
+      <div className="mt-4">{action}</div>
     </article>
   )
 }
