@@ -56,8 +56,9 @@ func TestSquareMetrics(t *testing.T) {
 	assert.Equal(t, int64(800), a.SuccessRate7dMilli, "4/5 in 7d")
 	assert.Equal(t, int64(4), a.Requests24h)
 	assert.Equal(t, int64(200), a.LatencyMs, "avg of the three measured 24h rows")
-	// 24h measured rows: latency 100+200+300=600, output 20+20+0=40 → 40*1000/600.
-	assert.Equal(t, int64(75), a.TpsPermille)
+	// TPS matches new-api's completion_tokens / use_time over successful rows:
+	// 24h successes are 20+20+20 tokens in 100+200+200 ms → 60 tokens/s ×1000.
+	assert.Equal(t, int64(120000), a.TpsPermille)
 	// cache read 150 / (input 300 + cache 150) → 333.
 	assert.Equal(t, int64(333), a.CacheHitPermille)
 	assert.Equal(t, SquareStatusOffline, a.Status, "80% success falls below the 90% degraded floor")
@@ -107,4 +108,26 @@ func TestSquareChannelMetrics(t *testing.T) {
 	assert.Equal(t, int64(120), m.LatencyMs)
 	assert.Equal(t, SquareStatusOffline, m.Status, "50% success is offline")
 	assert.NotNil(t, m.LastSuccessAt)
+}
+
+func TestSquareMetricsTPSMatchesNewAPIRowRules(t *testing.T) {
+	db := newListingTestDB(t)
+	now := time.Now()
+
+	// Same rule as new-api: completion_tokens / use_time, only when both are
+	// positive and the request succeeded. The aggregate is duration-weighted:
+	// (100+20) tokens / (1s+1s) = 60 tokens/s.
+	insertRequest(t, db, "tps-model", 1, "success", now.Add(-10*time.Minute), 1000, 10, 100, 0)
+	insertRequest(t, db, "tps-model", 1, "success", now.Add(-20*time.Minute), 1000, 10, 20, 0)
+	// Must not inflate the numerator: success with output but no measured time.
+	insertRequest(t, db, "tps-model", 1, "success", now.Add(-30*time.Minute), 0, 10, 100, 0)
+	// Must not dilute the denominator: success with no generated output.
+	insertRequest(t, db, "tps-model", 1, "success", now.Add(-40*time.Minute), 10_000, 10, 0, 0)
+	// Failed requests never contribute, even if an upstream reported tokens.
+	insertRequest(t, db, "tps-model", 1, "failed", now.Add(-50*time.Minute), 100_000, 10, 10_000, 0)
+
+	metrics, err := loadSquareModelMetrics(db, now)
+	require.NoError(t, err)
+	require.NotNil(t, metrics["tps-model"])
+	assert.Equal(t, int64(60_000), metrics["tps-model"].TpsPermille)
 }

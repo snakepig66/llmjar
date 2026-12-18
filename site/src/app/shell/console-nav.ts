@@ -76,6 +76,7 @@ export function consoleGroups({
                 ? [
                     { to: '/console/ops/channels', label: '广场渠道' },
                     { to: '/console/ops/models', label: '供给与定价' },
+                    { to: '/console/ops/plaza', label: '广场上架' },
                     { to: '/console/ops/review', label: '审核与风控' },
                     { to: '/console/ops/tools', label: '团体工具' },
                     { to: '/console/ops/settings', label: '系统设置' },

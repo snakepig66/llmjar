@@ -9,7 +9,9 @@ package marketplace
 //   - latency: the 24h average of mp_requests.latency_ms (wall-clock relay
 //     duration recorded by RelaySession.insertRecord; rows before the field
 //     existed carry 0 and are excluded);
-//   - TPS: output tokens per second of relay time, Σoutput / Σlatency;
+//   - TPS: successful-request output tokens per second, Σoutput / Σlatency,
+//     matching new-api's completion_tokens / use_time per request (aggregated
+//     as a duration-weighted rate); failed and unmeasured rows are excluded;
 //   - cache hit: cache_read / (input + cache_read) over 24h, in permille
 //     (1000 = every prompt token was a cache read);
 //   - last success: MAX(created_at) of successful requests.
@@ -102,10 +104,16 @@ type modelMetricsRow struct {
 	Success1h    int64
 	LatencySum   int64
 	LatencyCount int64
-	OutputTokens int64
-	CacheRead    int64
-	InputTokens  int64
-	LastSuccess  *string
+	// OutputTokens and TpsLatencySum cover the exact same rows: successful
+	// requests with positive output and a measured duration. That mirrors
+	// new-api's completion_tokens / use_time rule (`use_time > 0 &&
+	// completion_tokens > 0`); failed, zero-output or unmeasured rows must not
+	// move the rate.
+	OutputTokens  int64
+	TpsLatencySum int64
+	CacheRead     int64
+	InputTokens   int64
+	LastSuccess   *string
 }
 
 // parseDBTime parses the datetime text SQLite emits, plus the common MySQL and
@@ -153,12 +161,13 @@ func loadSquareModelMetrics(db *gorm.DB, now time.Time) (map[string]*squareMetri
 			SUM(CASE WHEN created_at >= ? AND status = 'success' THEN 1 ELSE 0 END) AS success1h,
 			SUM(CASE WHEN created_at >= ? THEN latency_ms ELSE 0 END) AS latency_sum,
 			SUM(CASE WHEN created_at >= ? AND latency_ms > 0 THEN 1 ELSE 0 END) AS latency_count,
-			SUM(CASE WHEN created_at >= ? THEN output_tokens ELSE 0 END) AS output_tokens,
+			SUM(CASE WHEN created_at >= ? AND status = 'success' AND output_tokens > 0 AND latency_ms > 0 THEN output_tokens ELSE 0 END) AS output_tokens,
+			SUM(CASE WHEN created_at >= ? AND status = 'success' AND output_tokens > 0 AND latency_ms > 0 THEN latency_ms ELSE 0 END) AS tps_latency_sum,
 			SUM(CASE WHEN created_at >= ? THEN cache_read_tokens ELSE 0 END) AS cache_read,
 			SUM(CASE WHEN created_at >= ? THEN input_tokens ELSE 0 END) AS input_tokens,
 			MAX(CASE WHEN status = 'success' THEN created_at END) AS last_success`,
 			since24h, since24h, since1h, since1h, since24h, since24h,
-			since24h, since24h, since24h).
+			since24h, since24h, since24h, since24h).
 		Where("created_at >= ?", since7d).
 		Group("model").
 		Scan(&rows).Error
@@ -181,9 +190,11 @@ func loadSquareModelMetrics(db *gorm.DB, now time.Time) (map[string]*squareMetri
 		if row.LatencyCount > 0 {
 			m.LatencyMs = row.LatencySum / row.LatencyCount
 		}
-		if row.LatencySum > 0 && row.OutputTokens > 0 {
-			// tokens × 1000 / milliseconds = tokens per second ×1000.
-			m.TpsPermille = row.OutputTokens * 1000 / row.LatencySum
+		if row.TpsLatencySum > 0 && row.OutputTokens > 0 {
+			// Tokens/s ×1000: tokens × 1,000,000 / milliseconds. (tokens/ms
+			// ×1000 is already tokens/s, so the earlier ×1000 was a factor of
+			// 1000 too small and the UI showed 0.1 t/s for a 100 t/s model.)
+			m.TpsPermille = row.OutputTokens * 1_000_000 / row.TpsLatencySum
 		}
 		if prompt := row.InputTokens + row.CacheRead; prompt > 0 {
 			m.CacheHitPermille = row.CacheRead * 1000 / prompt

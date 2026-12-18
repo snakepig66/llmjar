@@ -78,11 +78,12 @@ function renderShell(initialPath = '/models') {
     history: createMemoryHistory({ initialEntries: [initialPath] }),
   })
 
-  return render(
+  const result = render(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
     </QueryClientProvider>,
   )
+  return { ...result, router }
 }
 
 describe('AppShell and CommandPalette', () => {
@@ -111,6 +112,29 @@ describe('AppShell and CommandPalette', () => {
     await waitFor(() => {
       expect(screen.getByText('deepseek-chat')).toBeTruthy()
     })
+  })
+
+  it('shows both the model plaza and market entries and switches between them', async () => {
+    const { router } = renderShell('/models')
+
+    const plazaLink = await screen.findByRole('link', { name: '模型广场' })
+    const marketLink = screen.getByRole('link', { name: '模型市场' })
+    expect(plazaLink.getAttribute('aria-current')).toBeNull()
+    expect(marketLink.getAttribute('aria-current')).toBe('page')
+
+    fireEvent.click(plazaLink)
+    await waitFor(() => {
+      expect(router.state.location.search).toEqual({ official: true })
+    })
+    expect(plazaLink.getAttribute('aria-current')).toBe('page')
+    expect(marketLink.getAttribute('aria-current')).toBeNull()
+
+    fireEvent.click(marketLink)
+    await waitFor(() => {
+      expect(router.state.location.search).toEqual({})
+    })
+    expect(marketLink.getAttribute('aria-current')).toBe('page')
+    expect(plazaLink.getAttribute('aria-current')).toBeNull()
   })
 
   it('drops public header and marketing footer on console routes', async () => {

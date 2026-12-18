@@ -15,25 +15,45 @@ import { ThemeToggle } from './ThemeToggle'
 
 type NavTo = '/' | '/models' | '/docs' | '/leaderboard' | '/share' | '/console'
 
-const navItems: { to: NavTo; label: string; exact?: boolean }[] = [
-  { to: '/models', label: copy.nav.models },
+interface NavItemDef {
+  to: NavTo
+  label: string
+  exact?: boolean
+  search?: Record<string, unknown>
+  /** On /models, distinguishes the official plaza view (true) from the market view (false). */
+  official?: boolean
+}
+
+const navItems: NavItemDef[] = [
+  { to: '/models', label: copy.nav.plaza, search: { official: true }, official: true },
+  { to: '/models', label: copy.nav.models, official: false },
   { to: '/leaderboard', label: copy.nav.leaderboard },
   { to: '/docs', label: copy.nav.docs },
   { to: '/share', label: copy.nav.seller },
 ]
 
-function useIsActive(to: NavTo, exact = false): boolean {
+function useIsActive(item: NavItemDef): boolean {
   const pathname = useRouterState({ select: (state) => state.location.pathname })
-  return exact ? pathname === to : pathname === to || pathname.startsWith(`${to}/`)
+  const search = useRouterState(
+    { select: (state) => (state.location.search as Record<string, unknown>) ?? {} },
+  )
+  const { to, exact = false, official } = item
+  const matched = exact ? pathname === to : pathname === to || pathname.startsWith(`${to}/`)
+  if (!matched) return false
+  if (official === undefined) return true
+  const onOfficial = pathname === '/plaza' || search.official === true
+  return official ? onOfficial : !onOfficial
 }
 
 /** Desktop nav item inside the floating capsule: elevated white pill when active. */
-function NavItem({ to, label, exact = false }: { to: NavTo; label: string; exact?: boolean }) {
-  const active = useIsActive(to, exact)
+function NavItem({ item }: { item: NavItemDef }) {
+  const active = useIsActive(item)
 
   return (
     <Link
-      to={to}
+      to={item.to}
+      search={item.search}
+      activeOptions={{ exact: true }}
       aria-current={active ? 'page' : undefined}
       className={cn(
         'inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-full px-3.5 text-meta font-medium transition-[color,background-color,box-shadow]',
@@ -42,28 +62,26 @@ function NavItem({ to, label, exact = false }: { to: NavTo; label: string; exact
           : 'text-ink-2 hover:text-ink',
       )}
     >
-      {label}
+      {item.label}
     </Link>
   )
 }
 
 /** Mobile menu row: 44px tap target, soft pill when active. */
 function MobileNavItem({
-  to,
-  label,
-  exact = false,
+  item,
   onNavigate,
 }: {
-  to: NavTo
-  label: string
-  exact?: boolean
+  item: NavItemDef
   onNavigate: () => void
 }) {
-  const active = useIsActive(to, exact)
+  const active = useIsActive(item)
 
   return (
     <Link
-      to={to}
+      to={item.to}
+      search={item.search}
+      activeOptions={{ exact: true }}
       aria-current={active ? 'page' : undefined}
       onClick={onNavigate}
       className={cn(
@@ -71,7 +89,7 @@ function MobileNavItem({
         active ? 'bg-brand-soft text-brand-ink' : 'text-ink-2 hover:bg-bg-soft hover:text-ink',
       )}
     >
-      {label}
+      {item.label}
     </Link>
   )
 }
@@ -184,7 +202,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="pill-nav-shell hidden items-center gap-1.5 rounded-full p-1.5 lg:flex">
             <nav className="flex items-center gap-0.5" aria-label={copy.nav.ariaMain}>
               {navItems.map((item) => (
-                <NavItem key={item.to} {...item} />
+                <NavItem key={item.label} item={item} />
               ))}
             </nav>
 
@@ -272,12 +290,11 @@ export function AppShell({ children }: { children: ReactNode }) {
               aria-label={copy.nav.ariaMobile}
             >
               {navItems.map((item) => (
-                <MobileNavItem key={item.to} {...item} onNavigate={() => setMenuOpen(false)} />
+                <MobileNavItem key={item.label} item={item} onNavigate={() => setMenuOpen(false)} />
               ))}
               {isLoggedIn ? (
                 <MobileNavItem
-                  to="/console"
-                  label={copy.nav.console}
+                  item={{ to: '/console', label: copy.nav.console }}
                   onNavigate={() => setMenuOpen(false)}
                 />
               ) : null}

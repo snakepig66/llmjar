@@ -323,7 +323,7 @@ export function ModelsPage() {
   return (
     <PageContainer className="py-12 sm:py-16">
       <PageHeader
-        title={modelsCopy.title}
+        title={officialOnly ? copy.pages.plaza.title : modelsCopy.title}
         lead={modelsCopy.leadSummary(
           baseRows.length,
           lowestPrice === null ? null : formatYuan(lowestPrice),
