@@ -20,6 +20,7 @@ import type {
   AlipayPayment,
   AlipayTradeStatus,
   ConsoleKey,
+  CreemPayment,
   CreateKeyInput,
   CreateKeyResult,
   EpayPayment,
@@ -30,6 +31,7 @@ import type {
   KeyTokenLimits,
   KeyTokenLimitsInput,
   PageInfo,
+  StripePayment,
   TokenRecord,
   TopupInfo,
   TopUpRecord,
@@ -37,6 +39,8 @@ import type {
   UsageRecordDetail,
   UsageStats,
   UsageSummary,
+  WaffoPancakePayment,
+  WaffoPayment,
   WalletLedgerEntry,
   WalletSummary,
   WalletTransaction,
@@ -372,25 +376,83 @@ export const topupInfoQuery = () =>
     staleTime: 5 * 60_000,
   })
 
+/** Payment endpoints answer { message, data } without the boolean envelope. */
+interface PaymentEnvelope<T> {
+  success?: boolean
+  message?: string
+  data?: T
+  message_key?: string
+  message_params?: Record<string, unknown>
+}
+
+function isPaymentErrorPayload(payload: unknown): payload is Record<string, unknown> {
+  if (!payload || typeof payload !== 'object') return false
+  const record = payload as Record<string, unknown>
+  return record.success === false || record.message === 'error'
+}
+
+function paymentPayloadError(
+  payload: Record<string, unknown>,
+  fallbackMessage: string,
+): ApiError {
+  const errorData = payload.data
+  const apiMessage = payload.message
+  const detail =
+    typeof errorData === 'string' && errorData.trim()
+      ? errorData
+      : typeof apiMessage === 'string' && apiMessage.trim()
+        ? apiMessage
+        : fallbackMessage
+  // Keep the payload as details so callers can localize message_key/key params.
+  return new ApiError(200, undefined, detail, payload)
+}
+
 /**
- * POST /user/amount — the authoritative cash amount for a top-up. The UI must
- * show this instead of multiplying locally: group ratios and discounts are
- * server-owned.
+ * Send one payment request and unwrap its non-envelope success payload.
+ * Errors arrive either as { success:false, ... } (thrown by lib/api) or as
+ * HTTP 200 { message:"error", data:"..." }; both keep their raw payload in
+ * ApiError.details.
  */
-export async function quoteTopupAmount(amount: number): Promise<number> {
-  // paymentError answers HTTP 200 with {message:"error", data:"..."} instead
-  // of the success envelope, so a bad amount would otherwise read as NaN.
-  // The success side is not an envelope either — {message:"success",
-  // data:"1.00"} carries no boolean success flag, so the amount string sits
-  // one level down in .data rather than being the whole payload.
-  const quote = await api.post<string | { message?: string; data?: string }>(
-    '/user/amount',
-    { amount },
-  )
-  if (typeof quote === 'object' && quote?.message === 'error') {
-    throw new ApiError(200, undefined, quote.data)
+async function requestPaymentJson<T>(
+  path: string,
+  body: unknown,
+  fallbackMessage: string,
+): Promise<T> {
+  const payload = await api.post<unknown>(path, body)
+  if (isPaymentErrorPayload(payload)) {
+    throw paymentPayloadError(payload, fallbackMessage)
   }
-  const raw = typeof quote === 'object' && quote !== null ? quote.data : quote
+  if (payload && typeof payload === 'object') {
+    const envelope = payload as PaymentEnvelope<T>
+    if ('data' in envelope && (envelope.message === 'success' || envelope.success === true)) {
+      return envelope.data as T
+    }
+  }
+  return payload as T
+}
+
+function quoteEndpoint(paymentMethod: string): string {
+  if (paymentMethod === 'stripe') return '/user/stripe/amount'
+  if (paymentMethod === 'waffo') return '/user/waffo/amount'
+  if (paymentMethod === 'waffo_pancake') return '/user/waffo-pancake/amount'
+  return '/user/amount'
+}
+
+/**
+ * POST /user/amount (epay/alipay), /user/stripe/amount, /user/waffo/amount or
+ * /user/waffo-pancake/amount — the authoritative cash amount for one top-up
+ * method. The UI must show this instead of multiplying locally: group ratios
+ * and discounts are server-owned.
+ */
+export async function quoteTopupAmount(
+  amount: number,
+  paymentMethod = '',
+): Promise<number> {
+  const raw = await requestPaymentJson<unknown>(
+    quoteEndpoint(paymentMethod),
+    { amount },
+    copy.pages.consoleWallet.recharge.quoteFailed,
+  )
   const value = Number(raw)
   if (!Number.isFinite(value) || value <= 0) {
     throw new ApiError(200, undefined, copy.pages.consoleWallet.recharge.quoteFailed)
@@ -406,10 +468,14 @@ export async function requestEpayTopup(
   amount: number,
   paymentMethod: string,
 ): Promise<EpayPayment> {
-  return api.post<EpayPayment>('/user/pay', {
+  const payload = await api.post<EpayPayment | Record<string, unknown>>('/user/pay', {
     amount,
     payment_method: paymentMethod,
   })
+  if (isPaymentErrorPayload(payload)) {
+    throw paymentPayloadError(payload, copy.pages.consoleWallet.recharge.errors.failed)
+  }
+  return payload as EpayPayment
 }
 
 /** POST /user/alipay/pay — create a direct Alipay cashier redirect. */
@@ -417,11 +483,71 @@ export async function requestAlipayTopup(
   amount: number,
   client: 'pc' | 'wap',
 ): Promise<AlipayPayment> {
-  return api.post<AlipayPayment>('/user/alipay/pay', {
+  const payload = await api.post<AlipayPayment | Record<string, unknown>>('/user/alipay/pay', {
     amount,
     payment_method: 'alipay_direct',
     client,
   })
+  if (isPaymentErrorPayload(payload)) {
+    throw paymentPayloadError(payload, copy.pages.consoleWallet.recharge.errors.failed)
+  }
+  return payload as AlipayPayment
+}
+
+/**
+ * POST /user/stripe/pay — create a Stripe Checkout session. The response
+ * carries only pay_link; Stripe's reference id is never sent back to the
+ * browser, so there is no trade_no to remember for the return poll.
+ */
+export async function requestStripeTopup(amount: number): Promise<StripePayment> {
+  return requestPaymentJson<StripePayment>(
+    '/user/stripe/pay',
+    { amount, payment_method: 'stripe' },
+    copy.pages.consoleWallet.recharge.errors.failed,
+  )
+}
+
+/** POST /user/creem/pay — product based checkout; returns checkout_url + order_id. */
+export async function requestCreemTopup(productId: string): Promise<CreemPayment> {
+  return requestPaymentJson<CreemPayment>(
+    '/user/creem/pay',
+    { product_id: productId, payment_method: 'creem' },
+    copy.pages.consoleWallet.recharge.errors.failed,
+  )
+}
+
+/**
+ * POST /user/waffo/pay — amount plus an optional server-side pay method index.
+ * Omitting pay_method_index lets Waffo choose the channel itself.
+ */
+export async function requestWaffoTopup(
+  amount: number,
+  payMethodIndex: number | null = null,
+): Promise<WaffoPayment> {
+  const body: { amount: number; pay_method_index?: number } = { amount }
+  if (
+    payMethodIndex !== null &&
+    Number.isInteger(payMethodIndex) &&
+    payMethodIndex >= 0
+  ) {
+    body.pay_method_index = payMethodIndex
+  }
+  return requestPaymentJson<WaffoPayment>(
+    '/user/waffo/pay',
+    body,
+    copy.pages.consoleWallet.recharge.errors.failed,
+  )
+}
+
+/** POST /user/waffo-pancake/pay — amount only; returns checkout_url + order_id. */
+export async function requestWaffoPancakeTopup(
+  amount: number,
+): Promise<WaffoPancakePayment> {
+  return requestPaymentJson<WaffoPancakePayment>(
+    '/user/waffo-pancake/pay',
+    { amount },
+    copy.pages.consoleWallet.recharge.errors.failed,
+  )
 }
 
 /** GET /user/alipay/status — actively query Alipay and settle a paid order. */

@@ -25,6 +25,7 @@ import { Route as RegisterRouteImport } from './routes/register'
 import { Route as SellerRouteImport } from './routes/seller'
 import { Route as ShareRouteImport } from './routes/share'
 import { Route as UsageLogsRouteImport } from './routes/usage-logs'
+import { Route as WalletRouteImport } from './routes/wallet'
 import { Route as AdminIndexRouteImport } from './routes/admin/index'
 import { Route as AdminChannelModelsRouteImport } from './routes/admin/channel-models'
 import { Route as AdminHolidaysRouteImport } from './routes/admin/holidays'
@@ -164,6 +165,11 @@ const ShareRoute = ShareRouteImport.update({
 const UsageLogsRoute = UsageLogsRouteImport.update({
   id: '/usage-logs',
   path: '/usage-logs',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const WalletRoute = WalletRouteImport.update({
+  id: '/wallet',
+  path: '/wallet',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AdminIndexRoute = AdminIndexRouteImport.update({
@@ -487,6 +493,7 @@ export interface FileRoutesByFullPath {
   '/seller': typeof SellerRouteWithChildren
   '/share': typeof ShareRoute
   '/usage-logs': typeof UsageLogsRoute
+  '/wallet': typeof WalletRoute
   '/admin/channel-models': typeof AdminChannelModelsRoute
   '/admin/holidays': typeof AdminHolidaysRoute
   '/admin/listings': typeof AdminListingsRoute
@@ -563,6 +570,7 @@ export interface FileRoutesByTo {
   '/seller': typeof SellerRouteWithChildren
   '/share': typeof ShareRoute
   '/usage-logs': typeof UsageLogsRoute
+  '/wallet': typeof WalletRoute
   '/admin/channel-models': typeof AdminChannelModelsRoute
   '/admin/holidays': typeof AdminHolidaysRoute
   '/admin/listings': typeof AdminListingsRoute
@@ -636,6 +644,7 @@ export interface FileRoutesById {
   '/seller': typeof SellerRouteWithChildren
   '/share': typeof ShareRoute
   '/usage-logs': typeof UsageLogsRoute
+  '/wallet': typeof WalletRoute
   '/admin/channel-models': typeof AdminChannelModelsRoute
   '/admin/holidays': typeof AdminHolidaysRoute
   '/admin/listings': typeof AdminListingsRoute
@@ -716,6 +725,7 @@ export interface FileRouteTypes {
     | '/seller'
     | '/share'
     | '/usage-logs'
+    | '/wallet'
     | '/admin/channel-models'
     | '/admin/holidays'
     | '/admin/listings'
@@ -792,6 +802,7 @@ export interface FileRouteTypes {
     | '/seller'
     | '/share'
     | '/usage-logs'
+    | '/wallet'
     | '/admin/channel-models'
     | '/admin/holidays'
     | '/admin/listings'
@@ -864,6 +875,7 @@ export interface FileRouteTypes {
     | '/seller'
     | '/share'
     | '/usage-logs'
+    | '/wallet'
     | '/admin/channel-models'
     | '/admin/holidays'
     | '/admin/listings'
@@ -943,6 +955,7 @@ export interface RootRouteChildren {
   SellerRoute: typeof SellerRouteWithChildren
   ShareRoute: typeof ShareRoute
   UsageLogsRoute: typeof UsageLogsRoute
+  WalletRoute: typeof WalletRoute
   ModelsIdRoute: typeof ModelsIdRoute
   OauthProviderRoute: typeof OauthProviderRoute
   UserResetRoute: typeof UserResetRoute
@@ -1061,6 +1074,13 @@ declare module '@tanstack/react-router' {
       path: '/usage-logs'
       fullPath: '/usage-logs'
       preLoaderRoute: typeof UsageLogsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/wallet': {
+      id: '/wallet'
+      path: '/wallet'
+      fullPath: '/wallet'
+      preLoaderRoute: typeof WalletRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/admin/': {
@@ -1699,6 +1719,7 @@ const rootRouteChildren: RootRouteChildren = {
   SellerRoute: SellerRouteWithChildren,
   ShareRoute: ShareRoute,
   UsageLogsRoute: UsageLogsRoute,
+  WalletRoute: WalletRoute,
   ModelsIdRoute: ModelsIdRoute,
   OauthProviderRoute: OauthProviderRoute,
   UserResetRoute: UserResetRoute,

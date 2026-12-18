@@ -1,11 +1,10 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, createFileRoute, useNavigate, useSearch } from '@tanstack/react-router'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 
 import { copy } from '@/copy'
 import { ApiError } from '@/lib/api'
 import { formatYuan } from '@/lib/money'
-import { assignWindowLocation } from '@/lib/navigation'
 import { formatDateTime } from '@/lib/time'
 import {
   Button,
@@ -26,13 +25,7 @@ import {
 
 import {
   redeemCode,
-  fetchAlipayTradeStatus,
-  fetchTopUpRecord,
   fetchWalletTransactionsCsv,
-  quoteTopupAmount,
-  requestAlipayTopup,
-  requestEpayTopup,
-  topupInfoQuery,
   walletFlowQuery,
   walletQuery,
   walletTransactionsExportUrl,
@@ -45,17 +38,22 @@ import {
   Skeleton,
   StatSkeleton,
 } from '@/features/console/components/DataState'
+import { RechargePanel } from '@/features/console/components/RechargePanel'
 import { SubscriptionSection } from '@/features/console/components/SubscriptionSection'
+import { TopupReturnWatcher } from '@/features/console/components/TopupReturnWatcher'
 import { Notice } from '@/features/console/components/form'
 import { redeemCodeSchema } from '@/features/console/schemas'
 import { walletKindLabel, walletStatusMeta } from '@/features/console/wallet-labels'
 import type { TagTone } from '@/ui'
 
-const PAGE_SIZE = 20
+// Kept exported from this route for callers that imported the poll timings
+// from the page module before the watcher was extracted.
+export {
+  TOPUP_CONFIRM_POLL_INTERVAL_MS,
+  TOPUP_CONFIRM_POLL_MAX_ATTEMPTS,
+} from '@/features/console/components/TopupReturnWatcher'
 
-/** Post-redirect confirmation poll: every 3s, at most 40 tries (~2 minutes). */
-export const TOPUP_CONFIRM_POLL_INTERVAL_MS = 3_000
-export const TOPUP_CONFIRM_POLL_MAX_ATTEMPTS = 40
+const PAGE_SIZE = 20
 
 export const Route = createFileRoute('/console/wallet')({
   validateSearch: (search: Record<string, unknown>): { page?: number; topup?: string } => {
@@ -169,7 +167,7 @@ function useWalletSearch(): { page: number; topup?: string } {
 }
 
 export function WalletPage() {
-  const { page: currentPage } = useWalletSearch()
+  const { page: currentPage, topup } = useWalletSearch()
   const navigate = useNavigate()
   const toast = useToast()
   const [kind, setKind] = useState<WalletTab>('all')
@@ -212,7 +210,7 @@ export function WalletPage() {
     <>
       <PageHeader title={page.title} lead={page.lead} />
 
-      <TopupReturnWatcher />
+      <TopupReturnWatcher topup={topup} />
 
       <Notice tone="warning" title={page.warningTitle} className="mt-5">
         {page.warning}
@@ -427,442 +425,6 @@ function saveCsvBlob(blob: Blob, filename: string) {
   anchor.click()
   anchor.remove()
   URL.revokeObjectURL(objectUrl)
-}
-
-function RechargePanel() {
-  const toast = useToast()
-  const queryClient = useQueryClient()
-  const info = useQuery(topupInfoQuery())
-  const [amount, setAmount] = useState('')
-  const [method, setMethod] = useState('')
-  const [error, setError] = useState<string | null>(null)
-  const [submitting, setSubmitting] = useState(false)
-
-  const methods = info.data?.pay_methods ?? []
-  const amountOptions = info.data?.amount_options ?? []
-  const onlineTopupEnabled = Boolean(
-    info.data?.enable_online_topup || info.data?.enable_alipay_topup,
-  )
-  const amountValue = Number(amount)
-  const amountValid = Number.isInteger(amountValue) && amountValue > 0
-  const selectedMethod = methods.find((item) => item.type === method)
-  const methodMin = Number(selectedMethod?.min_topup ?? 0)
-  const minAmount = Math.max(
-    info.data?.min_topup || 0,
-    Number.isFinite(methodMin) ? methodMin : 0,
-  )
-  // The backend owns group ratios and discounts; never display a locally
-  // computed "actual pay" next to the gateway amount.
-  const quote = useQuery({
-    queryKey: ['console', 'topup-quote', amountValue, method],
-    queryFn: () => quoteTopupAmount(amountValue),
-    enabled: methods.length > 0 && onlineTopupEnabled && amountValid && amountValue >= minAmount,
-    retry: false,
-    staleTime: 0,
-  })
-  const payable = quote.data && quote.data > 0 ? quote.data : null
-
-  useEffect(() => {
-    const data = info.data
-    if (!data) return
-    setMethod((current) => {
-      if (current) return current
-      const preferred = data.pay_methods?.find((item) => item.type === 'alipay_direct')
-      return preferred?.type ?? data.pay_methods?.[0]?.type ?? ''
-    })
-    setAmount((current) => {
-      if (current) return current
-      const first = data.amount_options?.[0]
-      return first ? String(first) : ''
-    })
-  }, [info.data])
-
-  async function submit() {
-    setError(null)
-    const data = info.data
-    if (!data || !method) return
-    const value = Number(amount)
-    if (!amount.trim()) {
-      setError(page.recharge.errors.amountRequired)
-      return
-    }
-    if (!Number.isInteger(value) || value <= 0) {
-      setError(page.recharge.errors.amountInvalid)
-      return
-    }
-    if (value < minAmount) {
-      setError(page.recharge.errors.tooLow(String(minAmount)))
-      return
-    }
-    if (payable === null) {
-      setError(page.recharge.quoteFailed)
-      return
-    }
-    setSubmitting(true)
-    try {
-      if (method === 'alipay_direct') {
-        const client =
-          typeof window.matchMedia === 'function' &&
-          window.matchMedia('(max-width: 768px)').matches
-            ? 'wap'
-            : 'pc'
-        const payment = await requestAlipayTopup(value, client)
-        if (!payment?.data?.pay_url || !payment.data.trade_no) {
-          throw new ApiError(200, undefined, page.recharge.errors.failed)
-        }
-        sessionStorage.setItem(
-          'mp:last-topup',
-          JSON.stringify({
-            trade_no: payment.data.trade_no,
-            provider: 'alipay',
-            at: Date.now(),
-          }),
-        )
-        toast.show({ title: page.recharge.redirecting, tone: 'success' })
-        assignWindowLocation(payment.data.pay_url)
-        return
-      }
-
-      const payment = await requestEpayTopup(value, method)
-      if (!payment?.url || !payment.data) {
-        throw new ApiError(200, undefined, page.recharge.errors.failed)
-      }
-      if (payment.trade_no) {
-        // The gateway redirect carries no order number; remember it so the
-        // wallet can poll for the asynchronous callback after returning.
-        sessionStorage.setItem(
-          'mp:last-topup',
-          JSON.stringify({ trade_no: payment.trade_no, at: Date.now() }),
-        )
-      }
-      toast.show({ title: page.recharge.redirecting, tone: 'success' })
-      submitPaymentForm(payment.url, payment.data)
-      await queryClient.invalidateQueries({ queryKey: ['console', 'topup-info'] })
-    } catch (payError) {
-      setError(
-        payError instanceof ApiError ? payError.message : page.recharge.errors.failed,
-      )
-      setSubmitting(false)
-    }
-  }
-
-  const amountNumber = Number(amount)
-  const discount = Number.isInteger(amountNumber)
-    ? info.data?.discount?.[String(amountNumber)]
-    : undefined
-
-  return (
-    <section className="glass p-6">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-title font-semibold tracking-tight text-ink">
-          {page.recharge.title}
-        </h2>
-        {onlineTopupEnabled && methods.length > 0 ? (
-          <Tag tone="brand">
-            {methods.find((item) => item.type === method)?.name ?? methods[0]?.name}
-          </Tag>
-        ) : (
-          <Tag tone="neutral">{page.recharge.unconfiguredTag ?? '未配置'}</Tag>
-        )}
-      </div>
-
-      {info.isPending ? (
-        <div className="mt-4 space-y-3">
-          <Skeleton className="h-10 w-full" />
-          <Skeleton className="h-10 w-full" />
-          <Skeleton className="h-10 w-32" />
-        </div>
-      ) : info.isError ? (
-        <ErrorBlock className="mt-4" error={info.error} onRetry={() => void info.refetch()} />
-      ) : !onlineTopupEnabled || methods.length === 0 ? (
-        <>
-          <p className="mt-2 text-meta leading-6 text-ink-3">
-            {page.recharge.unavailableBody}
-          </p>
-          {info.data.topup_link ? (
-            <a
-              href={info.data.topup_link}
-              target="_blank"
-              rel="noreferrer"
-              className={buttonClasses('secondary', 'md', 'mt-4')}
-            >
-              {page.recharge.topupLink}
-            </a>
-          ) : null}
-        </>
-      ) : (
-        <>
-          <p className="mt-2 text-meta leading-6 text-ink-3">{page.recharge.body}</p>
-
-          <div className="mt-4">
-            <label
-              htmlFor="recharge-amount"
-              className="mb-2 block text-body font-medium text-ink"
-            >
-              {page.recharge.amount}
-            </label>
-            {amountOptions.length > 0 ? (
-              <div className="mb-2 flex flex-wrap gap-2">
-                {amountOptions.map((option) => {
-                  const active = amount === String(option)
-                  return (
-                    <button
-                      key={option}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => setAmount(String(option))}
-                      className={
-                        active
-                          ? 'rounded-lg border border-brand bg-brand-soft px-3.5 py-1.5 text-meta font-medium text-brand-ink'
-                          : 'rounded-lg border border-line bg-surface/70 px-3.5 py-1.5 text-meta text-ink-2 transition-colors hover:border-line-strong hover:text-ink'
-                      }
-                    >
-                      {option} 元
-                    </button>
-                  )
-                })}
-              </div>
-            ) : null}
-            <div className="flex items-center gap-2">
-              <Input
-                id="recharge-amount"
-                inputMode="numeric"
-                placeholder={page.recharge.amountPlaceholder}
-                value={amount}
-                invalid={Boolean(error)}
-                onChange={(event) => setAmount(event.target.value)}
-              />
-              <span className="shrink-0 text-meta text-ink-3">元</span>
-            </div>
-            <p className="mt-1.5 text-meta leading-5 text-ink-3">
-              {page.recharge.min(String(info.data.min_topup))}
-              {discount ? ` · ${page.recharge.discount(formatDiscount(discount))}` : ''}
-            </p>
-            <div
-              data-testid="topup-payable"
-              className="mt-3 glass-inset px-3.5 py-2.5"
-            >
-              <div className="text-body font-semibold tabular-nums text-ink">
-                {amountValid && amountValue >= minAmount
-                  ? payable !== null
-                    ? page.recharge.actualPay(payable.toFixed(2))
-                    : quote.isError
-                      ? page.recharge.quoteFailed
-                      : '…'
-                  : page.recharge.actualPayHint}
-              </div>
-              {amountValid && amountValue >= minAmount && payable !== null ? (
-                <div className="mt-1 text-caption leading-5 text-ink-3">
-                  {page.recharge.actualPayHint}
-                </div>
-              ) : null}
-            </div>
-          </div>
-
-          {methods.length > 1 ? (
-            <div className="mt-4">
-              <div className="mb-2 text-body font-medium text-ink">
-                {page.recharge.method}
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {methods.map((item) => (
-                  <button
-                    key={item.type}
-                    type="button"
-                    aria-pressed={method === item.type}
-                    onClick={() => setMethod(item.type)}
-                    className={
-                      method === item.type
-                        ? 'rounded-full border border-brand bg-brand-soft px-3.5 py-1.5 text-meta font-medium text-brand-ink'
-                        : 'rounded-lg border border-line bg-surface/70 px-3.5 py-1.5 text-meta text-ink-2 transition-colors hover:border-line-strong hover:text-ink'
-                    }
-                  >
-                    {item.name}
-                  </button>
-                ))}
-              </div>
-            </div>
-          ) : null}
-
-          {error ? (
-            <p role="alert" className="mt-3 text-meta leading-5 text-danger">
-              {error}
-            </p>
-          ) : null}
-
-          <Button
-            className="mt-4"
-            loading={submitting}
-            disabled={!amountValid || amountValue < minAmount || payable === null}
-            onClick={() => void submit()}
-          >
-            {submitting ? page.recharge.paying : page.recharge.action}
-          </Button>
-          <ul className="mt-4 space-y-1.5">
-            {discount !== undefined ? (
-              <li className="flex gap-2 text-meta leading-5 text-ink-2">
-                <span aria-hidden="true" className="text-brand">
-                  ·
-                </span>
-                <span>{page.recharge.exchange(formatExchange(discount))}</span>
-              </li>
-            ) : null}
-            {page.recharge.billingRules.map((rule) => (
-              <li key={rule} className="flex gap-2 text-meta leading-5 text-ink-2">
-                <span aria-hidden="true" className="text-brand">
-                  ·
-                </span>
-                <span>{rule}</span>
-              </li>
-            ))}
-          </ul>
-          <p className="mt-3 text-meta leading-5 text-ink-3">{page.recharge.hint}</p>
-        </>
-      )}
-    </section>
-  )
-}
-
-type TopupReturnState = 'idle' | 'confirming' | 'success' | 'timeout'
-
-/**
- * After the gateway redirects back, the payment callback may not have arrived
- * yet. Poll the order for 30 seconds instead of telling the buyer the money
- * vanished; on timeout hand them the order number for support.
- */
-function TopupReturnWatcher() {
-  const { topup } = useWalletSearch()
-  const queryClient = useQueryClient()
-  const [state, setState] = useState<TopupReturnState>('idle')
-  const [orderNo, setOrderNo] = useState('')
-
-  useEffect(() => {
-    if (topup !== 'returning') return
-    let tradeNo = ''
-    let provider = 'epay'
-    try {
-      const raw = sessionStorage.getItem('mp:last-topup')
-      if (raw) {
-        const parsed = JSON.parse(raw) as { trade_no?: unknown; provider?: unknown }
-        if (typeof parsed.trade_no === 'string') tradeNo = parsed.trade_no
-        if (typeof parsed.provider === 'string') provider = parsed.provider
-      }
-    } catch {
-      // A corrupt entry is equivalent to a missing one.
-    }
-    if (!tradeNo) return
-
-    setOrderNo(tradeNo)
-    setState('confirming')
-    let cancelled = false
-    let timer = 0
-    let attempts = 0
-
-    const tick = async () => {
-      attempts += 1
-      try {
-        const status =
-          provider === 'alipay'
-            ? await fetchAlipayTradeStatus(tradeNo)
-            : (await fetchTopUpRecord(tradeNo))?.status
-        if (cancelled) return
-        if (status === 'success') {
-          setState('success')
-          sessionStorage.removeItem('mp:last-topup')
-          await Promise.all([
-            queryClient.invalidateQueries({ queryKey: ['console', 'wallet'] }),
-            queryClient.invalidateQueries({ queryKey: ['console', 'wallet-transactions'] }),
-          ])
-          return
-        }
-        if (provider === 'alipay' && status === 'closed') {
-          setState('timeout')
-          return
-        }
-      } catch {
-        // Keep polling: a transient failure is not a payment verdict.
-      }
-      if (cancelled) return
-      if (attempts >= TOPUP_CONFIRM_POLL_MAX_ATTEMPTS) {
-        setState('timeout')
-        return
-      }
-      timer = window.setTimeout(
-        () => void tick(),
-        TOPUP_CONFIRM_POLL_INTERVAL_MS,
-      )
-    }
-    void tick()
-
-    return () => {
-      cancelled = true
-      window.clearTimeout(timer)
-    }
-  }, [topup, queryClient])
-
-  if (state === 'idle') return null
-  if (state === 'confirming') {
-    return (
-      <Notice tone="brand" title={page.topupReturn.confirmingTitle} className="mt-5">
-        {page.topupReturn.confirming}
-      </Notice>
-    )
-  }
-  if (state === 'success') {
-    return (
-      <Notice tone="brand" className="mt-5">
-        {page.topupReturn.success}
-      </Notice>
-    )
-  }
-  return (
-    <Notice tone="warning" title={page.topupReturn.timeoutTitle} className="mt-5">
-      <p>
-        {page.topupReturn.timeout}
-        <span className="ml-1 font-medium tabular-nums">{orderNo}</span>
-      </p>
-      <Button
-        variant="secondary"
-        size="sm"
-        className="mt-2"
-        onClick={() => setState('idle')}
-      >
-        {page.topupReturn.dismiss}
-      </Button>
-    </Notice>
-  )
-}
-
-function formatDiscount(discount: number): string {
-  if (!Number.isFinite(discount) || discount <= 0) return '—'
-  return (discount * 10).toFixed(1).replace(/\.0$/, '')
-}
-
-/**
- * The credited balance per 1 元 paid, from the backend's top-up ratio. This is
- * the raw ratio, unlike formatDiscount, which expresses the same number as a
- * 折 figure (a ratio of 1 is "10").
- */
-function formatExchange(discount: number): string {
-  return discount.toFixed(2).replace(/\.?0+$/, '')
-}
-
-/** Navigate the whole tab to the gateway with its hidden form fields. */
-function submitPaymentForm(url: string, params: Record<string, string>) {
-  const form = document.createElement('form')
-  form.action = url
-  form.method = 'POST'
-  form.style.display = 'none'
-  for (const [key, value] of Object.entries(params)) {
-    const input = document.createElement('input')
-    input.type = 'hidden'
-    input.name = key
-    input.value = String(value)
-    form.appendChild(input)
-  }
-  document.body.appendChild(form)
-  form.submit()
-  form.remove()
 }
 
 function RedeemPanel() {

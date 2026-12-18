@@ -296,12 +296,43 @@ export interface TopupPayMethod {
   min_topup?: string
 }
 
+/** One Waffo payment channel from GET /api/user/topup/info (waffo_pay_methods). */
+export interface WaffoPayMethod {
+  name: string
+  icon?: string
+  /** Waffo API payment type; may be comma-separated. */
+  payMethodType: string
+  /** Waffo API payment name; empty lets Waffo auto-select. */
+  payMethodName: string
+}
+
+/** One Creem product from GET /api/user/topup/info (creem_products). */
+export interface CreemProduct {
+  productId: string
+  name: string
+  price: number
+  currency: string
+  /** Credited quota in 微元 (1 元 = 1_000_000). */
+  quota: number
+}
+
 export interface TopupInfo {
   enable_online_topup: boolean
   enable_alipay_topup?: boolean
+  enable_stripe_topup?: boolean
+  enable_creem_topup?: boolean
+  enable_waffo_topup?: boolean
+  enable_waffo_pancake_topup?: boolean
   alipay_min_topup?: number
+  stripe_min_topup?: number
+  waffo_min_topup?: number
+  waffo_pancake_min_topup?: number
   enable_redemption?: boolean
   pay_methods: TopupPayMethod[] | null
+  /** The backend sends the configured Creem products as a JSON string. */
+  creem_products?: CreemProduct[] | string | null
+  /** Null when the Waffo gateway is disabled. */
+  waffo_pay_methods?: WaffoPayMethod[] | null
   min_topup: number
   amount_options: number[] | null
   discount: Record<string, number> | null
@@ -325,6 +356,36 @@ export interface AlipayPayment {
     pay_url: string
     total_amount: string
   }
+}
+
+/** POST /api/user/stripe/pay — Stripe Checkout hosted page. */
+export interface StripePayment {
+  pay_link: string
+}
+
+/** POST /api/user/creem/pay — Creem checkout URL and order reference. */
+export interface CreemPayment {
+  checkout_url: string
+  /** Our trade number (reference_id), used for the return poll. */
+  order_id: string
+}
+
+/** POST /api/user/waffo/pay — Waffo hosted payment URL and order number. */
+export interface WaffoPayment {
+  payment_url: string
+  /** Our merchant order number (trade_no), used for the return poll. */
+  order_id: string
+}
+
+/** POST /api/user/waffo-pancake/pay — Pancake hosted checkout session. */
+export interface WaffoPancakePayment {
+  checkout_url: string
+  /** Our trade number (trade_no), used for the return poll. */
+  order_id: string
+  session_id?: string
+  expires_at?: string
+  token?: string
+  token_expires_at?: string
 }
 
 /** GET /api/user/alipay/status — active trade query and local settlement. */
