@@ -1122,3 +1122,33 @@ T+7（已按 T+7 实现）；流式截断不收费（已实现）；改倍率不
 - `go build ./...` ✅；`go vet ./marketplace/... ./relay/constant/... ./relay/channel/openai/... ./relay/common_handler/...` ✅。
 - `go test ./marketplace/... -count=1` ✅（94.4s）；`go test ./relay/... -count=1` ✅。
 - `cd site && bun run typecheck && bun run test && bun run build` ✅（506 tests）。
+
+---
+
+## ShareLLM 全量对齐 · 第三批（2026-12-19）
+
+### 市场渠道评价与信誉（task-9）
+- 新表 `mp_listing_reviews`（`listing_id + buyer_user_id` 唯一，`Images` TEXT JSON；`migrate.go` 注册，三方言通用字段）。
+- 评价资格：买家必须在该 listing 有至少一条成功请求（`mp_requests.status='success'`）；rating 1..5、content ≤1000 字符、images ≤3 且仅 https URL；重复 POST 幂等 upsert，保留管理员已设 hidden 状态与 created_at。
+- 新接口：
+  - 公开 `GET /api/marketplace/square/models/:model/reviews?listing_id=&p=&page_size=`（仅 visible，buyer 仅 seller 维度匿名代号 + 匿名买家）。
+  - UserAuth：`POST /api/marketplace/reviews`、`GET /api/marketplace/reviews/mine`、`GET /api/marketplace/seller/listings/:id/reviews`（非本人 404）。
+  - AdminAuth：`GET /api/marketplace/admin/reviews`、`POST .../:id/hide|show`。
+  - `/square/models` 与详情新增 `rating_avg`（两位小数）/`rating_count`，detail 的 `channels[]` 同步；仅统计 visible。
+- 隐私：响应不含 buyer_user_id/邮箱；无 secret 时公开/卖家/admin 列表 500，不回落真实 id。
+- 测试：`api_reviews_test.go` 8 例（资格、校验、幂等、隐私、分页、聚合、admin、缺 secret）；SQLite 全量、PostgreSQL 目标集通过；新表在真实 MySQL 8.0.46 单独验证建表/唯一索引/upsert/聚合通过。
+- **遗留阻塞**：MySQL 全量 `Migrate` 因既有 31 个 `TEXT ... DEFAULT ''` 列（`models.go` 21、`modelpool.go` 9、`webhook.go` 1）报 `Error 1101 ... can't have a default value`；非本批引入，需单独修复后重跑三方言全量。
+
+### 运营后台订阅管理 + 拉黑 UI + LinuxDO 登录（task-8）
+- 新增 `/console/ops/subscriptions`（root）：套餐列表、创建/编辑（校验表单）、启停切换、查询用户订阅并绑定/失效/删除；导航加 root-only 入口。
+- 挂单编辑抽屉新增第 8 区块「调用方拉黑」：列表/添加/删除匿名买家代号，前端校验 8 位 hex、note ≤255、确认弹窗；复用共享 `ConfirmDialog`（从 admin 提升到 `@/ui`）。
+- 登录/注册新增 LinuxDO 按钮：启用时显示；`POST /oauth/state` 获取 flow_token → `connect.linux.do/oauth2/authorize`，回调复用 `/oauth/$provider`；未配置时禁用说明。
+- 新增/扩展测试：订阅页 9、套餐表单 9、用户订阅抽屉 6、拉黑 7、LinuxDO 5 等；site 全量 97 文件 / 547 测试通过。
+
+### 其他
+- `/api/status` 补充 `email_domain_restriction_enabled`、`email_alias_restriction_enabled`、`email_domain_whitelist`（站点注册/登录策略消费准备）。
+
+### 第三批门禁
+- `go build ./...` ✅；`go vet ./marketplace/... ./router/... ./middleware/... ./controller/...` ✅。
+- `go test ./marketplace/... -count=1` ✅（94.4s）；`go test ./router/... ./middleware/... -count=1` ✅；`go test ./controller -run TestGetStatusAdvertisesDefaultDashboard` ✅。
+- `cd site && bun run typecheck && bun run test && bun run build` ✅（547 tests）。
