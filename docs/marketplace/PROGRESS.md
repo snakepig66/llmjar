@@ -1250,3 +1250,24 @@ T+7（已按 T+7 实现）；流式截断不收费（已实现）；改倍率不
 ### 第七批门禁
 - `go build ./...` ✅；`go vet ./marketplace/...` ✅；`go test ./marketplace/... -count=1` ✅（99.4s，SQLite）+ MySQL/PostgreSQL 目标集 ✅。
 - `cd site && bun run typecheck && bun run test && bun run build` ✅（699 tests）。
+
+---
+
+## ShareLLM 全量对齐 · 第八批（2026-12-19）
+
+### 市场图片生成/编辑与按次模型计价（task-20）
+- 支持 `POST /v1/images/generations` 与 `/v1/images/edits`（JSON + multipart）；仅 OpenAI adaptor 渠道参与图片选路（DeepSeek/WorkBuddy/仅 Anthropic 拒绝 503）；被 task plugin 声明的模型仍走插件路径。
+- per-call 计价：`ceil(imageCount × ModelPool.PerCallPriceMicro × 每模型/listing 倍率 × CoefficientMilli / 1,000,000)`，全程 `big.Int`、一次向上舍入；`TokenDebit=0`、`ToolDebit=TotalDebit`、`Tier=flat`、`PriceVersion=0`；`PerCallPriceMicro<=0` 明确 400，不回退 token 价。预冻结 pin 首冻结时刻与单价，重试/换家/outbound `n` 变化按差值调整。
+- 结算按实际出图数量（响应 payload/流式 completed 事件），少出退差；空响应/`data:[]`/无 payload/上游失败/截断/超时/client abort 按既有规则退款（client abort 不低于请求数量）；多出沿用 settlement cap（`capped_micro`）。图片请求不注入 max_tokens/stream_options/store（买家自带 store 强制 false），直通体仅改上游模型名与用户假名；`service/image_billing.go` 对市场 session 跳过二次 token reserve（MP-HOOK）。
+- 新增 `marketplace/image_relay_test.go` 完整 mock 链路测试（n=1/2/实际、object data、capped、multiplier override、系数、key 价格上限、余额不足、失败退款、换家、非支持渠道、缺价、n 越界、JSON/multipart edits、参数覆盖 n=3 补冻、n=129 拒绝、流式完成/EOF/超时、key 不回显、模型名回写、账本恒等式）。
+- 测试结果：`go test ./marketplace/... -count=1`（120.6s）、`./relay/...`、`./service/...` 全通过；build/vet 通过。
+- 已知限制（后续）：卖家上架 API 的 `sellablePoolModels` 仍要求 token 价目行，仅 `PerCallPriceMicro` 的图片模型暂不能通过卖家向导挂单（需扩展可售判定）；`ToolDebitMicro` 字段复用导致图片费用在旧 UI 文案显示为搜索/抓取费用（需前端适配）；图片模型验真探针/种子未做；展示价按广场倍率而市场按 listing 倍率×系数。
+
+### 自定义 OAuth 登录与运营配置（task-19）
+- 登录/注册页渲染 `status.custom_oauth_providers` 中已启用、非 google/github/linuxdo 的自定义提供方（安全图标渲染：图片 URL/站内相对地址/常见品牌名/首字母回退，不用 innerHTML）；点击 `POST /oauth/state {provider: slug, intent:'login', aff?}` → 按 authorization_endpoint/client_id/redirect_uri/scope/state 构造跳转；回调复用 `/oauth/$provider`。
+- 新增 root-only 运营页 `/console/ops/oauth-providers`：列表、创建/编辑/删除、启停、18 字段表单（client_secret 只写不读、编辑留空保持）、Discovery（well-known/issuer）回填、回调地址展示/复制、错误中文映射；导航与测试同步。
+- 新增 39 例测试；site 全量 117 文件 / 738 测试通过；typecheck/build 通过。
+
+### 第八批门禁
+- `go build ./...` ✅；`go vet ./marketplace/... ./relay/... ./service/...` ✅；`go test ./marketplace/... ./relay/... ./service/... -count=1` ✅。
+- `cd site && bun run typecheck && bun run test && bun run build` ✅（738 tests）。
