@@ -317,3 +317,74 @@ func TestCapabilityModelHealthProbeAndRestore(t *testing.T) {
 	assert.Equal(t, int32(3), h.embeddingCalls.Load())
 	assert.Zero(t, h.chatCalls.Load())
 }
+
+// TestImageModelHealthProbeAndRestore proves the relay-triggered availability
+// probe and the restore probe follow a per-call image model's capability: the
+// image endpoint is called (never chat), a per-call-only model is sellable
+// without a token price book, a model-specific failure disables it with the
+// truthful reason, and a recovered probe re-enables it.
+func TestImageModelHealthProbeAndRestore(t *testing.T) {
+	db := newListingTestDB(t)
+	key := uniqueTestKey("sk-image-health")
+	seedPerCallImageModel(t, db, "image-health", SeedVendorDeepSeek, 2_000_000)
+	listing, err := CreateListing(db, CreateListingInput{
+		SellerID:        10023,
+		VendorID:        SeedVendorDeepSeek,
+		APIKey:          key,
+		Models:          []string{"image-health"},
+		MultiplierMilli: 300,
+	})
+	require.NoError(t, err)
+	require.NoError(t, db.Model(&Listing{}).Where("id = ?", listing.ID).Update("status", ListingLive).Error)
+
+	h := &capabilityMock{models: []string{"image-health"}, chatStatus: http.StatusNotFound}
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	target, err := url.Parse(srv.URL)
+	require.NoError(t, err)
+	restore := setSellerVerifyClientForTest(&http.Client{Transport: rewriteTransport{target: target}})
+	defer restore()
+
+	// Healthy image probe: the model stays enabled and chat is not called.
+	verifyModelAvailabilityAsync(db, listing.ID, "image-health")
+	var row ListingModel
+	require.NoError(t, db.Where("listing_id = ? AND model = ?", listing.ID, "image-health").Take(&row).Error)
+	assert.True(t, row.Enabled)
+	assert.False(t, row.AutoDisabled)
+	assert.Equal(t, int32(1), h.imageCalls.Load())
+	assert.Zero(t, h.chatCalls.Load())
+	var probe Probe
+	require.NoError(t, db.Where("listing_id = ? AND type = ?", listing.ID, ProbeTypeModelCheck).
+		Order("id DESC").Take(&probe).Error)
+	assert.True(t, probe.OK)
+	assert.NotContains(t, probe.Detail, key)
+
+	// Move the probe outside the 10-minute dedup window and fail the image
+	// endpoint: the model is auto-disabled with the truthful reason.
+	require.NoError(t, db.Model(&Probe{}).Where("id = ?", probe.ID).
+		Update("created_at", time.Now().Add(-time.Hour)).Error)
+	h.imageStatus = http.StatusNotFound
+	h.imageResp = `{"error":{"message":"model not found"}}`
+	verifyModelAvailabilityAsync(db, listing.ID, "image-health")
+	require.NoError(t, db.Where("listing_id = ? AND model = ?", listing.ID, "image-health").Take(&row).Error)
+	assert.False(t, row.Enabled)
+	assert.True(t, row.AutoDisabled)
+	assert.Equal(t, "model_not_found", row.DisabledReason)
+	assert.Contains(t, row.DisabledDetail, "模型不存在")
+	assert.NotContains(t, row.DisabledDetail, key)
+	assert.Equal(t, int32(2), h.imageCalls.Load())
+	assert.Zero(t, h.chatCalls.Load())
+
+	// Restore probes the image endpoint again and re-enables the model.
+	h.imageStatus = 0
+	h.imageResp = ""
+	result, err := RestoreAutoDisabledModels(db, listing.ID, listing.SellerID, time.Now())
+	require.NoError(t, err)
+	assert.Equal(t, 1, result.Restored)
+	assert.Empty(t, result.StillFailing)
+	require.NoError(t, db.Where("listing_id = ? AND model = ?", listing.ID, "image-health").Take(&row).Error)
+	assert.True(t, row.Enabled)
+	assert.False(t, row.AutoDisabled)
+	assert.Equal(t, int32(3), h.imageCalls.Load())
+	assert.Zero(t, h.chatCalls.Load())
+}

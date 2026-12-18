@@ -31,8 +31,9 @@ package marketplace
 // Path normalization: OpenAI-compatible upstreams mount /models and
 // /chat/completions either at the root or under /v1. The seller pastes
 // whichever base they have; validateCustomBaseURL strips a pasted endpoint
-// suffix (…/chat/completions, …/messages, …/responses, …/models) and folds
-// repeated /v1 segments. The first successful verification then probes
+// suffix (…/chat/completions, …/messages, …/responses, …/models,
+// …/images/generations, …/images/edits) and folds repeated /v1 segments. The
+// first successful verification then probes
 // base+"/models" then base+"/v1/models" and rewrites the stored base to the
 // form that answers, with strip_v1_prefix on — the buyer's /v1 is then always
 // dropped and the upstream path is base + /chat/completions.
@@ -78,8 +79,12 @@ const MPAllowLoopbackBaseURLEnv = "MP_ALLOW_LOOPBACK_BASE_URL"
 
 // endpointSuffixes are the trailing API paths sellers paste along with a base
 // URL. They are removed so the stored base is the mount point, not one of its
-// endpoints.
-var endpointSuffixes = []string{"/chat/completions", "/messages", "/responses", "/models"}
+// endpoints. Image paths are included so an image-capable upstream pasted as
+// .../v1/images/generations normalizes like a chat or embedding base.
+var endpointSuffixes = []string{
+	"/chat/completions", "/messages", "/responses", "/models",
+	"/images/generations", "/images/edits",
+}
 
 // validateCustomBaseURL normalizes and validates a seller-supplied upstream
 // base URL. Rules:
@@ -425,8 +430,8 @@ func probeCustomChannelKey(ctx context.Context, client *http.Client, db *gorm.DB
 			sem <- struct{}{}
 			defer func() { <-sem }()
 			// Custom upstreams serve platform model ids verbatim; the ping
-			// follows each model's capability tags (chat / embedding / rerank)
-			// so an input-only model can pass the dry run on its own endpoint.
+			// follows each model's capability tags (chat / embedding / rerank /
+			// image) so a model with its own endpoint can pass the dry run.
 			out, _ := probeModelByCapability(ctx, client, db, nil, detected, cand, cand, apiKey)
 			base := detected
 			if !out.OK && strings.Contains(out.FailReason, "404") {

@@ -824,6 +824,155 @@ func TestFingerprintCapabilityCompareRerank(t *testing.T) {
 	}
 }
 
+// TestFingerprintCapabilityCompareImage pins the drawing-probe comparison: both
+// channels must draw the same prompt and return structurally valid images; the
+// comparison covers payload count, return form (url/b64), PNG/JPEG dimensions
+// for b64 payloads and the optional usage token count within the existing
+// tolerance. It is a structural check, never a pixel-level identity claim.
+func TestFingerprintCapabilityCompareImage(t *testing.T) {
+	const prompt = "capability drawing fingerprint prompt"
+	cases := []struct {
+		name        string
+		mutate      func(h *capabilityFingerprintMock, official bool)
+		wantChecked bool
+		wantPassed  bool
+		wantFail    string
+	}{
+		{name: "identical url shape with usage", mutate: func(*capabilityFingerprintMock, bool) {},
+			wantChecked: true, wantPassed: true},
+		{name: "b64 png and jpeg of the same dimensions match", mutate: func(h *capabilityFingerprintMock, official bool) {
+			h.officialImageForm, h.candidateImageForm = "b64", "b64"
+			if official {
+				h.officialImageFormat = "png"
+			} else {
+				h.candidateImageFormat = "jpeg"
+			}
+		}, wantChecked: true, wantPassed: true},
+		{name: "five percent usage drift is within", mutate: func(h *capabilityFingerprintMock, official bool) {
+			if !official {
+				h.candidateTokens = 105
+			}
+		}, wantChecked: true, wantPassed: true},
+		{name: "absolute tolerance covers tiny usage counts", mutate: func(h *capabilityFingerprintMock, official bool) {
+			if official {
+				h.officialTokens = 21
+			} else {
+				h.candidateTokens = 24
+			}
+		}, wantChecked: true, wantPassed: true},
+		{name: "usage mismatch beyond both tolerances", mutate: func(h *capabilityFingerprintMock, official bool) {
+			if !official {
+				h.candidateTokens = 110
+			}
+		}, wantChecked: true, wantFail: "prompt token mismatch"},
+		{name: "data count mismatch", mutate: func(h *capabilityFingerprintMock, official bool) {
+			if !official {
+				h.candidateImageDataCount = 2
+			}
+		}, wantChecked: true, wantFail: "image data count mismatch: official 1, candidate 2"},
+		{name: "return form mismatch", mutate: func(h *capabilityFingerprintMock, official bool) {
+			if !official {
+				h.candidateImageForm = "b64"
+			}
+		}, wantChecked: true, wantFail: "image return form mismatch at index 0: official url, candidate b64"},
+		{name: "b64 size mismatch", mutate: func(h *capabilityFingerprintMock, official bool) {
+			h.officialImageForm, h.candidateImageForm = "b64", "b64"
+			if !official {
+				h.candidateImageSize = [2]int{32, 32}
+			}
+		}, wantChecked: true, wantFail: "image size mismatch at index 0: official 64x64, candidate 32x32"},
+		{name: "official usage below minimum", mutate: func(h *capabilityFingerprintMock, official bool) {
+			if official {
+				h.officialTokens = 10
+			} else {
+				h.candidateTokens = 10
+			}
+		}, wantFail: "prompt too short to compare"},
+		{name: "candidate missing image data", mutate: func(h *capabilityFingerprintMock, official bool) {
+			if !official {
+				h.candidateImageBadData = true
+			}
+		}, wantFail: "candidate missing image data"},
+		{name: "candidate bad base64", mutate: func(h *capabilityFingerprintMock, official bool) {
+			h.officialImageForm, h.candidateImageForm = "b64", "b64"
+			if !official {
+				h.candidateImageBadB64 = true
+			}
+		}, wantFail: "candidate invalid base64 image data"},
+		{name: "candidate b64 not png or jpeg", mutate: func(h *capabilityFingerprintMock, official bool) {
+			h.officialImageForm, h.candidateImageForm = "b64", "b64"
+			if !official {
+				h.candidateImageNotImage = true
+			}
+		}, wantFail: "candidate b64 image size could not be parsed"},
+		{name: "usage present on only one side", mutate: func(h *capabilityFingerprintMock, official bool) {
+			if !official {
+				h.candidateNoUsage = true
+			}
+		}, wantFail: "usage tokens present on only one side"},
+		{name: "neither side reports usage: shape only", mutate: func(h *capabilityFingerprintMock, official bool) {
+			if official {
+				h.officialTokens = 0
+			} else {
+				h.candidateTokens = 0
+			}
+		}, wantChecked: true, wantPassed: true},
+		{name: "official non-200", mutate: func(h *capabilityFingerprintMock, official bool) {
+			if official {
+				h.officialStatus = http.StatusInternalServerError
+			}
+		}, wantFail: "official request returned vendor server error (http 500)"},
+		{name: "candidate non-200", mutate: func(h *capabilityFingerprintMock, official bool) {
+			if !official {
+				h.candidateStatus = http.StatusUnauthorized
+			}
+		}, wantFail: "candidate request returned key rejected (http 401)"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			official := &capabilityFingerprintMock{
+				model: "official-upstream", officialTokens: 100, officialImageSize: [2]int{64, 64},
+			}
+			candidate := &capabilityFingerprintMock{
+				model: "candidate-upstream", candidateTokens: 100, candidateImageSize: [2]int{64, 64},
+			}
+			tc.mutate(official, true)
+			tc.mutate(candidate, false)
+			officialVendor, candidateVendor, client := capabilityFingerprintFixture(t, modelProbeKindImage, official, candidate)
+			res := compareCapabilityFingerprint(context.Background(), client, modelProbeKindImage,
+				officialVendor, "sk-cap-official", "official-upstream",
+				candidateVendor, "sk-cap-candidate", "candidate-upstream", prompt)
+			assert.Equal(t, tc.wantChecked, res.Checked)
+			assert.Equal(t, tc.wantPassed, res.Passed())
+			if tc.wantPassed {
+				assert.Empty(t, res.FailReason)
+			} else {
+				assert.Contains(t, res.FailReason, tc.wantFail)
+			}
+			assert.NotContains(t, res.FailReason, "sk-cap-official")
+			assert.NotContains(t, res.FailReason, "sk-cap-candidate")
+			assert.NotContains(t, res.FailReason, "upstream secret body")
+
+			for label, mock := range map[string]*capabilityFingerprintMock{"official": official, "candidate": candidate} {
+				if mock.fingerprintCalls.Load() == 0 {
+					continue
+				}
+				body, auth := mock.lastFingerprint()
+				require.NotNil(t, body, "%s drawing fingerprint request body", label)
+				assert.Equal(t, label+"-upstream", body["model"], label)
+				assert.Equal(t, prompt, body["prompt"], label)
+				assert.EqualValues(t, 1, body["n"], label)
+				assert.NotContains(t, body, "size", label)
+				if label == "official" {
+					assert.Equal(t, "Bearer sk-cap-official", auth)
+				} else {
+					assert.Equal(t, "Bearer sk-cap-candidate", auth)
+				}
+			}
+		})
+	}
+}
+
 func TestFingerprintCapabilityNilClientFailsClosed(t *testing.T) {
 	oldClient := fingerprintHTTPClient
 	fingerprintHTTPClient = nil
@@ -896,5 +1045,87 @@ func TestProbeCapabilityModels(t *testing.T) {
 		assert.Equal(t, []any{"embed-custom-probe"}, data["verified_models"])
 		assert.Equal(t, []any{"embed-custom-probe"}, data["models"])
 		assert.Positive(t, h.embeddingCalls.Load(), "the embedding endpoint was used")
+	})
+
+	t.Run("image official vendor", func(t *testing.T) {
+		f := newSellerAPIFixture(t)
+		seedPerCallImageModel(t, f.db, "image-seller-probe", SeedVendorDeepSeek, 2_000_000)
+		h := &capabilityMock{
+			models:        []string{"image-seller-probe"},
+			allowedModels: []string{"image-seller-probe"},
+			chatStatus:    http.StatusNotFound,
+		}
+		srv := httptest.NewServer(h)
+		t.Cleanup(srv.Close)
+		target, err := url.Parse(srv.URL)
+		require.NoError(t, err)
+		restore := setSellerVerifyClientForTest(&http.Client{Transport: rewriteTransport{target: target}})
+		defer restore()
+
+		data := probeData(t, f, SeedVendorDeepSeek, verifyTestKey, []string{"image-seller-probe"})
+		assert.Equal(t, true, data["ok"], "probe result: %v", data)
+		assert.Equal(t, []any{"image-seller-probe"}, data["verified_models"])
+		assert.Equal(t, []any{"image-seller-probe"}, data["models"])
+		assert.Zero(t, h.chatCalls.Load(), "an image model must not get a chat probe")
+		assert.Equal(t, int32(1), h.imageCalls.Load())
+		body := h.imageRequest()
+		require.NotNil(t, body)
+		assert.Equal(t, imageProbePrompt, body["prompt"])
+		assert.EqualValues(t, 1, body["n"])
+		assert.Equal(t, "Bearer "+verifyTestKey, h.authHeader())
+
+		// The per-call model is sellable without a token price book: it is
+		// offered in pool_models with its per-call unit and the matched
+		// upstream suggestion is marked priced.
+		ups, ok := data["upstream_models"].([]any)
+		require.True(t, ok, "upstream_models: %v", data)
+		require.NotEmpty(t, ups)
+		first := ups[0].(map[string]any)
+		assert.Equal(t, "image-seller-probe", first["suggested_model"])
+		assert.Equal(t, true, first["priced"])
+		pool, ok := data["pool_models"].([]any)
+		require.True(t, ok)
+		var found map[string]any
+		for _, raw := range pool {
+			item := raw.(map[string]any)
+			if item["model"] == "image-seller-probe" {
+				found = item
+				break
+			}
+		}
+		require.NotNil(t, found, "the per-call model must appear in pool_models")
+		assert.EqualValues(t, 2_000_000, found["per_call_price_micro"])
+		price, ok := found["price"].(map[string]any)
+		require.True(t, ok)
+		assert.EqualValues(t, 0, price["input_micro_per_mtok"], "a per-call-only model has no token price")
+	})
+
+	t.Run("image custom upstream", func(t *testing.T) {
+		f := newSellerAPIFixture(t)
+		seedPerCallImageModel(t, f.db, "image-custom-probe", SeedVendorDeepSeek, 2_000_000)
+		h := &capabilityMock{
+			models:        []string{"image-custom-probe"},
+			allowedModels: []string{"image-custom-probe"},
+			chatStatus:    http.StatusNotFound,
+		}
+		srv := httptest.NewServer(h)
+		t.Cleanup(srv.Close)
+		target, err := url.Parse(srv.URL)
+		require.NoError(t, err)
+		restore := setSellerVerifyClientForTest(&http.Client{Transport: rewriteTransport{target: target}})
+		defer restore()
+
+		w := f.doRole(t, http.MethodPost, "/api/marketplace/seller/listings/probe", map[string]any{
+			"custom_base_url": "https://probe-image.example.com",
+			"api_key":         verifyTestKey,
+			"models":          []string{"image-custom-probe"},
+		}, int(f.sellerID), common.RoleRootUser)
+		require.Equal(t, http.StatusOK, w.Code)
+		assert.NotContains(t, w.Body.String(), verifyTestKey, "§2.3: probe never echoes the key")
+		data := decodeSellerBody(t, w)["data"].(map[string]any)
+		assert.Equal(t, true, data["ok"], "probe result: %v", data)
+		assert.Equal(t, []any{"image-custom-probe"}, data["verified_models"])
+		assert.Equal(t, []any{"image-custom-probe"}, data["models"])
+		assert.Positive(t, h.imageCalls.Load(), "the image endpoint was used for the custom dry-run probe")
 	})
 }

@@ -109,9 +109,10 @@ type sellerAddModelsRequest struct {
 	Models []sellerModelConfig `json:"models"`
 }
 
-// AddListingModels appends models to a listing. Each must be a priced pool
-// model not already listed; rows start disabled and pending verification.
-// Returns the added standard model ids.
+// AddListingModels appends models to a listing. Each must be a sellable pool
+// model not already listed (flat-priced token model or per-call image model);
+// rows start disabled and pending verification. Returns the added standard
+// model ids.
 func AddListingModels(db *gorm.DB, listingID, sellerID int64, configs []sellerModelConfig, now time.Time) ([]string, error) {
 	listing, err := GetListingForSeller(db, listingID, sellerID)
 	if err != nil {

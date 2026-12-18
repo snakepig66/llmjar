@@ -21,9 +21,11 @@ import (
 //
 // A relay error that looks model-specific is not enough evidence: any buyer can
 // send a request with an unsupported parameter. The relay therefore triggers a
-// platform-owned minimal probe (max_tokens=1, no buyer parameters) at most once
-// per model per 10 minutes, and only a probe failure disables the model. A
-// balance/auth failure keeps the existing listing-level auto-pause.
+// platform-owned minimal probe (no buyer parameters; chat max_tokens=1,
+// embedding, rerank or image generation as selected by the model's
+// capabilities) at most once per model per 10 minutes, and only a probe failure
+// disables the model. A balance/auth failure keeps the existing listing-level
+// auto-pause.
 
 // ProbeTypeModelCheck marks a platform-owned model availability probe.
 const ProbeTypeModelCheck = "model_check"
@@ -337,7 +339,8 @@ func DisableListingModel(db *gorm.DB, listingID int64, model, reason, detail str
 }
 
 // verifyModelAvailabilityAsync runs the platform probe after a relay
-// model-unavailable signal. It never uses buyer-supplied parameters.
+// model-unavailable signal, following the model's capability protocol (chat /
+// embedding / rerank / image). It never uses buyer-supplied parameters.
 func verifyModelAvailabilityAsync(db *gorm.DB, listingID int64, model string) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -375,7 +378,7 @@ func verifyModelAvailabilityAsync(db *gorm.DB, listingID int64, model string) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	// Probe with the model's own capability protocol: an embedding/rerank
+	// Probe with the model's own capability protocol: an embedding/rerank/image
 	// model must not be judged by a chat call it can never answer.
 	out, _ := probeModelByCapability(ctx, client, db, &listing, VendorOpenAIBase(vendor), model, upstreamModel, apiKey)
 	detail, err := common.Marshal(map[string]any{

@@ -752,6 +752,19 @@ func TestApiVendorsPoolModels(t *testing.T) {
 	assert.NotContains(t, vendorModels(t, zhipu), "glm-4.6")
 	assert.Contains(t, vendorModels(t, zhipu), "glm-5.3")
 
+	// A per-call image model is listable without a token price book row once a
+	// verified channel qualification exists.
+	require.NoError(t, db.Create(&ModelPool{
+		Name: "gpt-image-vendor", OriginVendor: SeedVendorDeepSeek, Capabilities: `["image"]`,
+		Aliases: `[]`, Status: PoolStatusActive, PerCallPriceMicro: 2_000_000, PlazaMultiplierMilli: 1000,
+	}).Error)
+	require.NoError(t, db.Create(&ChannelModel{
+		ChannelSlug: "deepseek", UpstreamModel: "gpt-image-vendor", Model: "gpt-image-vendor",
+		CoefficientMilli: 1000, Verified: true, FingerprintRatio: 1.0, Status: PoolStatusActive,
+	}).Error)
+	deepseek = findVendorItem(t, getVendors(t, engine), "deepseek")
+	assert.Contains(t, vendorModels(t, deepseek), "gpt-image-vendor")
+
 	// Disabled channels are omitted from the directory entirely.
 	require.NoError(t, db.Model(&ChannelPool{}).
 		Where("slug = ?", "minimax").
@@ -759,4 +772,79 @@ func TestApiVendorsPoolModels(t *testing.T) {
 	for _, it := range getVendors(t, engine) {
 		assert.NotEqual(t, "minimax", it.(map[string]any)["id"])
 	}
+}
+
+// TestApiSquarePerCallModels covers a per-call image model on the square: it
+// appears without a token price book (official unit when no supply), and with
+// live supply it advertises the same per-call Quote the image relay settles
+// with (per-model multiplier × channel coefficient, rounded up once), matching
+// the selector's price-cap factor.
+func TestApiSquarePerCallModels(t *testing.T) {
+	f := newSquareFixture(t)
+	require.NoError(t, f.db.Create(&ChannelPool{
+		Slug: "openai", Name: "OpenAI", Kind: ChannelKindOfficial,
+		Protocols: `{"openai":"https://api.openai.com/v1"}`, Adaptor: VendorAdaptorOpenAI,
+		Status: PoolStatusActive,
+	}).Error)
+	require.NoError(t, f.db.Create(&ModelPool{
+		Name: "image-square", OriginVendor: "openai", Capabilities: `["image"]`,
+		Aliases: `[]`, Status: PoolStatusActive, PerCallPriceMicro: 2_000_000, PlazaMultiplierMilli: 1000,
+	}).Error)
+	require.NoError(t, f.db.Create(&ChannelModel{
+		ChannelSlug: "openai", UpstreamModel: "image-square", Model: "image-square",
+		CoefficientMilli: 500, Verified: true, FingerprintRatio: 1.0, Status: PoolStatusActive,
+	}).Error)
+
+	// No supply yet: a per-call model is still advertised, at the official unit.
+	w := f.get(t, "/api/marketplace/square/models")
+	require.Equal(t, http.StatusOK, w.Code, "body: %s", w.Body.String())
+	items, ok := decodeAPIBody(t, w)["data"].([]any)
+	require.True(t, ok)
+	item := findSquareItem(t, items, "image-square")
+	assert.Contains(t, item["capabilities"], "image")
+	assert.Equal(t, int64(2_000_000), apiNum(t, item, "per_call_price_micro"))
+	assert.Equal(t, BuyerPriceSourceOfficial, item["buyer_price_source"])
+	prices, ok := item["prices"].(map[string]any)
+	require.True(t, ok)
+	assert.Empty(t, prices, "per-call models have no token price table")
+
+	// Live supply with per-model multiplier override 400 and coefficient 500:
+	// ceil(2,000,000 × 400 × 500 / 1,000,000) = 400,000. Rounding the effective
+	// multiplier first would give a different number for non-integral factors,
+	// so this pins the display to the settlement formula.
+	f.addListingOnChannel(t, 9001, "openai", []string{"image-square"}, 800, ListingLive)
+	var listing Listing
+	require.NoError(t, f.db.Where("seller_id = ?", 9001).Take(&listing).Error)
+	require.NoError(t, f.db.Create(&ListingModel{
+		ListingID: listing.ID, Model: "image-square", MultiplierMilli: 400, Enabled: true,
+	}).Error)
+
+	w = f.get(t, "/api/marketplace/square/models")
+	require.Equal(t, http.StatusOK, w.Code, "body: %s", w.Body.String())
+	items, ok = decodeAPIBody(t, w)["data"].([]any)
+	require.True(t, ok)
+	item = findSquareItem(t, items, "image-square")
+	genAt, err := time.Parse(time.RFC3339Nano, item["generated_at"].(string))
+	require.NoError(t, err)
+	assert.Equal(t, int64(400_000), apiNum(t, item, "per_call_price_micro"))
+	assert.Equal(t, BuyerPriceSourceMarket, item["buyer_price_source"])
+	assert.Equal(t, int64(400), apiNum(t, item, "multiplier_min_milli"), "the per-model override is the ranking factor")
+	q, err := Quote(f.db, f.cal, QuoteInput{
+		Model: "image-square", Vendor: "openai", OriginVendor: "openai",
+		CoefficientMilli: 500, ModelMultiplierMilli: 400, At: genAt,
+		ImageCount: 1, PerCallPriceMicro: 2_000_000,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, int64(q.TotalDebit), apiNum(t, item, "per_call_price_micro"),
+		"display price == the per-call Quote price")
+
+	w = f.get(t, "/api/marketplace/square/models/image-square")
+	require.Equal(t, http.StatusOK, w.Code, "body: %s", w.Body.String())
+	detail, ok := decodeAPIBody(t, w)["data"].(map[string]any)
+	require.True(t, ok)
+	assert.Equal(t, int64(400_000), apiNum(t, detail, "per_call_price_micro"))
+	channels, ok := detail["channels"].([]any)
+	require.True(t, ok)
+	ch := findSquareChannel(t, channels, "openai")
+	assert.Equal(t, int64(500), apiNum(t, ch, "coefficient_milli"))
 }

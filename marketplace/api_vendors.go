@@ -8,8 +8,9 @@ package marketplace
 // actually list right now. Both the channel list and the per-channel models
 // come from the pool (mp_channels / mp_channel_models): a model is listable
 // only when the channel-model qualification is verified AND active AND the
-// standard model's origin vendor has an official price book, so the UI can
-// never offer a model the backend would reject.
+// standard model is sellable — an official price book under its origin vendor,
+// or a positive per-call price — so the UI can never offer a model the backend
+// would reject.
 
 import (
 	"errors"
@@ -261,10 +262,11 @@ type sellerCommonAddress struct {
 }
 
 // listableModels returns the standard model ids a channel can list right now:
-// a verified, active mp_channel_models row for the channel AND an official
-// price book under the standard model's origin vendor. Stable model order,
-// de-duplicated. The origin vendor defaults to the channel itself when the
-// model has no pool row.
+// a verified, active mp_channel_models row for the channel AND a sellable
+// standard model — a per-call image model (PerCallPriceMicro > 0) needs no
+// token price book row, while a token model needs an official price book under
+// the standard model's origin vendor. Stable model order, de-duplicated. The
+// origin vendor defaults to the channel itself when the model has no pool row.
 func listableModels(db *gorm.DB, vendor Vendor) []string {
 	var rows []ChannelModel
 	if err := db.Where("channel_slug = ? AND verified = ? AND status = ?",
@@ -281,11 +283,18 @@ func listableModels(db *gorm.DB, vendor Vendor) []string {
 			continue
 		}
 		seen[m] = true
-		origin := vendor.ID
+		origin := ""
 		if model, ok := ModelPoolByName(db, m); ok {
-			if o := strings.TrimSpace(model.OriginVendor); o != "" {
-				origin = o
+			if model.PerCallPriceMicro > 0 {
+				// Per-call models settle from the pool unit; no token price
+				// book row is required.
+				out = append(out, m)
+				continue
 			}
+			origin = strings.TrimSpace(model.OriginVendor)
+		}
+		if origin == "" {
+			origin = vendor.ID
 		}
 		var priced int64
 		if err := db.Model(&PriceBook{}).Where("model = ? AND vendor = ?", m, origin).Count(&priced).Error; err != nil {

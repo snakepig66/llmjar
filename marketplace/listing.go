@@ -483,17 +483,19 @@ func CreateListing(db *gorm.DB, in CreateListingInput) (Listing, error) {
 	}
 	models := dedupModels(in.Models)
 
-	// MODEL-CHANNEL-POOL §3.2: a listing may only include certified,
-	// sellable channel-model pairs, and the official price book must cover the
-	// standard model under its original vendor. Admin-editable; nothing here
-	// guesses a name.
-	// ShareLLM-style: the seller picks any standard pool model with an official
-	// flat price; the upstream name is the seller's alias, else a legacy channel
-	// mapping, else the standard id. Each model is still verified by a real call.
+	// MODEL-CHANNEL-POOL §3.2: a listing may only include sellable standard
+	// pool models: a token model needs an official flat price under its
+	// original vendor, while a per-call model (image generation) is priced
+	// from ModelPool.PerCallPriceMicro and needs no token price book row.
+	// Admin-editable; nothing here guesses a name.
+	// ShareLLM-style: the seller picks any sellable pool model; the upstream
+	// name is the seller's alias, else a legacy channel mapping, else the
+	// standard id. Each model is still verified by a real call.
 	channelMapping := make(map[string]string, len(models))
 	perModelMultiplier := make(map[string]int64, len(models))
 	for _, m := range models {
-		if _, ok := sellableModelPrice(db, m, time.Now()); !ok {
+		mp, ok := sellableModelPrice(db, m, time.Now())
+		if !ok {
 			return Listing{}, fmt.Errorf("%w: %q is not a priced platform model", ErrVendorModelUnpriced, m)
 		}
 		upstreamName := strings.TrimSpace(in.UpstreamModels[m])
@@ -504,18 +506,23 @@ func CreateListing(db *gorm.DB, in CreateListingInput) (Listing, error) {
 				upstreamName = m
 			}
 		}
-		origin := vendor.ID
-		if model, found := ModelPoolByName(db, m); found && strings.TrimSpace(model.OriginVendor) != "" {
-			origin = model.OriginVendor
-		}
-		var priced int64
-		if err := db.Model(&PriceBook{}).
-			Where("model = ? AND vendor = ? AND effective_at <= ?", m, origin, time.Now()).
-			Count(&priced).Error; err != nil {
-			return Listing{}, err
-		}
-		if priced == 0 {
-			return Listing{}, fmt.Errorf("%w: %q has no official price", ErrVendorModelUnpriced, m)
+		// Per-call models settle from PerCallPriceMicro, so a price book row
+		// would only be dead weight (and is not required by the seller
+		// catalogue). Token models keep the original official-price check.
+		if mp.PerCallPriceMicro <= 0 {
+			origin := vendor.ID
+			if o := strings.TrimSpace(mp.OriginVendor); o != "" {
+				origin = o
+			}
+			var priced int64
+			if err := db.Model(&PriceBook{}).
+				Where("model = ? AND vendor = ? AND effective_at <= ?", m, origin, time.Now()).
+				Count(&priced).Error; err != nil {
+				return Listing{}, err
+			}
+			if priced == 0 {
+				return Listing{}, fmt.Errorf("%w: %q has no official price", ErrVendorModelUnpriced, m)
+			}
 		}
 		channelMapping[m] = upstreamName
 		perModelMultiplier[m] = in.MultiplierMilli

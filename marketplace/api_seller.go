@@ -1060,6 +1060,13 @@ type sellerModelRowView struct {
 	MaxMultiplierMilli       int64                       `json:"multiplier_max_milli"`
 	OfficialPrices           map[string]squareTierPrices `json:"official_prices"`
 	BuyerPrices              map[string]squareTierPrices `json:"buyer_prices"`
+	// PerCallPriceMicro is the model pool's official per-call unit (微元/次)
+	// for image/video models; 0 (omitted) for token-priced models.
+	// BuyerPerCallPriceMicro is one call at this row's effective multiplier and
+	// channel coefficient, quoted by the same per-call path the image relay
+	// settles with, so the preview cannot drift from billing.
+	PerCallPriceMicro      int64 `json:"per_call_price_micro,omitempty"`
+	BuyerPerCallPriceMicro int64 `json:"buyer_per_call_price_micro,omitempty"`
 }
 
 // getSellerListingModels serves GET /seller/listings/:id/models — every model
@@ -1115,6 +1122,10 @@ func getSellerListingModels(c *gin.Context) {
 		}
 		effective := effectiveListingModelMultiplier(row, now)
 		upstream := ListingUpstreamModel(db, listing.ID, listing.Vendor, model)
+		perCallUnit := int64(0)
+		if mp, found := ModelPoolByName(db, model); found {
+			perCallUnit = mp.PerCallPriceMicro
+		}
 		official := make(map[string]squareTierPrices, 3)
 		buyer := make(map[string]squareTierPrices, 3)
 		for _, tier := range []string{TierFlat} {
@@ -1132,6 +1143,26 @@ func getSellerListingModels(c *gin.Context) {
 				if prices, err := quoteTierPrices(db, cal, model, listing.Vendor, origin, effective, coefficient, now); err == nil {
 					buyer[tier] = prices
 				}
+			}
+		}
+		buyerPerCall := int64(0)
+		if perCallUnit > 0 {
+			// Per-call models are priced from the pool unit, never the token
+			// book. Quote receives the raw per-model/listing multiplier and the
+			// channel coefficient separately, exactly like settlement, so the
+			// buyer price here equals what an image request is charged (and the
+			// selector's cap factor stays effectiveMultiplierMilli).
+			if q, qerr := Quote(db, cal, QuoteInput{
+				Model:                model,
+				Vendor:               listing.Vendor,
+				OriginVendor:         origin,
+				CoefficientMilli:     coefficient,
+				ModelMultiplierMilli: effective,
+				At:                   now,
+				ImageCount:           1,
+				PerCallPriceMicro:    perCallUnit,
+			}); qerr == nil {
+				buyerPerCall = int64(q.TotalDebit)
 			}
 		}
 		items = append(items, sellerModelRowView{
@@ -1155,6 +1186,8 @@ func getSellerListingModels(c *gin.Context) {
 			MaxMultiplierMilli:       maxMilli,
 			OfficialPrices:           official,
 			BuyerPrices:              buyer,
+			PerCallPriceMicro:        perCallUnit,
+			BuyerPerCallPriceMicro:   buyerPerCall,
 		})
 	}
 	tier := ""
@@ -2021,8 +2054,9 @@ func postSellerListingProbe(c *gin.Context) {
 			var lastFailReason string
 			for _, m := range req.Models {
 				// The dry-run probe follows the model's capability tags: an
-				// embedding/rerank model is called on its own endpoint instead
-				// of the chat endpoint, so it can pass the wizard and be listed.
+				// embedding/rerank/image model is called on its own endpoint
+				// instead of the chat endpoint, so it can pass the wizard and
+				// be listed.
 				out, _ := probeModelByCapability(ctx, client, db, nil, detected, m, m, apiKey)
 				if !out.OK && strings.Contains(out.FailReason, "404") {
 					alt := strings.TrimSuffix(detected, "/") + "/v1"
@@ -2138,8 +2172,9 @@ func postSellerListingProbe(c *gin.Context) {
 	keyRes := VerifyChannelKey(ctx, client, vendor, apiKey)
 
 	// ShareLLM-style model path: return every upstream name the key exposes
-	// with its suggested standard model, plus the full priced model pool. The
-	// sellable set is the priced pool; no admin certification row is needed.
+	// with its suggested standard model, plus the full sellable model pool
+	// (flat-priced token models and per-call image models). No admin
+	// certification row is needed.
 	now := time.Now()
 	catalog := sellerModelCatalogFor(db, keyRes.Models, now)
 	coefficients := poolCoefficients(db, vendor.ID)
@@ -2162,7 +2197,8 @@ func postSellerListingProbe(c *gin.Context) {
 		balance = fetchBalanceMicro(ctx, client, base, apiKey)
 		if probeModel != "" {
 			// The informational prompt-cache probe uses the platform model's
-			// capability: an embedding/rerank probe model never gets a chat call.
+			// capability: an embedding/rerank/image probe model never gets a
+			// chat call.
 			platformProbe := probeModel
 			for _, um := range catalog.UpstreamModels {
 				if um.Upstream == probeModel && um.SuggestedModel != nil {
@@ -2174,7 +2210,7 @@ func postSellerListingProbe(c *gin.Context) {
 		}
 	}
 
-	// A requested model is "missing" only when it is not a priced pool model;
+	// A requested model is "missing" only when it is not a sellable pool model;
 	// a seller may list a pool model under an alias the matcher did not guess.
 	missing := make([]string, 0)
 	for _, m := range req.Models {
@@ -2195,8 +2231,8 @@ func postSellerListingProbe(c *gin.Context) {
 				}
 			}
 			// Capability-aware dry-run probe: chat models keep the legacy
-			// chat/completions call, embedding/rerank models use their own
-			// minimal endpoint.
+			// chat/completions call, embedding/rerank/image models use their
+			// own minimal endpoint.
 			out, _ := probeModelByCapability(ctx, client, db, nil, base, m, upstreamModel, apiKey)
 			if out.OK {
 				verifiedModels = append(verifiedModels, m)

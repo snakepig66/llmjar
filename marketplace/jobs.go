@@ -388,7 +388,8 @@ func patrolOneListingWithClient(db *gorm.DB, limiter *VerifyLimiter, client *htt
 	// Probe every listed model, not just the first: a channel is only as
 	// reliable as its worst listed model, and the old first-model probe hid
 	// failures on everything after it. The /models key check runs once; each
-	// model then gets its own real max_tokens=1 call.
+	// model then gets its own real capability probe (chat max_tokens=1,
+	// embedding, rerank or image generation).
 	base := VendorOpenAIBase(vendor)
 	var keyRes VerifyResult
 	if wbCredentialOf(l) != nil {

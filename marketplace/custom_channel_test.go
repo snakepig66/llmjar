@@ -60,6 +60,8 @@ func TestValidateCustomBaseURL(t *testing.T) {
 		{name: "chat completions suffix trimmed", raw: "https://api.example.com/v1/chat/completions/", want: "https://api.example.com/v1", wantHost: "api.example.com"},
 		{name: "messages suffix trimmed", raw: "https://api.example.com/messages", want: "https://api.example.com", wantHost: "api.example.com"},
 		{name: "responses suffix trimmed", raw: "https://api.example.com/v1/responses", want: "https://api.example.com/v1", wantHost: "api.example.com"},
+		{name: "images generations suffix trimmed", raw: "https://api.example.com/v1/images/generations", want: "https://api.example.com/v1", wantHost: "api.example.com"},
+		{name: "images edits suffix trimmed", raw: "https://api.example.com/v1/images/edits/", want: "https://api.example.com/v1", wantHost: "api.example.com"},
 		{name: "models suffix trimmed", raw: "https://api.example.com/v1/models/", want: "https://api.example.com/v1", wantHost: "api.example.com"},
 		{name: "repeated v1 folded", raw: "https://api.example.com/v1/v1", want: "https://api.example.com/v1", wantHost: "api.example.com"},
 		{name: "repeated v1 before trimmed endpoint", raw: "https://api.example.com/api/v1/v1/models", want: "https://api.example.com/api/v1", wantHost: "api.example.com"},
@@ -472,5 +474,57 @@ func TestProbeCustomChannelKeyEmbeddingModel(t *testing.T) {
 	require.True(t, res.KeyValid, "fail reason: %s", res.FailReason)
 	assert.Equal(t, server.URL+"/v1", detected, "detection adds the /v1 the custom upstream mounts")
 	assert.Equal(t, []string{"embed-custom"}, sellable, "the embedding model passes its own probe")
+	assert.NotContains(t, res.FailReason, key)
+}
+
+// TestProbeCustomChannelKeyImageModel covers an image-only custom upstream:
+// /models accepts the platform catalogue name, the capability-aware ping calls
+// /v1/images/generations (never chat), and the per-call model is reported
+// sellable.
+func TestProbeCustomChannelKeyImageModel(t *testing.T) {
+	t.Setenv(MPAllowLoopbackBaseURLEnv, "1")
+	db := newListingTestDB(t)
+	seedPerCallImageModel(t, db, "image-custom", SeedVendorDeepSeek, 2_000_000)
+
+	const key = "sk-probe-image-key"
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v1/models", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+key {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"object":"list","data":[{"id":"image-custom"}]}`))
+	})
+	mux.HandleFunc("/v1/images/generations", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+key {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		var body struct {
+			Model  string `json:"model"`
+			Prompt string `json:"prompt"`
+			N      int    `json:"n"`
+		}
+		_ = common.DecodeJson(r.Body, &body)
+		if body.Model != "image-custom" || body.Prompt != imageProbePrompt || body.N != 1 {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(defaultImageProbeResp))
+	})
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	})
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	detected, res, sellable := probeCustomChannelKey(ctx, server.Client(), db, server.URL, key)
+	require.True(t, res.KeyValid, "fail reason: %s", res.FailReason)
+	assert.Equal(t, server.URL+"/v1", detected, "detection adds the /v1 the custom upstream mounts")
+	assert.Equal(t, []string{"image-custom"}, sellable, "the image model passes its own probe")
 	assert.NotContains(t, res.FailReason, key)
 }

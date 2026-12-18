@@ -3,12 +3,13 @@ package marketplace
 // api_square.go — 模型广场 API (§5 阶段 5 / MODEL-CHANNEL-POOL P5).
 //
 // The square aggregates by STANDARD MODEL (mp_models.name), not by
-// (model, vendor): one public row per active standard model whose origin
-// vendor has an official price book. A standard model with no listing at all
-// is still advertised at the official price (buyer_price_source="official");
-// as soon as at least one live/canary listing serves it, the row carries the
-// cheapest buyer price across the listed channels and
-// buyer_price_source="market".
+// (model, vendor): one public row per active standard model that is priceable
+// — a flat official token price book under its origin vendor, or a positive
+// PerCallPriceMicro for per-call image models. A standard model with no
+// listing at all is still advertised at the official price
+// (buyer_price_source="official"); as soon as at least one live/canary listing
+// serves it, the row carries the cheapest buyer price across the listed
+// channels and buyer_price_source="market".
 //
 // Pricing contract (§3.2/§3.7): the displayed price IS the charged price, so
 // every number here comes out of the single Quote function — a 1e6-token
@@ -29,7 +30,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -110,8 +110,10 @@ type squareModelEntry struct {
 	Capabilities  []string `json:"capabilities"`
 	ContextLength int      `json:"context_length,omitempty"`
 	// PerCallPriceMicro marks a model sold per call (image / video): the
-	// buyer pays this price (微元/次, plaza multiplier already applied) instead
-	// of a token price, so Prices stays empty.
+	// buyer pays this price (微元/次, at the cheapest live supply factor when
+	// one exists, else the official unit) instead of a token price, so Prices
+	// stays empty. It comes from the same per-call Quote the relay settles
+	// with, so the displayed price is the charged price.
 	PerCallPriceMicro int64 `json:"per_call_price_micro,omitempty"`
 	// Metrics is the 1h/24h/7d reliability summary derived from mp_requests
 	// (see square_metrics.go). Nil when the model has no request history at
@@ -511,9 +513,26 @@ func buildSquareEntry(db *gorm.DB, cal *Calendar, model ModelPool, s *squareSupp
 		}
 	}
 	if model.PerCallPriceMicro > 0 {
-		// Per-call models have no token usage to price, so the buyer price is
-		// the pool's per-call price with the same plaza multiplier applied.
-		entry.PerCallPriceMicro = int64(math.Ceil(float64(model.PerCallPriceMicro) * float64(plazaMultiplier(model)) / 1000))
+		// Per-call models have no token usage to price: quote one delivered
+		// call through the same per-call path the image relay settles with,
+		// using the cheapest live supply factor (per-model/listing multiplier
+		// and channel coefficient) or official 1000×1000 when there is no
+		// supply. The selector compares the same factors against a buyer key's
+		// price cap, so this advertised price stays within that cap.
+		q, err := Quote(db, cal, QuoteInput{
+			Model:                model.Name,
+			Vendor:               vendor,
+			OriginVendor:         origin,
+			CoefficientMilli:     coeff,
+			ModelMultiplierMilli: mult,
+			At:                   now,
+			ImageCount:           1,
+			PerCallPriceMicro:    model.PerCallPriceMicro,
+		})
+		if err != nil {
+			return squareModelEntry{}, false
+		}
+		entry.PerCallPriceMicro = int64(q.TotalDebit)
 		return entry, true
 	}
 	next := cal.NextSwitch(now)

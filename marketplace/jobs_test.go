@@ -588,7 +588,12 @@ func TestJobGroupShutdownTimeout(t *testing.T) {
 func newCapabilityPatrolFixture(t *testing.T, db *gorm.DB, model, capabilities, key string, h http.Handler) (Listing, *http.Client) {
 	t.Helper()
 	resetFingerprintCacheForTest()
-	seedCapabilityModel(t, db, model, SeedVendorDeepSeek, capabilities)
+	if capabilities == `["image"]` {
+		// Per-call image models are sellable without a token price book.
+		seedPerCallImageModel(t, db, model, SeedVendorDeepSeek, 2_000_000)
+	} else {
+		seedCapabilityModel(t, db, model, SeedVendorDeepSeek, capabilities)
+	}
 	l, err := CreateListing(db, CreateListingInput{
 		SellerID:        10023,
 		VendorID:        SeedVendorDeepSeek,
@@ -618,9 +623,11 @@ func TestJobsPatrolCapabilityModels(t *testing.T) {
 		caps       string
 		embedCalls int32
 		rerankCall int32
+		imageCalls int32
 	}{
 		{name: "embedding", model: "embed-patrol", caps: `["embedding"]`, embedCalls: 1},
 		{name: "rerank", model: "rerank-patrol", caps: `["rerank"]`, rerankCall: 1},
+		{name: "image", model: "image-patrol", caps: `["image"]`, imageCalls: 1},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -641,6 +648,7 @@ func TestJobsPatrolCapabilityModels(t *testing.T) {
 			assert.Zero(t, h.chatCalls.Load(), "patrol must not send a chat probe to a %s model", tc.name)
 			assert.Equal(t, tc.embedCalls, h.embeddingCalls.Load())
 			assert.Equal(t, tc.rerankCall, h.rerankCalls.Load())
+			assert.Equal(t, tc.imageCalls, h.imageCalls.Load())
 			assert.NotContains(t, probe.Detail, key, "§2.3: probe detail carries no key")
 		})
 	}
@@ -690,6 +698,48 @@ func TestJobsPatrolCapabilityProbeFailureIsModelSpecific(t *testing.T) {
 	assert.Zero(t, h.chatCalls.Load())
 }
 
+// TestJobsPatrolImageProbeFailureIsModelSpecific proves a failed image probe
+// records the truthful image failure reason (never a chat probe), and only
+// auto-disables the model after two consecutive patrols while the listing
+// stays live.
+func TestJobsPatrolImageProbeFailureIsModelSpecific(t *testing.T) {
+	db := newListingTestDB(t)
+	key := uniqueTestKey("sk-patrol-image-fail")
+	h := &capabilityMock{
+		models:      []string{"image-patrol-fail"},
+		imageStatus: http.StatusNotFound,
+		imageResp:   `{"error":{"message":"model not found"}}`,
+		chatStatus:  http.StatusNotFound,
+	}
+	listing, client := newCapabilityPatrolFixture(t, db, "image-patrol-fail", `["image"]`, key, h)
+	limiter := NewVerifyLimiter(VerifyMaxConcurrent, VerifyPerMinute)
+
+	require.NoError(t, patrolOneListingWithClient(db, limiter, client, &listing))
+	row, err := GetListing(db, listing.ID)
+	require.NoError(t, err)
+	assert.Equal(t, ListingLive, row.Status)
+	probe := lastPatrolProbe(t, db, listing.ID)
+	assert.False(t, probe.OK)
+	assert.Contains(t, probe.Detail, "模型不存在")
+	assert.NotContains(t, probe.Detail, key)
+	var modelRow ListingModel
+	require.NoError(t, db.Where("listing_id = ? AND model = ?", listing.ID, "image-patrol-fail").Take(&modelRow).Error)
+	assert.True(t, modelRow.Enabled)
+	assert.Equal(t, int32(1), h.imageCalls.Load())
+	assert.Zero(t, h.chatCalls.Load(), "patrol must not fall back to a chat probe for an image model")
+
+	require.NoError(t, patrolOneListingWithClient(db, limiter, client, &listing))
+	row, err = GetListing(db, listing.ID)
+	require.NoError(t, err)
+	assert.Equal(t, ListingLive, row.Status)
+	require.NoError(t, db.Where("listing_id = ? AND model = ?", listing.ID, "image-patrol-fail").Take(&modelRow).Error)
+	assert.False(t, modelRow.Enabled)
+	assert.True(t, modelRow.AutoDisabled)
+	assert.Equal(t, "patrol_failed", modelRow.DisabledReason)
+	assert.Equal(t, int32(2), h.imageCalls.Load())
+	assert.Zero(t, h.chatCalls.Load())
+}
+
 // TestJobsPatrolCapabilityFingerprint drives the patrol's capability
 // fingerprint: an embedding/rerank match keeps the listing healthy, a completed
 // token/shape mismatch counts as one mismatch, and an incomplete comparison
@@ -732,6 +782,29 @@ func TestJobsPatrolCapabilityFingerprint(t *testing.T) {
 			mutate:      func(h *capabilityFingerprintMock) { h.candidateResultCount = 2 },
 			wantProbeOK: false, wantChecked: true, wantStatus: ListingLive, wantStrikes: 1,
 		},
+		{
+			name: "image match", kind: modelProbeKindImage, model: "image-patrol-fp", caps: `["image"]`,
+			mutate:      func(*capabilityFingerprintMock) {},
+			wantProbeOK: true, wantChecked: true, wantStatus: ListingLive, wantStrikes: 0,
+		},
+		{
+			name: "image size mismatch", kind: modelProbeKindImage, model: "image-patrol-fp", caps: `["image"]`,
+			mutate: func(h *capabilityFingerprintMock) {
+				h.officialImageForm, h.candidateImageForm = "b64", "b64"
+				h.candidateImageSize = [2]int{32, 32}
+			},
+			wantProbeOK: false, wantChecked: true, wantStatus: ListingLive, wantStrikes: 1,
+		},
+		{
+			name: "image missing data", kind: modelProbeKindImage, model: "image-patrol-fp", caps: `["image"]`,
+			mutate:      func(h *capabilityFingerprintMock) { h.candidateImageBadData = true },
+			wantProbeOK: false, wantChecked: false, wantStatus: ListingPaused, wantStrikes: 0,
+		},
+		{
+			name: "image missing usage on one side", kind: modelProbeKindImage, model: "image-patrol-fp", caps: `["image"]`,
+			mutate:      func(h *capabilityFingerprintMock) { h.candidateNoUsage = true },
+			wantProbeOK: false, wantChecked: false, wantStatus: ListingPaused, wantStrikes: 0,
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -750,6 +823,7 @@ func TestJobsPatrolCapabilityFingerprint(t *testing.T) {
 				officialDim: 8, candidateDim: 8,
 				officialDataCount: 1, candidateDataCount: 1,
 				officialResultCount: 1, candidateResultCount: 1,
+				officialImageSize: [2]int{64, 64}, candidateImageSize: [2]int{64, 64},
 			}
 			tc.mutate(h)
 			key := uniqueTestKey("sk-patrol-cap-fp")

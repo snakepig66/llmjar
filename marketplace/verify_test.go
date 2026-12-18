@@ -2,6 +2,8 @@ package marketplace
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/binary"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -831,6 +833,61 @@ func createCapabilityListing(t *testing.T, db *gorm.DB, model string) Listing {
 	return listing
 }
 
+// seedPerCallImageModel inserts an operator-defined per-call image model
+// (capabilities ["image"], PerCallPriceMicro set) with NO token price book
+// row, so listing/verification tests exercise the per-call sellable path.
+func seedPerCallImageModel(t *testing.T, db *gorm.DB, name, vendor string, unit int64) {
+	t.Helper()
+	require.NoError(t, db.Create(&ModelPool{
+		Name:                 name,
+		OriginVendor:         vendor,
+		Capabilities:         `["image"]`,
+		Aliases:              `[]`,
+		VerifyPrompt:         poolVerifyPrompt,
+		Status:               PoolStatusActive,
+		PerCallPriceMicro:    unit,
+		PlazaMultiplierMilli: 1000,
+	}).Error)
+}
+
+// testPNGBytes returns the bytes of a minimal PNG header carrying width×height.
+// The drawing probes only parse IHDR dimensions from a decoded b64 payload, so
+// pixel data is unnecessary.
+func testPNGBytes(width, height int) []byte {
+	header := make([]byte, 24)
+	copy(header, pngHeaderSignature)
+	binary.BigEndian.PutUint32(header[8:12], 13)
+	copy(header[12:16], "IHDR")
+	binary.BigEndian.PutUint32(header[16:20], uint32(width))
+	binary.BigEndian.PutUint32(header[20:24], uint32(height))
+	return header
+}
+
+// testJPEGBytes returns a minimal JPEG segment chain carrying an SOF0 frame of
+// width×height (enough for the dimension parser; no entropy-coded data).
+func testJPEGBytes(width, height int) []byte {
+	return []byte{
+		0xFF, 0xD8, // SOI
+		0xFF, 0xC0, 0x00, 0x0B, // SOF0, length 11
+		0x08, // precision
+		byte(height >> 8), byte(height),
+		byte(width >> 8), byte(width),
+		0x01, 0x01, 0x11, 0x00,
+		0xFF, 0xD9, // EOI
+	}
+}
+
+// imageB64ProbeResp builds an images response whose single payload is a b64
+// PNG or JPEG of the given dimensions.
+func imageB64ProbeResp(width, height int, format string) string {
+	raw := testPNGBytes(width, height)
+	if format == "jpeg" {
+		raw = testJPEGBytes(width, height)
+	}
+	return fmt.Sprintf(`{"created":1730000000,"data":[{"b64_json":%q}],"usage":{"input_tokens":4,"output_tokens":1,"total_tokens":5}}`,
+		base64.StdEncoding.EncodeToString(raw))
+}
+
 // newCapabilityVerifyFixture builds the schema, an operator-defined model with
 // the given capabilities, a draft listing selecting it, and a client that
 // redirects the deepseek vendor base URL to the mock handler.
@@ -850,6 +907,7 @@ func newCapabilityVerifyFixture(t *testing.T, h http.Handler, model, capabilitie
 const (
 	defaultEmbeddingProbeResp = `{"object":"list","data":[{"object":"embedding","index":0,"embedding":[0.1,0.2,0.3]}],"usage":{"prompt_tokens":1,"total_tokens":1}}`
 	defaultRerankProbeResp    = `{"results":[{"index":0,"relevance_score":0.9}],"usage":{"total_tokens":3}}`
+	defaultImageProbeResp     = `{"created":1730000000,"data":[{"url":"https://cdn.example/probe.png"}],"usage":{"input_tokens":4,"output_tokens":1,"total_tokens":5}}`
 )
 
 // capabilityMock is a mock OpenAI-compatible vendor for capability probes. It
@@ -864,16 +922,20 @@ type capabilityMock struct {
 	embeddingResp   string
 	rerankStatus    int
 	rerankResp      string
+	imageStatus     int
+	imageResp       string
 	chatStatus      int
 	chatResp        string
 
 	embeddingCalls atomic.Int32
 	rerankCalls    atomic.Int32
+	imageCalls     atomic.Int32
 	chatCalls      atomic.Int32
 
 	mu            sync.Mutex
 	embeddingBody map[string]any
 	rerankBody    map[string]any
+	imageBody     map[string]any
 	lastAuth      string
 }
 
@@ -934,6 +996,23 @@ func (h *capabilityMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_, _ = w.Write([]byte(defaultRerankProbeResp))
+	case "/v1/images/generations":
+		h.imageCalls.Add(1)
+		body := decodeCapabilityMockBody(r)
+		h.mu.Lock()
+		h.imageBody = body
+		h.mu.Unlock()
+		if !capabilityMockAllows(h.allowedModels, body) {
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"error":{"message":"model not found"}}`))
+			return
+		}
+		h.writeProbeStatus(w, h.imageStatus, http.StatusOK)
+		if h.imageResp != "" {
+			_, _ = w.Write([]byte(h.imageResp))
+			return
+		}
+		_, _ = w.Write([]byte(defaultImageProbeResp))
 	default:
 		w.WriteHeader(http.StatusNotFound)
 	}
@@ -972,6 +1051,12 @@ func (h *capabilityMock) rerankRequest() map[string]any {
 	return h.rerankBody
 }
 
+func (h *capabilityMock) imageRequest() map[string]any {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.imageBody
+}
+
 func (h *capabilityMock) authHeader() string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -986,8 +1071,11 @@ func TestResolveListingProbeKind(t *testing.T) {
 	seedCapabilityModel(t, db, "embed-probe-kind", SeedVendorDeepSeek, `["embedding"]`)
 	seedCapabilityModel(t, db, "rerank-probe-kind", SeedVendorDeepSeek, `["rerank"]`)
 	seedCapabilityModel(t, db, "dual-probe-kind", SeedVendorDeepSeek, `["text","embedding"]`)
+	seedCapabilityModel(t, db, "dual-image-embed-kind", SeedVendorDeepSeek, `["image","embedding"]`)
 	seedCapabilityModel(t, db, "empty-probe-kind", SeedVendorDeepSeek, `[]`)
 	seedCapabilityModel(t, db, "image-probe-kind", SeedVendorDeepSeek, `["image"]`)
+	seedCapabilityModel(t, db, "dual-image-probe-kind", SeedVendorDeepSeek, `["text","image"]`)
+	seedCapabilityModel(t, db, "video-probe-kind", SeedVendorDeepSeek, `["video"]`)
 	require.NoError(t, db.Model(&ModelPool{}).Where("name = ?", "embed-probe-kind").
 		Update("aliases", `["Embed-Alias"]`).Error)
 
@@ -1001,8 +1089,11 @@ func TestResolveListingProbeKind(t *testing.T) {
 		{"Embed-Alias", modelProbeKindEmbedding, ""},
 		{"rerank-probe-kind", modelProbeKindRerank, ""},
 		{"dual-probe-kind", modelProbeKindEmbedding, "embedding takes precedence"},
+		{"dual-image-embed-kind", modelProbeKindEmbedding, "embedding takes precedence"},
+		{"image-probe-kind", modelProbeKindImage, ""},
+		{"dual-image-probe-kind", modelProbeKindImage, ""},
+		{"video-probe-kind", "", "暂无对应的验真探针"},
 		{"empty-probe-kind", "", "能力标签"},
-		{"image-probe-kind", "", "暂无对应的验真探针"},
 		{"not-in-pool-kind", "", "模型池"},
 	}
 	for _, tc := range cases {
@@ -1040,6 +1131,9 @@ func TestCapabilityProbeEndpoint(t *testing.T) {
 		{"https://dashscope.aliyuncs.com/compatible-mode/v1", modelProbeKindRerank, "https://dashscope.aliyuncs.com/compatible-mode/v1/rerank"},
 		{"https://ark.cn-beijing.volces.com/api/v3", modelProbeKindEmbedding, "https://ark.cn-beijing.volces.com/api/v3/embeddings"},
 		{"https://example.com/", modelProbeKindRerank, "https://example.com/v1/rerank"},
+		{"https://api.openai.com", modelProbeKindImage, "https://api.openai.com/v1/images/generations"},
+		{"https://api.openai.com/v1", modelProbeKindImage, "https://api.openai.com/v1/images/generations"},
+		{"https://ark.cn-beijing.volces.com/api/v3", modelProbeKindImage, "https://ark.cn-beijing.volces.com/api/v3/images/generations"},
 		{"https://api.deepseek.com", modelProbeKindChat, "https://api.deepseek.com/chat/completions"},
 	}
 	for _, tc := range cases {
@@ -1181,6 +1275,98 @@ func TestVerifyListingRerankProbe(t *testing.T) {
 	}
 }
 
+// TestVerifyListingImageProbe covers a per-call image model: verification
+// sends one minimal /v1/images/generations request (model, fixed prompt, n=1,
+// no size/quality), accepts url or decodable b64_json payloads, and never
+// calls chat/embedding/rerank. Missing data, payload-less entries, malformed
+// b64, upstream errors and missing /models exposure fail closed without
+// echoing the key or upstream body.
+func TestVerifyListingImageProbe(t *testing.T) {
+	cases := []struct {
+		name       string
+		mutate     func(*capabilityMock)
+		wantOK     bool
+		wantReason string
+		wantProbed bool
+	}{
+		{name: "all green url", mutate: func(*capabilityMock) {}, wantOK: true, wantProbed: true},
+		{name: "all green b64 png", mutate: func(h *capabilityMock) {
+			h.imageResp = imageB64ProbeResp(64, 64, "png")
+		}, wantOK: true, wantProbed: true},
+		{name: "no usage is accepted", mutate: func(h *capabilityMock) {
+			h.imageResp = `{"created":1730000000,"data":[{"url":"https://cdn.example/no-usage.png"}]}`
+		}, wantOK: true, wantProbed: true},
+		{name: "missing data", mutate: func(h *capabilityMock) {
+			h.imageResp = `{"data":[],"usage":{"input_tokens":4}}`
+		}, wantReason: "图像数据", wantProbed: true},
+		{name: "payload-less entry", mutate: func(h *capabilityMock) {
+			h.imageResp = `{"data":[{"revised_prompt":"only a prompt"}]}`
+		}, wantReason: "url 或 b64_json", wantProbed: true},
+		{name: "bad base64", mutate: func(h *capabilityMock) {
+			h.imageResp = `{"data":[{"b64_json":"!!!not-base64!!!"}]}`
+		}, wantReason: "b64_json 无法解码", wantProbed: true},
+		{name: "upstream 500", mutate: func(h *capabilityMock) {
+			h.imageStatus = http.StatusInternalServerError
+			h.imageResp = `{"error":{"message":"secret upstream body must not be echoed"}}`
+		}, wantReason: "上游服务异常", wantProbed: true},
+		{name: "malformed body", mutate: func(h *capabilityMock) {
+			h.imageResp = `not json at all`
+		}, wantReason: "无法解析", wantProbed: true},
+		{name: "model not exposed by key", mutate: func(h *capabilityMock) {
+			h.models = []string{"other-model"}
+		}, wantReason: "可用模型列表", wantProbed: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := &capabilityMock{models: []string{"image-probe"}, chatStatus: http.StatusNotFound}
+			tc.mutate(h)
+			db, listing, client := newCapabilityVerifyFixture(t, h, "image-probe", `["image"]`)
+			res, err := VerifyListing(context.Background(), db, client,
+				NewVerifyLimiter(VerifyMaxConcurrent, VerifyPerMinute), listing.ID)
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantOK, res.OK, "fail reason: %s", res.FailReason)
+			assert.Zero(t, h.chatCalls.Load(), "an image model must never receive a chat probe")
+			assert.Zero(t, h.embeddingCalls.Load())
+			assert.Zero(t, h.rerankCalls.Load())
+			require.Len(t, res.ModelResults, 1)
+			assert.Equal(t, "image-probe", res.ModelResults[0].Model)
+			assert.False(t, res.ModelResults[0].PromptCacheSupport)
+
+			row, err := GetListing(db, listing.ID)
+			require.NoError(t, err)
+			assert.NotContains(t, res.FailReason, verifyTestKey)
+			assert.NotContains(t, res.FailReason, "secret upstream body")
+			if tc.wantOK {
+				assert.Empty(t, res.FailReason)
+				assert.True(t, res.ModelResults[0].OK)
+				assert.Equal(t, ListingCanary, row.Status)
+			} else {
+				assert.Contains(t, res.FailReason, tc.wantReason)
+				assert.False(t, res.ModelResults[0].OK)
+				assert.Equal(t, ListingDraft, row.Status)
+			}
+			probes := listVerifyProbes(t, db, listing.ID)
+			require.Len(t, probes, 1)
+			assert.NotContains(t, probes[0].Detail, verifyTestKey, "§2.3: probe detail carries no key")
+			assert.NotContains(t, probes[0].Detail, "secret upstream body")
+
+			if tc.wantProbed {
+				assert.Equal(t, int32(1), h.imageCalls.Load())
+				body := h.imageRequest()
+				require.NotNil(t, body)
+				assert.Equal(t, "image-probe", body["model"])
+				assert.Equal(t, imageProbePrompt, body["prompt"])
+				assert.EqualValues(t, 1, body["n"])
+				assert.NotContains(t, body, "size", "optional parameters stay out of the minimal probe")
+				assert.NotContains(t, body, "quality")
+				assert.Equal(t, "Bearer "+verifyTestKey, h.authHeader())
+			} else {
+				assert.Zero(t, h.imageCalls.Load())
+			}
+		})
+	}
+}
+
 // TestVerifyListingCapabilityClassificationFailsClosed proves a model without
 // usable capability tags or without a probe adapter is never probed with a
 // guessed chat call and never passes.
@@ -1191,7 +1377,7 @@ func TestVerifyListingCapabilityClassificationFailsClosed(t *testing.T) {
 		wantReason string
 	}{
 		{name: "no configured capabilities", caps: `[]`, wantReason: "能力标签"},
-		{name: "no probe adapter for the capability", caps: `["image"]`, wantReason: "暂无对应的验真探针"},
+		{name: "no probe adapter for the capability", caps: `["video"]`, wantReason: "暂无对应的验真探针"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1205,6 +1391,7 @@ func TestVerifyListingCapabilityClassificationFailsClosed(t *testing.T) {
 			assert.Zero(t, h.chatCalls.Load())
 			assert.Zero(t, h.embeddingCalls.Load())
 			assert.Zero(t, h.rerankCalls.Load())
+			assert.Zero(t, h.imageCalls.Load())
 			row, err := GetListing(db, listing.ID)
 			require.NoError(t, err)
 			assert.Equal(t, ListingDraft, row.Status)
@@ -1234,6 +1421,20 @@ type capabilityFingerprintMock struct {
 	candidateResultCount int
 	officialResultIndex  int
 	candidateResultIndex int
+
+	// Image drawing-probe knobs (kind == modelProbeKindImage).
+	officialImageSize       [2]int // width, height; zero defaults to 64x64
+	candidateImageSize      [2]int
+	officialImageForm       string // "url" (default) or "b64"
+	candidateImageForm      string
+	officialImageFormat     string // "png" (default) or "jpeg", b64 only
+	candidateImageFormat    string
+	officialImageDataCount  int
+	candidateImageDataCount int
+	candidateImageBadData   bool // fingerprint data array is empty
+	candidateImageBadB64    bool // fingerprint b64_json cannot be decoded
+	candidateImageNotImage  bool // fingerprint b64_json is not PNG/JPEG
+	officialNoUsage         bool
 
 	candidateBadStructure bool
 	candidateBadIndex     bool
@@ -1328,9 +1529,84 @@ func (h *capabilityFingerprintMock) ServeHTTP(w http.ResponseWriter, r *http.Req
 			return
 		}
 		http.NotFound(w, r)
+	case "/v1/images/generations":
+		body := decodeCapabilityMockBody(r)
+		official := r.Header.Get("Authorization") == "Bearer "+h.officialKey
+		fingerprint := capabilityFingerprintRequest(h.kind, body)
+		if fingerprint {
+			h.fingerprintCalls.Add(1)
+			h.mu.Lock()
+			h.fingerprintBody = body
+			h.fingerprintAuth = r.Header.Get("Authorization")
+			h.mu.Unlock()
+		}
+		if official && h.officialStatus != 0 && h.officialStatus != http.StatusOK {
+			w.WriteHeader(h.officialStatus)
+			_, _ = w.Write([]byte(`{"error":{"message":"upstream secret body must not be echoed"}}`))
+			return
+		}
+		if !official && h.candidateStatus != 0 && h.candidateStatus != http.StatusOK {
+			w.WriteHeader(h.candidateStatus)
+			_, _ = w.Write([]byte(`{"error":{"message":"upstream secret body must not be echoed"}}`))
+			return
+		}
+		_, _ = w.Write(h.imageResponsePayload(official, fingerprint))
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+// imageResponsePayload builds one images response for the requested side. The
+// short verification probe always gets a valid payload; the long fingerprint
+// call can be broken through the candidate* knobs.
+func (h *capabilityFingerprintMock) imageResponsePayload(official, fingerprint bool) []byte {
+	size, form, format, count := h.candidateImageSize, h.candidateImageForm, h.candidateImageFormat, h.candidateImageDataCount
+	tokens, noUsage := h.candidateTokens, h.candidateNoUsage
+	if official {
+		size, form, format, count = h.officialImageSize, h.officialImageForm, h.officialImageFormat, h.officialImageDataCount
+		tokens, noUsage = h.officialTokens, h.officialNoUsage
+	}
+	if form == "" {
+		form = "url"
+	}
+	if count <= 0 {
+		count = 1
+	}
+	if size[0] <= 0 || size[1] <= 0 {
+		size = [2]int{64, 64}
+	}
+	label := "candidate"
+	if official {
+		label = "official"
+	}
+	data := make([]map[string]any, 0, count)
+	for i := range count {
+		if form == "b64" {
+			switch {
+			case !official && fingerprint && h.candidateImageBadB64:
+				data = append(data, map[string]any{"b64_json": "!!!not-base64!!!"})
+			case !official && fingerprint && h.candidateImageNotImage:
+				data = append(data, map[string]any{"b64_json": base64.StdEncoding.EncodeToString([]byte("not a png or jpeg"))})
+			case format == "jpeg":
+				data = append(data, map[string]any{"b64_json": base64.StdEncoding.EncodeToString(testJPEGBytes(size[0], size[1]))})
+			default:
+				data = append(data, map[string]any{"b64_json": base64.StdEncoding.EncodeToString(testPNGBytes(size[0], size[1]))})
+			}
+			continue
+		}
+		data = append(data, map[string]any{"url": fmt.Sprintf("https://cdn.example/%s-%d.png", label, i)})
+	}
+	if !official && fingerprint && h.candidateImageBadData {
+		data = []map[string]any{}
+	}
+	payload := map[string]any{"created": 1730000000, "data": data}
+	if tokens > 0 && !(fingerprint && noUsage) {
+		payload["usage"] = map[string]any{
+			"input_tokens": tokens, "output_tokens": 10, "total_tokens": tokens + 10,
+		}
+	}
+	raw, _ := common.Marshal(payload)
+	return raw
 }
 
 // capabilityFingerprintRequest reports whether body is the long fingerprint
@@ -1347,6 +1623,9 @@ func capabilityFingerprintRequest(kind modelProbeKind, body map[string]any) bool
 		}
 		first, _ := docs[0].(string)
 		return first != rerankProbeDocuments[0]
+	case modelProbeKindImage:
+		prompt, _ := body["prompt"].(string)
+		return prompt != imageProbePrompt
 	default:
 		return false
 	}
@@ -1432,15 +1711,106 @@ func TestVerifyListingCapabilityFingerprint(t *testing.T) {
 			},
 			wantOK: false, wantChecked: false, wantMatched: false, wantReason: "fingerprint",
 		},
+		{
+			name: "image drawing match with usage", kind: modelProbeKindImage, model: "image-fp", caps: `["image"]`,
+			mutate: func(h *capabilityFingerprintMock) { h.officialTokens, h.candidateTokens = 100, 100 },
+			wantOK: true, wantChecked: true, wantMatched: true,
+		},
+		{
+			name: "image b64 png and jpeg same size match", kind: modelProbeKindImage, model: "image-fp", caps: `["image"]`,
+			mutate: func(h *capabilityFingerprintMock) {
+				h.officialTokens, h.candidateTokens = 100, 100
+				h.officialImageForm, h.candidateImageForm = "b64", "b64"
+				h.officialImageFormat, h.candidateImageFormat = "png", "jpeg"
+				h.officialImageSize, h.candidateImageSize = [2]int{64, 64}, [2]int{64, 64}
+			},
+			wantOK: true, wantChecked: true, wantMatched: true,
+		},
+		{
+			name: "image size mismatch", kind: modelProbeKindImage, model: "image-fp", caps: `["image"]`,
+			mutate: func(h *capabilityFingerprintMock) {
+				h.officialTokens, h.candidateTokens = 100, 100
+				h.officialImageForm, h.candidateImageForm = "b64", "b64"
+				h.officialImageSize, h.candidateImageSize = [2]int{64, 64}, [2]int{32, 32}
+			},
+			wantOK: false, wantChecked: true, wantMatched: false, wantReason: "image size mismatch",
+		},
+		{
+			name: "image data count mismatch", kind: modelProbeKindImage, model: "image-fp", caps: `["image"]`,
+			mutate: func(h *capabilityFingerprintMock) {
+				h.officialTokens, h.candidateTokens = 100, 100
+				h.candidateImageDataCount = 2
+			},
+			wantOK: false, wantChecked: true, wantMatched: false, wantReason: "image data count mismatch",
+		},
+		{
+			name: "image return form mismatch", kind: modelProbeKindImage, model: "image-fp", caps: `["image"]`,
+			mutate: func(h *capabilityFingerprintMock) {
+				h.officialTokens, h.candidateTokens = 100, 100
+				h.candidateImageForm = "b64"
+			},
+			wantOK: false, wantChecked: true, wantMatched: false, wantReason: "image return form mismatch",
+		},
+		{
+			name: "image candidate missing data", kind: modelProbeKindImage, model: "image-fp", caps: `["image"]`,
+			mutate: func(h *capabilityFingerprintMock) {
+				h.officialTokens, h.candidateTokens = 100, 100
+				h.candidateImageBadData = true
+			},
+			wantOK: false, wantChecked: false, wantMatched: false, wantReason: "fingerprint",
+		},
+		{
+			name: "image candidate missing usage", kind: modelProbeKindImage, model: "image-fp", caps: `["image"]`,
+			mutate: func(h *capabilityFingerprintMock) {
+				h.officialTokens, h.candidateTokens = 100, 100
+				h.candidateNoUsage = true
+			},
+			wantOK: false, wantChecked: false, wantMatched: false, wantReason: "fingerprint",
+		},
+		{
+			name: "image both sides without usage", kind: modelProbeKindImage, model: "image-fp", caps: `["image"]`,
+			mutate: func(h *capabilityFingerprintMock) {
+				h.officialImageSize, h.candidateImageSize = [2]int{64, 64}, [2]int{64, 64}
+			},
+			wantOK: true, wantChecked: true, wantMatched: true,
+		},
+		{
+			name: "image candidate bad base64", kind: modelProbeKindImage, model: "image-fp", caps: `["image"]`,
+			mutate: func(h *capabilityFingerprintMock) {
+				h.officialTokens, h.candidateTokens = 100, 100
+				h.officialImageForm, h.candidateImageForm = "b64", "b64"
+				h.candidateImageBadB64 = true
+			},
+			wantOK: false, wantChecked: false, wantMatched: false, wantReason: "fingerprint",
+		},
+		{
+			name: "image candidate not png or jpeg", kind: modelProbeKindImage, model: "image-fp", caps: `["image"]`,
+			mutate: func(h *capabilityFingerprintMock) {
+				h.officialTokens, h.candidateTokens = 100, 100
+				h.officialImageForm, h.candidateImageForm = "b64", "b64"
+				h.candidateImageNotImage = true
+			},
+			wantOK: false, wantChecked: false, wantMatched: false, wantReason: "fingerprint",
+		},
+		{
+			name: "image official failure", kind: modelProbeKindImage, model: "image-fp", caps: `["image"]`,
+			mutate: func(h *capabilityFingerprintMock) {
+				h.officialTokens, h.candidateTokens = 100, 100
+				h.officialStatus = http.StatusInternalServerError
+			},
+			wantOK: false, wantChecked: false, wantMatched: false, wantReason: "fingerprint",
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			h := &capabilityFingerprintMock{
-				officialKey:  officialKey,
-				kind:         tc.kind,
-				model:        tc.model,
-				officialDim:  8,
-				candidateDim: 8,
+				officialKey:        officialKey,
+				kind:               tc.kind,
+				model:              tc.model,
+				officialDim:        8,
+				candidateDim:       8,
+				officialImageSize:  [2]int{64, 64},
+				candidateImageSize: [2]int{64, 64},
 			}
 			tc.mutate(h)
 			db, listing, client := newCapabilityVerifyFixture(t, h, tc.model, tc.caps)

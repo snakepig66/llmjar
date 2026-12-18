@@ -3,15 +3,17 @@ package marketplace
 // modelcatalog.go — 卖家可选模型目录 (ShareLLM-style channel editor).
 //
 // What a seller may list is decided by the standard model pool: a model is
-// sellable when mp_models has an active row for it AND a flat official price
-// exists at the moment of the request. Admin-maintained channel-model rows are
-// no longer a requirement; they are only read to pick a per-channel upstream
-// name and price coefficient when one happens to exist.
+// sellable when mp_models has an active row for it AND it is priceable at the
+// moment of the request — either a flat official token price exists, or the
+// row carries a positive PerCallPriceMicro (image generation priced per
+// delivery, no token price book row required). Admin-maintained channel-model
+// rows are no longer a requirement; they are only read to pick a per-channel
+// upstream name and price coefficient when one happens to exist.
 //
 // The seller console asks for the two halves of the picker in one payload:
 //
 //	pool_models      every sellable standard model with its official reference
-//	                 price (the four flat unit prices)
+//	                 price (the four flat unit prices, or the per-call unit)
 //	upstream_models  the names the seller's key actually exposes at /models,
 //	                 each with the pool model it was automatically matched to
 //	                 (null when unsure, so the seller picks one manually) and
@@ -43,12 +45,17 @@ type poolModelView struct {
 	DisplayName  string            `json:"display_name,omitempty"`
 	ContextWidth int               `json:"context_length,omitempty"`
 	Price        OfficialFlatPrice `json:"price"`
+	// PerCallPriceMicro is the official per-call unit price (微元/次) when the
+	// model is sold per call (image generation); 0 means token-priced. A
+	// per-call-only model has a zero Price and no token price book row.
+	PerCallPriceMicro int64 `json:"per_call_price_micro,omitempty"`
 }
 
 // upstreamModelView is one upstream model name returned by GET /models.
 // SuggestedModel is nil when no confident match exists; the seller then picks
-// a pool model manually. Priced is true only when the suggestion has an
-// official flat price, i.e. the row can be ticked and listed.
+// a pool model manually. Priced is true when the suggestion is sellable — it
+// has an official flat token price or a positive per-call price — i.e. the
+// row can be ticked and listed.
 type upstreamModelView struct {
 	Upstream       string  `json:"upstream"`
 	SuggestedModel *string `json:"suggested_model"`
@@ -146,7 +153,8 @@ func matchPoolModelName(pool []ModelPool, upstream string) (string, bool) {
 
 // poolModelPrice resolves the official flat price of a standard model.
 // Only a currently effective flat row counts: a model without one cannot be
-// priced for buyers, so it is not sellable.
+// priced by tokens. Per-call models do not need this row; see
+// poolModelSellable.
 func poolModelPrice(db *gorm.DB, model ModelPool, at time.Time) (PriceBook, bool) {
 	origin := strings.TrimSpace(model.OriginVendor)
 	if origin == "" {
@@ -159,28 +167,47 @@ func poolModelPrice(db *gorm.DB, model ModelPool, at time.Time) (PriceBook, bool
 	return pb, true
 }
 
-// sellablePoolModels lists the active standard models that have a current
-// official flat price, ordered by name. It is the authority for what can be
-// listed: nothing outside this list is accepted by the seller model endpoints.
+// poolModelSellable reports whether a standard model can be listed at `at`.
+// A token model needs a currently effective flat official price; a per-call
+// model (PerCallPriceMicro > 0) is sellable without one because the image
+// relay prices every delivery from that unit and never consults the token
+// price book. Keeping both paths here makes the seller catalogue, listing
+// validation and price preview agree on the same rule.
+func poolModelSellable(db *gorm.DB, model ModelPool, at time.Time) bool {
+	if model.PerCallPriceMicro > 0 {
+		return true
+	}
+	_, priced := poolModelPrice(db, model, at)
+	return priced
+}
+
+// sellablePoolModels lists the active standard models that are sellable at
+// `at` (a flat official token price, or a positive per-call price), ordered
+// by name. It is the authority for what can be listed: nothing outside this
+// list is accepted by the seller model endpoints.
 func sellablePoolModels(db *gorm.DB, at time.Time) []poolModelView {
 	models := activeModelPool(db)
 	out := make([]poolModelView, 0, len(models))
 	for _, model := range models {
 		pb, ok := poolModelPrice(db, model, at)
-		if !ok {
+		if !ok && model.PerCallPriceMicro <= 0 {
 			continue
 		}
-		out = append(out, poolModelView{
-			Model:        model.Name,
-			Vendor:       strings.TrimSpace(model.OriginVendor),
-			ContextWidth: model.ContextLength,
-			Price: OfficialFlatPrice{
+		view := poolModelView{
+			Model:             model.Name,
+			Vendor:            strings.TrimSpace(model.OriginVendor),
+			ContextWidth:      model.ContextLength,
+			PerCallPriceMicro: model.PerCallPriceMicro,
+		}
+		if ok {
+			view.Price = OfficialFlatPrice{
 				InputMicroPerMTok:      pb.InputMicroPerMTok,
 				OutputMicroPerMTok:     pb.OutputMicroPerMTok,
 				CacheReadMicroPerMTok:  pb.CacheReadMicroPerMTok,
 				CacheWriteMicroPerMTok: pb.CacheWriteMicroPerMTok,
-			},
-		})
+			}
+		}
+		out = append(out, view)
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Model < out[j].Model })
 	return out
@@ -207,7 +234,7 @@ func sellerModelCatalogFor(db *gorm.DB, upstreams []string, at time.Time) seller
 				if model.Name != matched {
 					continue
 				}
-				if _, priced := poolModelPrice(db, model, at); priced {
+				if poolModelSellable(db, model, at) {
 					view.Priced = true
 				}
 				break
@@ -243,7 +270,7 @@ func poolCoefficients(db *gorm.DB, vendor string) map[string]int64 {
 }
 
 // upstreamProbeModel picks the upstream name for the informational
-// prompt-cache probe: the first upstream model that maps to a priced pool
+// prompt-cache probe: the first upstream model that maps to a sellable pool
 // model, else the first name. Empty when the key exposed nothing.
 func upstreamProbeModel(db *gorm.DB, upstreams []string, at time.Time) string {
 	pool := activeModelPool(db)
@@ -255,7 +282,7 @@ func upstreamProbeModel(db *gorm.DB, upstreams []string, at time.Time) string {
 		if matched, ok := matchPoolModelName(pool, name); ok {
 			for _, model := range pool {
 				if model.Name == matched {
-					if _, priced := poolModelPrice(db, model, at); priced {
+					if poolModelSellable(db, model, at) {
 						return name
 					}
 					break
@@ -294,13 +321,15 @@ func ListingUpstreamModel(db *gorm.DB, listingID int64, vendor, model string) st
 }
 
 // sellableModelPrice reports whether a standard model may be listed: it must
-// be an active pool model with an official flat price in effect at `at`.
+// be a pool model that is sellable at `at` — an effective flat token price or
+// a positive per-call price. The row is returned so callers can branch on
+// PerCallPriceMicro (a per-call model needs no token price book row).
 func sellableModelPrice(db *gorm.DB, model string, at time.Time) (ModelPool, bool) {
 	mp, found := ModelPoolByName(db, model)
 	if !found {
 		return ModelPool{}, false
 	}
-	if _, priced := poolModelPrice(db, mp, at); !priced {
+	if !poolModelSellable(db, mp, at) {
 		return ModelPool{}, false
 	}
 	return mp, true

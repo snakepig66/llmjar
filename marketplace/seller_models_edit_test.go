@@ -137,3 +137,33 @@ func TestAddListingEmbeddingModelUsesCapabilityProbe(t *testing.T) {
 	assert.Equal(t, int32(1), h.embeddingCalls.Load())
 	assert.Zero(t, h.chatCalls.Load())
 }
+
+// TestAddListingImageModelUsesCapabilityProbe proves a per-call image model
+// (no token price book) can be added to an existing listing and is verified on
+// the images endpoint: the model becomes routable only after the image probe
+// passes, and chat is never called.
+func TestAddListingImageModelUsesCapabilityProbe(t *testing.T) {
+	db := newListingTestDB(t)
+	seedPerCallImageModel(t, db, "image-added", SeedVendorDeepSeek, 2_000_000)
+	l := createTestListing(t, db, 7006, uniqueTestKey("sk-add-image"))
+	added, err := AddListingModels(db, l.ID, 7006, []sellerModelConfig{{Model: "image-added"}}, time.Now())
+	require.NoError(t, err)
+	require.Equal(t, []string{"image-added"}, added)
+
+	h := &capabilityMock{models: []string{"image-added"}, chatStatus: http.StatusNotFound}
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	target, err := url.Parse(srv.URL)
+	require.NoError(t, err)
+	restore := setSellerVerifyClientForTest(&http.Client{Transport: rewriteTransport{target: target}})
+	defer restore()
+
+	verifyAddedListingModels(db, l.ID, []string{"image-added"})
+
+	var row ListingModel
+	require.NoError(t, db.Where("listing_id = ? AND model = ?", l.ID, "image-added").Take(&row).Error)
+	assert.True(t, row.Enabled, "a verified image model becomes routable")
+	assert.Empty(t, row.VerifyState)
+	assert.Equal(t, int32(1), h.imageCalls.Load())
+	assert.Zero(t, h.chatCalls.Load())
+}

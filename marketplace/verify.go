@@ -1,7 +1,10 @@
 package marketplace
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -336,14 +339,16 @@ func containsString(xs []string, x string) bool {
 // modelProbeKind is the minimal probe protocol selected from a standard
 // model's capability tags. Chat keeps the legacy max_tokens=1 chat completion
 // probe; embedding and rerank use their input-only OpenAI-compatible
-// endpoints. A model whose capabilities do not include one of these has no
-// adapter and fails verification rather than guessing a chat call.
+// endpoints; image sends one minimal /v1/images/generations request and checks
+// the returned image payload. A model whose capabilities do not include one of
+// these has no adapter and fails verification rather than guessing a chat call.
 type modelProbeKind string
 
 const (
 	modelProbeKindChat      modelProbeKind = "chat"
 	modelProbeKindEmbedding modelProbeKind = "embedding"
 	modelProbeKindRerank    modelProbeKind = "rerank"
+	modelProbeKindImage     modelProbeKind = "image"
 )
 
 // embeddingProbeInput is the fixed short text the callability probe embeds.
@@ -358,6 +363,13 @@ var rerankProbeDocuments = []string{"pong", "ping"}
 
 const rerankProbeQuery = "ping"
 
+// imageProbePrompt is the fixed short prompt of the minimal image callability
+// probe. It deliberately omits size/quality/response_format so a model that
+// does not accept those parameters cannot fail verification on a parameter it
+// never promised to support. The drawing fingerprint replaces it with the
+// model's verify prompt so both channels draw the same input.
+const imageProbePrompt = "a simple red circle on a white background"
+
 // capabilityProbeUsage is the subset of an embedding/rerank usage object the
 // probes read. The field priority mirrors the marketplace billing extractors
 // in record.go: embedding prefers prompt_tokens, rerank prefers total_tokens.
@@ -365,6 +377,23 @@ type capabilityProbeUsage struct {
 	PromptTokens int64 `json:"prompt_tokens"`
 	TotalTokens  int64 `json:"total_tokens"`
 	InputTokens  int64 `json:"input_tokens"`
+}
+
+// capabilityImageData is one images response payload entry. Only non-empty
+// url or b64_json makes an entry a real image: a payload-less entry (for
+// example one carrying only revised_prompt) is invalid.
+type capabilityImageData struct {
+	URL     string `json:"url"`
+	B64JSON string `json:"b64_json"`
+}
+
+// imageProbeItem is one validated image payload plus the structural facts the
+// drawing fingerprint compares (payload form, PNG/JPEG dimensions for b64).
+type imageProbeItem struct {
+	form    string // "url" or "b64"
+	width   int
+	height  int
+	hasSize bool
 }
 
 // capabilityEmbeddingData is one embeddings response entry; only the vector
@@ -416,6 +445,143 @@ func rerankProbeTokens(u *capabilityProbeUsage) int64 {
 	}
 }
 
+// imageProbeTokens returns the tokenizer-sensitive token count of an images
+// response: input_tokens (the prompt) first, then prompt_tokens, then
+// total_tokens when the upstream only reports that. 0 means the response
+// carried no readable usage; image usage is optional because several vendors
+// (DALL-E) report none. The drawing fingerprint compares this count with the
+// existing chat tolerance only when both sides report it.
+func imageProbeTokens(u *capabilityProbeUsage) int64 {
+	if u == nil {
+		return 0
+	}
+	switch {
+	case u.InputTokens > 0:
+		return u.InputTokens
+	case u.PromptTokens > 0:
+		return u.PromptTokens
+	case u.TotalTokens > 0:
+		return u.TotalTokens
+	default:
+		return 0
+	}
+}
+
+// pngHeaderSignature is the 8-byte PNG file signature.
+var pngHeaderSignature = []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a}
+
+// decodeImageB64 decodes one b64_json payload, accepting an optional data URI
+// prefix and padded or unpadded standard/URL-safe base64. An empty or
+// undecodable value returns false.
+func decodeImageB64(raw string) ([]byte, bool) {
+	text := strings.TrimSpace(raw)
+	if len(text) >= 5 && strings.EqualFold(text[:5], "data:") {
+		if _, after, ok := strings.Cut(text, ","); ok {
+			text = strings.TrimSpace(after)
+		}
+	}
+	if text == "" {
+		return nil, false
+	}
+	for _, enc := range []*base64.Encoding{
+		base64.StdEncoding, base64.RawStdEncoding,
+		base64.URLEncoding, base64.RawURLEncoding,
+	} {
+		if decoded, err := enc.DecodeString(text); err == nil && len(decoded) > 0 {
+			return decoded, true
+		}
+	}
+	return nil, false
+}
+
+// imageDimensions reads the pixel dimensions from a PNG or JPEG header without
+// decoding pixel data. Other formats report ok=false; the drawing fingerprint
+// treats a b64 image whose size cannot be parsed as incomplete and fails closed.
+func imageDimensions(data []byte) (width, height int, ok bool) {
+	if len(data) >= 24 && bytes.HasPrefix(data, pngHeaderSignature) && string(data[12:16]) == "IHDR" {
+		w := int(binary.BigEndian.Uint32(data[16:20]))
+		h := int(binary.BigEndian.Uint32(data[20:24]))
+		if w > 0 && h > 0 {
+			return w, h, true
+		}
+		return 0, 0, false
+	}
+	if len(data) < 4 || data[0] != 0xFF || data[1] != 0xD8 {
+		return 0, 0, false
+	}
+	// JPEG: walk the segment chain until an SOF marker carries the frame size.
+	for i := 2; i+1 < len(data); {
+		if data[i] != 0xFF {
+			i++
+			continue
+		}
+		for i < len(data) && data[i] == 0xFF {
+			i++
+		}
+		if i >= len(data) {
+			return 0, 0, false
+		}
+		marker := data[i]
+		i++
+		// Standalone markers without a length field.
+		if marker == 0xD8 || marker == 0x01 || (marker >= 0xD0 && marker <= 0xD7) {
+			continue
+		}
+		if marker == 0xD9 || marker == 0xDA || i+1 >= len(data) {
+			return 0, 0, false
+		}
+		segLen := int(binary.BigEndian.Uint16(data[i : i+2]))
+		if segLen < 2 || i+segLen > len(data) {
+			return 0, 0, false
+		}
+		// SOF0..SOF3, SOF5..SOF7, SOF9..SOF11, SOF13..SOF15.
+		isSOF := (marker >= 0xC0 && marker <= 0xC3) || (marker >= 0xC5 && marker <= 0xC7) ||
+			(marker >= 0xC9 && marker <= 0xCB) || (marker >= 0xCD && marker <= 0xCF)
+		if isSOF {
+			if segLen < 7 {
+				return 0, 0, false
+			}
+			h := int(binary.BigEndian.Uint16(data[i+3 : i+5]))
+			w := int(binary.BigEndian.Uint16(data[i+5 : i+7]))
+			if w > 0 && h > 0 {
+				return w, h, true
+			}
+			return 0, 0, false
+		}
+		i += segLen
+	}
+	return 0, 0, false
+}
+
+// parseImageProbeData validates one images response data array: it must be
+// non-empty and every entry must carry a non-empty url or a decodable
+// b64_json. Each returned item records its payload form and, for b64 payloads,
+// PNG/JPEG dimensions when parseable. The short failure text never echoes the
+// upstream body or key.
+func parseImageProbeData(data []capabilityImageData) ([]imageProbeItem, string) {
+	if len(data) == 0 {
+		return nil, "missing image data"
+	}
+	items := make([]imageProbeItem, 0, len(data))
+	for _, entry := range data {
+		if b64 := strings.TrimSpace(entry.B64JSON); b64 != "" {
+			decoded, ok := decodeImageB64(b64)
+			if !ok {
+				return nil, "invalid base64 image data"
+			}
+			w, h, sized := imageDimensions(decoded)
+			items = append(items, imageProbeItem{form: "b64", width: w, height: h, hasSize: sized})
+			continue
+		}
+		if strings.TrimSpace(entry.URL) != "" {
+			items = append(items, imageProbeItem{form: "url"})
+			continue
+		}
+		return nil, "missing url or b64_json image data"
+	}
+	return items, ""
+}
+
 // listingModelPoolRow resolves one listing model to its standard pool row:
 // exact name first (retired rows keep resolving for live listings), then the
 // active alias lookup. Listings normally carry standard names, but older or
@@ -432,12 +598,12 @@ func listingModelPoolRow(db *gorm.DB, modelName string) (ModelPool, bool) {
 }
 
 // resolveListingProbeKind resolves the model's capabilities and selects the
-// minimal probe protocol. embedding and rerank take precedence over text when
-// a model carries several tags, because the input-only protocol is the one
-// that must be certified for those models. A text model keeps the legacy chat
-// probe. A model that cannot be resolved, has no configured capabilities, or
-// only capabilities without a probe adapter fails closed with a
-// seller-readable reason instead of faking a pass.
+// minimal probe protocol. embedding, rerank and image take precedence over
+// text when a model carries several tags, because those protocols have their
+// own adapters and a chat call cannot certify them. A text model keeps the
+// legacy chat probe. A model that cannot be resolved, has no configured
+// capabilities, or only capabilities without a probe adapter fails closed with
+// a seller-readable reason instead of faking a pass.
 func resolveListingProbeKind(db *gorm.DB, modelName string) (modelProbeKind, ModelPool, string) {
 	row, found := listingModelPoolRow(db, modelName)
 	if !found {
@@ -452,6 +618,8 @@ func resolveListingProbeKind(db *gorm.DB, modelName string) (modelProbeKind, Mod
 		return modelProbeKindEmbedding, row, ""
 	case slices.Contains(caps, CapabilityRerank):
 		return modelProbeKindRerank, row, ""
+	case slices.Contains(caps, CapabilityImage):
+		return modelProbeKindImage, row, ""
 	case slices.Contains(caps, CapabilityText):
 		return modelProbeKindChat, row, ""
 	default:
@@ -460,10 +628,11 @@ func resolveListingProbeKind(db *gorm.DB, modelName string) (modelProbeKind, Mod
 }
 
 // promptCacheSupportProbe returns the informational prompt-cache flag for one
-// model. Only text (chat) models have a chat prompt-cache probe; embedding and
-// rerank models cannot report prompt-cache usage, so they return false without
-// spending a chat call. A model that cannot be classified keeps the legacy chat
-// probe because the flag is informational and never gates a verification.
+// model. Only text (chat) models have a chat prompt-cache probe; embedding,
+// rerank and image models cannot report prompt-cache usage, so they return
+// false without spending a chat call. A model that cannot be classified keeps
+// the legacy chat probe because the flag is informational and never gates a
+// verification.
 func promptCacheSupportProbe(ctx context.Context, client *http.Client, db *gorm.DB,
 	baseURL, platformModel, upstreamModel, apiKey string) bool {
 	if kind, _, fail := resolveListingProbeKind(db, platformModel); fail == "" && kind != modelProbeKindChat {
@@ -473,16 +642,19 @@ func promptCacheSupportProbe(ctx context.Context, client *http.Client, db *gorm.
 }
 
 // capabilityProbeEndpoint returns the upstream URL of one capability probe.
-// Embedding and rerank reuse relayconstant.BuildEndpointURL so verification
-// dials the exact path the relay will use (a base ending in a version segment
-// is never doubled). Chat keeps the legacy base + "/chat/completions" form
-// used by verification so existing chat behavior and fixtures are unchanged.
+// Embedding, rerank and image reuse relayconstant.BuildEndpointURL so
+// verification dials the exact path the relay will use (a base ending in a
+// version segment is never doubled). Chat keeps the legacy base +
+// "/chat/completions" form used by verification so existing chat behavior and
+// fixtures are unchanged.
 func capabilityProbeEndpoint(baseURL string, kind modelProbeKind) string {
 	switch kind {
 	case modelProbeKindEmbedding:
 		return relayconstant.BuildEndpointURL(baseURL, relayconstant.EndpointOpenAIEmbeddings)
 	case modelProbeKindRerank:
 		return relayconstant.BuildEndpointURL(baseURL, relayconstant.EndpointOpenAIRerank)
+	case modelProbeKindImage:
+		return relayconstant.BuildEndpointURL(baseURL, relayconstant.EndpointOpenAIImageGeneration)
 	default:
 		return baseURL + "/chat/completions"
 	}
@@ -490,8 +662,8 @@ func capabilityProbeEndpoint(baseURL string, kind modelProbeKind) string {
 
 // probeModelByCapability runs the minimal callability probe selected by the
 // platform model's capability tags. listing may be nil for a dry-run probe; a
-// WorkBuddy listing keeps its streamed chat probe, while embedding/rerank
-// capabilities use the input-only endpoints. The returned kind is "" when the
+// WorkBuddy listing keeps its streamed chat probe, while embedding/rerank/image
+// capabilities use their own endpoints. The returned kind is "" when the
 // model could not be classified. Failures never echo the key or upstream body.
 func probeModelByCapability(ctx context.Context, client *http.Client, db *gorm.DB, listing *Listing,
 	baseURL, platformModel, upstreamModel, apiKey string) (modelProbeOutcome, modelProbeKind) {
@@ -507,6 +679,8 @@ func probeModelByCapability(ctx context.Context, client *http.Client, db *gorm.D
 		return probeEmbeddingModelCall(ctx, client, baseURL, upstreamModel, apiKey), kind
 	case modelProbeKindRerank:
 		return probeRerankModelCall(ctx, client, baseURL, upstreamModel, apiKey), kind
+	case modelProbeKindImage:
+		return probeImageModelCall(ctx, client, baseURL, upstreamModel, apiKey), kind
 	default:
 		return listingModelProbe(ctx, client, listing, baseURL, upstreamModel, apiKey), kind
 	}
@@ -657,14 +831,99 @@ func probeRerankModelCall(ctx context.Context, client *http.Client, baseURL, mod
 	return out
 }
 
-// capabilityProbeShape is the protocol shape one embedding/rerank fingerprint
-// probe returned alongside its usage: embedding data count and vector
-// dimension, or rerank result count. The fingerprint compares it in addition
-// to input tokens so a model swap cannot hide behind similar prompt tokens.
+// imageVerifyFailReason maps a parseImageProbeData failure to the
+// seller-readable wording used by the callability probe. The upstream response
+// body is never included (§3.11).
+func imageVerifyFailReason(fail string) string {
+	switch fail {
+	case "missing image data":
+		return "模型返回的响应缺少图像数据"
+	case "invalid base64 image data":
+		return "模型返回的 b64_json 无法解码"
+	case "missing url or b64_json image data":
+		return "模型返回的图像数据缺少 url 或 b64_json"
+	default:
+		return "模型返回的图像数据无法解析"
+	}
+}
+
+// probeImageModelCall sends one minimal /v1/images/generations request and
+// checks the model really answers with structurally valid image payloads: a
+// non-empty data array whose every entry carries a non-empty url or a
+// decodable b64_json. Usage is not required (many image models report none);
+// the drawing fingerprint compares it only when both sides report it. The
+// request omits size/quality/response_format so an image model that does not
+// accept optional parameters is not failed for a parameter it never promised.
+func probeImageModelCall(ctx context.Context, client *http.Client, baseURL, model, apiKey string) modelProbeOutcome {
+	var out modelProbeOutcome
+	body, err := common.Marshal(map[string]any{
+		"model":  model,
+		"prompt": imageProbePrompt,
+		"n":      1,
+	})
+	if err != nil {
+		out.FailReason = "无法构造模型探活请求"
+		return out
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
+		capabilityProbeEndpoint(baseURL, modelProbeKindImage), strings.NewReader(string(body)))
+	if err != nil {
+		out.FailReason = "上游地址格式不正确"
+		return out
+	}
+	req.Header.Set("Authorization", "Bearer "+apiKey)
+	req.Header.Set("Content-Type", "application/json")
+	start := time.Now()
+	resp, err := client.Do(req)
+	out.LatencyMs = time.Since(start).Milliseconds()
+	if err != nil {
+		if ctx.Err() != nil {
+			out.FailReason = "模型探活超时"
+		} else {
+			out.FailReason = "模型探活失败：" + stripKey(err.Error(), apiKey)
+		}
+		return out
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return capabilityProbeHTTPFailure(resp, apiKey, out)
+	}
+	var payload struct {
+		Model string                `json:"model"`
+		Data  []capabilityImageData `json:"data"`
+		Usage *capabilityProbeUsage `json:"usage"`
+	}
+	if err := common.DecodeJson(io.LimitReader(resp.Body, maxVerifyBodyBytes), &payload); err != nil {
+		out.FailReason = "模型返回了无法解析的响应"
+		return out
+	}
+	out.ServedModel = payload.Model
+	if _, fail := parseImageProbeData(payload.Data); fail != "" {
+		out.FailReason = imageVerifyFailReason(fail)
+		return out
+	}
+	out.OK = true
+	return out
+}
+
+// imageProbeItemShape is one image payload's comparable shape: its return form
+// (url or b64) and, for b64 PNG/JPEG payloads, the parsed pixel dimensions.
+type imageProbeItemShape struct {
+	form   string
+	width  int
+	height int
+}
+
+// capabilityProbeShape is the protocol shape one embedding/rerank/image
+// fingerprint probe returned alongside its usage: embedding data count and
+// vector dimension, rerank result count, or image payload count/form/sizes.
+// The fingerprint compares it in addition to usage tokens so a model swap
+// cannot hide behind similar token counts.
 type capabilityProbeShape struct {
 	dataCount   int
 	dimension   int
 	resultCount int
+	imageItems  []imageProbeItemShape
 }
 
 // capabilityFingerprintSide is one channel's parsed embedding/rerank
@@ -674,11 +933,18 @@ type capabilityFingerprintSide struct {
 	shape       capabilityProbeShape
 }
 
-// capabilityFingerprintProbe performs one embedding/rerank fingerprint call
-// against one channel and returns its input-token count plus protocol shape.
-// The official and candidate sides receive the same verify prompt; the failure
-// text is short English and never carries a key or upstream body, matching
-// fingerprintPromptTokens' contract.
+// capabilityFingerprintProbe performs one embedding/rerank/image fingerprint
+// call against one channel and returns its input-token count plus protocol
+// shape. The official and candidate sides receive the same verify prompt; the
+// failure text is short English and never carries a key or upstream body,
+// matching fingerprintPromptTokens' contract.
+//
+// The image branch is a drawing probe, not a pixel-level authenticity check:
+// both channels must draw the same prompt and return structurally valid image
+// payloads, and the comparison covers the response shape (payload count,
+// url/b64 form, PNG/JPEG pixel dimensions for b64 payloads) plus the available
+// usage token count. Identical pixels, watermarks or model identity are never
+// claimed from an image payload.
 func capabilityFingerprintProbe(ctx context.Context, client *http.Client, kind modelProbeKind,
 	vendor Vendor, apiKey, upstreamModel, prompt string) (capabilityFingerprintSide, string) {
 	var side capabilityFingerprintSide
@@ -693,6 +959,9 @@ func capabilityFingerprintProbe(ctx context.Context, client *http.Client, kind m
 		bodyMap["query"] = rerankProbeQuery
 		bodyMap["documents"] = documents
 		bodyMap["top_n"] = 1
+	case modelProbeKindImage:
+		bodyMap["prompt"] = prompt
+		bodyMap["n"] = 1
 	default:
 		return side, "request could not be built"
 	}
@@ -768,16 +1037,46 @@ func capabilityFingerprintProbe(ctx context.Context, client *http.Client, kind m
 		}
 		side.shape = capabilityProbeShape{resultCount: len(payload.Results)}
 		return side, ""
+	case modelProbeKindImage:
+		var payload struct {
+			Data  []capabilityImageData `json:"data"`
+			Usage *capabilityProbeUsage `json:"usage"`
+		}
+		if err := common.DecodeJson(io.LimitReader(resp.Body, maxVerifyBodyBytes), &payload); err != nil {
+			return capabilityFingerprintSide{}, "malformed image response"
+		}
+		items, fail := parseImageProbeData(payload.Data)
+		if fail != "" {
+			return capabilityFingerprintSide{}, fail
+		}
+		shapeItems := make([]imageProbeItemShape, 0, len(items))
+		for _, item := range items {
+			if item.form == "b64" && !item.hasSize {
+				return capabilityFingerprintSide{}, "b64 image size could not be parsed"
+			}
+			shapeItems = append(shapeItems, imageProbeItemShape{
+				form: item.form, width: item.width, height: item.height,
+			})
+		}
+		// Image usage is optional: a response without usage is still a valid
+		// drawing probe, and the caller compares usage only when both sides
+		// report a count. 0 records "absent".
+		side.inputTokens = imageProbeTokens(payload.Usage)
+		side.shape = capabilityProbeShape{dataCount: len(items), imageItems: shapeItems}
+		return side, ""
 	default:
 		return capabilityFingerprintSide{}, "request could not be built"
 	}
 }
 
 // capabilityFingerprintShapeMismatch compares the protocol shape of the two
-// probes: embedding data count and vector dimension, or rerank result count.
-// Rerank result structure (index + relevance_score) is validated per side by
+// probes: embedding data count and vector dimension, rerank result count, or
+// image payload count, return form and b64 PNG/JPEG dimensions. Rerank result
+// structure (index + relevance_score) is validated per side by
 // capabilityFingerprintProbe; the top-1 index itself may legitimately differ
-// between two healthy replicas, so only the count is compared.
+// between two healthy replicas, so only the count is compared. Image payload
+// URLs may legitimately differ between CDNs, so only form and count are
+// compared there.
 func capabilityFingerprintShapeMismatch(kind modelProbeKind, official, candidate capabilityProbeShape) string {
 	switch kind {
 	case modelProbeKindEmbedding:
@@ -791,17 +1090,36 @@ func capabilityFingerprintShapeMismatch(kind modelProbeKind, official, candidate
 		if official.resultCount != candidate.resultCount {
 			return fmt.Sprintf("rerank result count mismatch: official %d, candidate %d", official.resultCount, candidate.resultCount)
 		}
+	case modelProbeKindImage:
+		if official.dataCount != candidate.dataCount {
+			return fmt.Sprintf("image data count mismatch: official %d, candidate %d", official.dataCount, candidate.dataCount)
+		}
+		for i := range official.imageItems {
+			o, c := official.imageItems[i], candidate.imageItems[i]
+			if o.form != c.form {
+				return fmt.Sprintf("image return form mismatch at index %d: official %s, candidate %s", i, o.form, c.form)
+			}
+			if o.form == "b64" && (o.width != c.width || o.height != c.height) {
+				return fmt.Sprintf("image size mismatch at index %d: official %dx%d, candidate %dx%d",
+					i, o.width, o.height, c.width, c.height)
+			}
+		}
 	}
 	return ""
 }
 
 // compareCapabilityFingerprint compares the official and candidate
-// embedding/rerank probes: input-token usage must stay within the existing
-// chat tolerance (5% relative or <=3 tokens, with the official prompt at least
+// embedding/rerank/image probes: usage tokens must stay within the existing
+// chat tolerance (5% relative or <=3 tokens, with the official count at least
 // fingerprintMinPromptTokens) and the protocol shape must match. It reuses
 // FingerprintResult so Passed() stays the single fail-closed verdict: an
 // incomplete call is Checked=false; a completed token or shape mismatch is
 // Checked=true with WithinTolerance=false.
+//
+// Embedding and rerank always require input usage. Image usage is optional
+// ("如返回"): when both channels report a count it is compared with the same
+// tolerance; when only one reports it the comparison is incomplete (fail
+// closed); when neither reports it the drawing shape comparison alone decides.
 func compareCapabilityFingerprint(ctx context.Context, client *http.Client, kind modelProbeKind,
 	official Vendor, officialKey, officialUpstreamModel string,
 	candidate Vendor, candidateKey, candidateUpstreamModel, prompt string) FingerprintResult {
@@ -823,18 +1141,38 @@ func compareCapabilityFingerprint(ctx context.Context, client *http.Client, kind
 		res.FailReason = fingerprintFailReason("candidate", fail)
 		return res
 	}
-	res.PromptTokensOfficial = officialSide.inputTokens
-	res.PromptTokensCandidate = candidateSide.inputTokens
-	if officialSide.inputTokens <= 0 || candidateSide.inputTokens <= 0 {
+	officialTokens, candidateTokens := officialSide.inputTokens, candidateSide.inputTokens
+	hasOfficial, hasCandidate := officialTokens > 0, candidateTokens > 0
+	if kind == modelProbeKindImage {
+		if hasOfficial != hasCandidate {
+			// Usage was reported by one side only: the token comparison could
+			// not run, so the drawing probe stays incomplete (fail closed).
+			res.FailReason = "usage tokens present on only one side"
+			return res
+		}
+		if !hasOfficial {
+			// Neither side reports usage: the shape is the whole comparison.
+			shapeMismatch := capabilityFingerprintShapeMismatch(kind, officialSide.shape, candidateSide.shape)
+			res.Checked = true
+			res.Comparable = true
+			res.WithinTolerance = shapeMismatch == ""
+			if shapeMismatch != "" {
+				res.FailReason = shapeMismatch
+			}
+			return res
+		}
+	} else if !hasOfficial || !hasCandidate {
 		res.FailReason = "missing input token usage"
 		return res
 	}
-	if officialSide.inputTokens < fingerprintMinPromptTokens {
+	res.PromptTokensOfficial = officialTokens
+	res.PromptTokensCandidate = candidateTokens
+	if officialTokens < fingerprintMinPromptTokens {
 		res.FailReason = "prompt too short to compare"
 		return res
 	}
-	ratio := float64(candidateSide.inputTokens) / float64(officialSide.inputTokens)
-	diff := officialSide.inputTokens - candidateSide.inputTokens
+	ratio := float64(candidateTokens) / float64(officialTokens)
+	diff := officialTokens - candidateTokens
 	if diff < 0 {
 		diff = -diff
 	}
@@ -860,8 +1198,9 @@ func compareCapabilityFingerprint(ctx context.Context, client *http.Client, kind
 // candidate using the probe protocol selected by the model's capabilities.
 // Chat keeps the existing chat/completions tokenizer comparison (including
 // WorkBuddy's streamed candidate); embedding/rerank use the input-only
-// comparison. Every unresolved step and incomplete comparison returns
-// Checked=false with a short reason, so callers stay fail-closed.
+// comparison; image uses the drawing probe (payload shape + optional usage).
+// Every unresolved step and incomplete comparison returns Checked=false with a
+// short reason, so callers stay fail-closed.
 func fingerprintListingModelForListing(ctx context.Context, client *http.Client, db *gorm.DB, listing *Listing,
 	platformModel, candidateUpstreamModel string, candidate Vendor, candidateKey string) FingerprintModelResult {
 	fr := FingerprintModelResult{Model: platformModel, UpstreamModel: candidateUpstreamModel}
@@ -898,7 +1237,7 @@ func fingerprintListingModelForListing(ctx context.Context, client *http.Client,
 		fp = compareFingerprintForListing(ctx, client, officialVendor, officialKey, officialUpstream,
 			candidate, listing, candidateKey, candidateUpstreamModel, prompt)
 	case wbCredentialOf(listing) != nil:
-		fp.FailReason = "WorkBuddy channel does not support embedding/rerank probing"
+		fp.FailReason = "WorkBuddy channel does not support embedding/rerank/image probing"
 	default:
 		fp = compareCapabilityFingerprint(ctx, client, kind, officialVendor, officialKey, officialUpstream,
 			candidate, candidateKey, candidateUpstreamModel, prompt)
@@ -1042,7 +1381,8 @@ func VerifyListing(ctx context.Context, db *gorm.DB, client *http.Client, limite
 		}
 	}
 	// The key check itself (models + balance) runs without its single paid
-	// probe; every selected model gets its own real max_tokens=1 call below.
+	// probe; every selected model gets its own real capability probe below
+	// (chat max_tokens=1, embedding, rerank or image generation).
 	// WorkBuddy's plugin API has no /models endpoint: the per-model streamed
 	// probes below are the entire callability check.
 	var res VerifyResult
@@ -1070,7 +1410,7 @@ func VerifyListing(ctx context.Context, db *gorm.DB, client *http.Client, limite
 			mr.OK, mr.PromptCacheSupport, mr.LatencyMs, mr.FailReason =
 				out.OK, out.PromptCache, out.LatencyMs, out.FailReason
 			// Certify identity for chat, not just callability: the upstream
-			// must echo the model id the listing claims. Embedding/rerank
+			// must echo the model id the listing claims. Embedding/rerank/image
 			// responses are certified by their protocol shape (and may omit
 			// the echoed model), so the chat-only echo rule is unchanged.
 			if mr.OK && kind == modelProbeKindChat && !sameAdvertisedModel(upstreamByModel[m], out.ServedModel) {
@@ -1130,10 +1470,13 @@ func VerifyListing(ctx context.Context, db *gorm.DB, client *http.Client, limite
 
 	// Fingerprint comparison (fail-closed). Every model that survived the
 	// callability probe must also match the platform's official endpoint: a
-	// model is certified only when BOTH checks pass. A comparison that cannot
-	// run — no official platform key for the origin vendor, an official
-	// transport/status failure, missing usage, a prompt too short to judge —
-	// is a verification failure, not an implicit pass.
+	// model is certified only when BOTH checks pass. Chat/embedding/rerank
+	// compare usage tokens (and protocol shape for the input-only/image
+	// protocols); the image probe is a drawing-shape comparison and never
+	// claims pixel-level identity. A comparison that cannot run — no official
+	// platform key for the origin vendor, an official transport/status
+	// failure, missing required usage, a prompt too short to judge — is a
+	// verification failure, not an implicit pass.
 	//
 	// MP_PLATFORM_KEYS unset means the deployment holds no platform credential
 	// at all: fingerprinting is disabled as a whole and the attempt is
