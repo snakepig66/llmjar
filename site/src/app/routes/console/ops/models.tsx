@@ -17,6 +17,7 @@ import {
   TableHead,
   TableHeaderCell,
   TableRow,
+  Tag,
   useToast,
 } from '@/ui'
 
@@ -41,6 +42,12 @@ import {
 } from '@/features/admin/components'
 import { adminErrorMessage } from '@/features/admin/errors'
 import { defaultEffectiveAt, shanghaiDateTimeToRfc3339 } from '@/features/admin/schemas'
+import {
+  CAPABILITY_KEYS,
+  capabilityLabel,
+  normalizeCapabilities,
+  type CapabilityKey,
+} from '@/features/market/capabilities'
 import { withLogoVersion } from '@/features/market/model-logo'
 import { vendorLabel, vendorLogo } from '@/features/market/vendors'
 import { requireRootRole } from '@/app/routes/console/ops/-root-only'
@@ -89,6 +96,7 @@ interface PoolModelForm {
   cache_read_yuan: string
   per_call_yuan: string
   context_k: string
+  capabilities: CapabilityKey[]
 }
 
 const emptyForm: PoolModelForm = {
@@ -99,6 +107,7 @@ const emptyForm: PoolModelForm = {
   cache_read_yuan: '',
   per_call_yuan: '',
   context_k: '1000',
+  capabilities: [],
 }
 
 function ModelPoolPage() {
@@ -215,6 +224,7 @@ function ModelPoolPage() {
         ? String(model.per_call_price_micro / 1_000_000)
         : '',
       context_k: model.context_length ? String(model.context_length / 1000) : '',
+      capabilities: normalizeCapabilities(model.capabilities),
     })
     setErrors({})
     setSubmitError(null)
@@ -224,6 +234,16 @@ function ModelPoolPage() {
   function update<K extends keyof PoolModelForm>(key: K, value: PoolModelForm[K]) {
     setForm((current) => ({ ...current, [key]: value }))
     setErrors((current) => ({ ...current, [key]: undefined }))
+    setSubmitError(null)
+  }
+
+  function toggleCapability(key: CapabilityKey) {
+    setForm((current) => ({
+      ...current,
+      capabilities: current.capabilities.includes(key)
+        ? current.capabilities.filter((item) => item !== key)
+        : CAPABILITY_KEYS.filter((item) => item === key || current.capabilities.includes(item)),
+    }))
     setSubmitError(null)
   }
 
@@ -299,7 +319,7 @@ function ModelPoolPage() {
         name,
         origin_vendor: origin || base?.origin_vendor || name,
         context_length: contextRaw ? Math.round(Number(contextRaw) * 1000) : 0,
-        capabilities: base?.capabilities ?? [],
+        capabilities: form.capabilities,
         aliases: base?.aliases ?? [],
         verify_prompt: base?.verify_prompt ?? '',
         status: base?.status ?? 'active',
@@ -401,20 +421,24 @@ function ModelPoolPage() {
                   </div>
                 </div>
 
-                <Table minWidth={720}>
+                <Table minWidth={900}>
                   <TableHead>
                     <TableRow interactive={false}>
-                      <TableHeaderCell className="w-[30%]">模型 ID</TableHeaderCell>
-                      <TableHeaderCell className="w-[10%] text-right">上下文</TableHeaderCell>
-                      <TableHeaderCell className="w-[16%] text-right">输入基价</TableHeaderCell>
-                      <TableHeaderCell className="w-[16%] text-right">输出基价</TableHeaderCell>
-                      <TableHeaderCell className="w-[16%] text-right">缓存命中基价</TableHeaderCell>
+                      <TableHeaderCell className="w-[24%]">模型 ID</TableHeaderCell>
+                      <TableHeaderCell className="w-[18%]">
+                        {page.models.columns.capabilities}
+                      </TableHeaderCell>
+                      <TableHeaderCell className="w-[8%] text-right">上下文</TableHeaderCell>
+                      <TableHeaderCell className="w-[13%] text-right">输入基价</TableHeaderCell>
+                      <TableHeaderCell className="w-[13%] text-right">输出基价</TableHeaderCell>
+                      <TableHeaderCell className="w-[12%] text-right">缓存命中基价</TableHeaderCell>
                       <TableHeaderCell numeric className="w-[12%]">操作</TableHeaderCell>
                     </TableRow>
                   </TableHead>
                   <TableBody>
                     {group.rows.map((row) => {
                       const p = latestPriceMap.get(row.name)
+                      const capabilities = normalizeCapabilities(row.capabilities)
                       return (
                         <TableRow key={row.name}>
                           <TableCell>
@@ -424,6 +448,17 @@ function ModelPoolPage() {
                               size="md"
                               className="font-semibold text-ink"
                             />
+                          </TableCell>
+                          <TableCell>
+                            {capabilities.length === 0 ? (
+                              <span className="text-ink-3">{copy.common.none}</span>
+                            ) : (
+                              <div className="flex flex-wrap items-center gap-1">
+                                {capabilities.map((cap) => (
+                                  <Tag key={cap}>{capabilityLabel(cap)}</Tag>
+                                ))}
+                              </div>
+                            )}
                           </TableCell>
                           <TableCell className="text-right font-mono text-meta text-ink-2">
                             {formatContext(row.context_length)}
@@ -589,6 +624,30 @@ function ModelPoolPage() {
                   invalid={Boolean(errors.context_k)}
                   onChange={(e) => update('context_k', e.target.value)}
                 />
+              </Field>
+            </div>
+
+            <div className="mt-4">
+              <Field
+                label={page.models.form.capabilities}
+                hint={page.models.form.capabilitiesHint}
+              >
+                <div className="flex flex-wrap gap-x-4 gap-y-2">
+                  {CAPABILITY_KEYS.map((key) => (
+                    <label
+                      key={key}
+                      className="inline-flex cursor-pointer items-center gap-2 text-body text-ink select-none"
+                    >
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 accent-brand"
+                        checked={form.capabilities.includes(key)}
+                        onChange={() => toggleCapability(key)}
+                      />
+                      {capabilityLabel(key)}
+                    </label>
+                  ))}
+                </div>
               </Field>
             </div>
           </div>

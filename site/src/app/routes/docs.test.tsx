@@ -131,6 +131,7 @@ describe('docs navigation and scroll behavior', () => {
   })
 
   it.each([
+    ['快速开始', '#quickstart'],
     ['重排 / Rerank', '#rerank'],
     ['Playground', '#playground'],
   ])('navigates to %s and updates the hash', async (name, hash) => {
@@ -178,6 +179,38 @@ describe('docs navigation and scroll behavior', () => {
 
     expect(screen.getAllByRole('link', { name: '快速开始' }).length).toBeGreaterThan(0)
     expect(screen.getAllByRole('link', { name: '文本生成' }).length).toBeGreaterThan(0)
+    expect(screen.queryByRole('link', { name: '图像' })).toBeNull()
+  })
+
+  it('documents the Gemini generateContent protocol and its constraints', async () => {
+    renderDocsPage()
+
+    await screen.findByRole('heading', { level: 1, name: '文档' })
+
+    expect(screen.getByText('POST /v1beta/models/{model}:generateContent')).toBeTruthy()
+    expect(screen.getByText(/仅 OpenAI 适配器的在售渠道可服务/)).toBeTruthy()
+    expect(screen.getByText(/hosted tools（如 googleSearch）不会转发到上游/)).toBeTruthy()
+    expect(screen.getByText(/错误响应统一为 OpenAI envelope/)).toBeTruthy()
+    expect(screen.getByText(/embedContent、batchEmbedContents、countTokens 与媒体生成端点/)).toBeTruthy()
+  })
+
+  it('filters docs to the Gemini section from protocol-specific search terms', async () => {
+    renderDocsPage()
+
+    await screen.findByRole('heading', { level: 1, name: '文档' })
+    const searchInput = screen.getByRole('searchbox')
+
+    fireEvent.change(searchInput, { target: { value: 'Gemini' } })
+    expect(screen.getAllByRole('link', { name: '快速开始' }).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('link', { name: '文本生成' }).length).toBeGreaterThan(0)
+    expect(screen.queryByRole('link', { name: '图像' })).toBeNull()
+
+    fireEvent.change(searchInput, { target: { value: 'googleSearch' } })
+    expect(screen.getAllByRole('link', { name: '快速开始' }).length).toBeGreaterThan(0)
+    expect(screen.queryByRole('link', { name: '文本生成' })).toBeNull()
+
+    fireEvent.change(searchInput, { target: { value: ':streamGenerateContent' } })
+    expect(screen.getAllByRole('link', { name: '快速开始' }).length).toBeGreaterThan(0)
     expect(screen.queryByRole('link', { name: '图像' })).toBeNull()
   })
 

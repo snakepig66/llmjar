@@ -19,6 +19,15 @@ describe('adminErrorMessage', () => {
     expect(adminErrorMessage(error)).toBe(errors.conflict)
   })
 
+  it('maps a rejected capability list to the invalid-body wording', () => {
+    const error = new ApiError(
+      400,
+      undefined,
+      'capabilities must be a JSON array of supported tags: text, reasoning, vision',
+    )
+    expect(adminErrorMessage(error)).toBe(errors.invalidBody)
+  })
+
   it('translates subscription plan validation and compliance failures', () => {
     expect(
       adminErrorMessage(

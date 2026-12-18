@@ -934,6 +934,16 @@ console.log(response.choices[0].message.content)
             path: 'POST /v1/rerank',
             body: '候选文档重排序，按输入 tokens 计费。',
           },
+          {
+            name: 'Gemini generateContent',
+            path: 'POST /v1beta/models/{model}:generateContent',
+            body: 'Gemini 原生协议，流式使用 :streamGenerateContent；仅 OpenAI 适配器的在售渠道可服务。',
+          },
+        ],
+        protocolsFootnotes: [
+          'Gemini 协议按上游实际 usage 的输入/输出 tokens 计费；hosted tools（如 googleSearch）不会转发到上游，也不计工具费。',
+          'Gemini 协议的错误响应统一为 OpenAI envelope：{"error":{"message":"...","type":"...","code":"..."}}。',
+          'Gemini 的 embedContent、batchEmbedContents、countTokens 与媒体生成端点不在市场多协议范围内；Embeddings 请使用 /v1/embeddings，Rerank 请使用 /v1/rerank。',
         ],
         code: {
           curl: (baseUrl: string, model: string) =>
@@ -947,7 +957,7 @@ console.log(response.choices[0].message.content)
       text: {
         body: '文本生成走 OpenAI 兼容的 /chat/completions。messages 按 role 传入，temperature、max_tokens 等参数原样透传。',
         multiProtocolNote:
-          '同一 Key 还可以调用 OpenAI Responses（/v1/responses）、Anthropic Messages（/v1/messages）、OpenAI Embeddings（/v1/embeddings）与 Rerank（/v1/rerank）；各协议入口与 Base URL 填法见「快速开始」的多协议接入。',
+          '同一 Key 还可以调用 OpenAI Responses（/v1/responses）、Anthropic Messages（/v1/messages）、OpenAI Embeddings（/v1/embeddings）、Rerank（/v1/rerank）与 Gemini generateContent（/v1beta/models/{model}:generateContent）；各协议入口与 Base URL 填法见「快速开始」的多协议接入。',
         note: '多轮对话把历史消息一并放进 messages；系统提示词用 role: "system"。',
         streamTitle: '流式输出',
         streamBody: '请求体加 "stream": true，响应会以 SSE 逐块返回。curl 需要 -N 关闭输出缓冲；SDK 里直接遍历 stream。',
@@ -4329,6 +4339,7 @@ console.log(response.choices[0].message.content)
           contextPlaceholder: '例如 128000',
           capabilities: '能力标签',
           capabilitiesPlaceholder: '例如 reasoning, tools',
+          capabilitiesHint: '勾选模型真实支持的能力标签；保存时按勾选结果提交，全部取消即清空。',
           aliases: '别名',
           aliasesPlaceholder: '例如 glm5.3, GLM-5.3',
           verifyPrompt: '验真题',

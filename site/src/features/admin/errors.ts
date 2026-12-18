@@ -93,6 +93,7 @@ export function adminErrorMessage(error: unknown): string {
   }
   if (match(raw, ['invalid user id'])) return subscriptionErrors.invalidUser
   if (match(raw, ['invalid request body'])) return errors.invalidBody
+  if (match(raw, ['capabilities must be'])) return errors.invalidBody
   if (match(raw, ['marketplace is not initialized'])) return errors.generic
 
   if (apiError) {

@@ -297,6 +297,7 @@ export function DocsPage() {
         docs.quickstart.protocolsTitle,
         docs.quickstart.protocolsNote,
         ...docs.quickstart.protocols.map((item) => `${item.name} ${item.path} ${item.body}`),
+        ...docs.quickstart.protocolsFootnotes,
       ].join(' '),
       text: [
         docs.sections.text,
@@ -534,6 +535,11 @@ export function DocsPage() {
                     </code>
                     <p className="mt-1 text-meta leading-5 text-ink-3">{item.body}</p>
                   </li>
+                ))}
+              </ul>
+              <ul className="mt-4 list-disc space-y-1 pl-5 text-meta leading-6 text-ink-3">
+                {docs.quickstart.protocolsFootnotes.map((note) => (
+                  <li key={note}>{note}</li>
                 ))}
               </ul>
             </Section>
