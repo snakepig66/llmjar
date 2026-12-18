@@ -28,6 +28,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 )
 
@@ -166,7 +167,11 @@ func sharedPayoutAccountRelations(db *gorm.DB, userID int) ([]RelatedUser, error
 		return nil, fmt.Errorf("marketplace: load seller payout account: %w", err)
 	}
 	own, err := decryptPayoutAccount(seller.PayoutAccount)
-	if err != nil || own == "" {
+	if err != nil {
+		return nil, nil
+	}
+	ownKey, ok := payoutAccountRelationKey(own)
+	if !ok {
 		return nil, nil
 	}
 	var sellers []Seller
@@ -179,7 +184,11 @@ func sharedPayoutAccountRelations(db *gorm.DB, userID int) ([]RelatedUser, error
 	relations := make([]RelatedUser, 0)
 	for i := range sellers {
 		candidate, derr := decryptPayoutAccount(sellers[i].PayoutAccount)
-		if derr != nil || candidate != own {
+		if derr != nil {
+			continue
+		}
+		candidateKey, ok := payoutAccountRelationKey(candidate)
+		if !ok || candidateKey != ownKey {
 			continue
 		}
 		relations = append(relations, RelatedUser{
@@ -189,6 +198,47 @@ func sharedPayoutAccountRelations(db *gorm.DB, userID int) ([]RelatedUser, error
 		})
 	}
 	return relations, nil
+}
+
+// payoutAccountRelationKey returns the destination identity of a decrypted
+// payout account so two sellers can be linked when they bind the same payout
+// destination even if the JSON differs in display fields (name, QR code,
+// ciphertext). Legacy plaintext Alipay rows compare equal to the structured
+// Alipay JSON form, and USDT rows are compared by network + address.
+func payoutAccountRelationKey(plain string) (string, bool) {
+	plain = strings.TrimSpace(plain)
+	if plain == "" {
+		return "", false
+	}
+	if strings.HasPrefix(plain, "{") {
+		var info PayoutAccountInfo
+		if err := common.Unmarshal([]byte(plain), &info); err != nil {
+			return "", false
+		}
+		channel := strings.ToLower(strings.TrimSpace(info.Channel))
+		account := strings.TrimSpace(info.Account)
+		if channel == "" {
+			channel = PayoutChannelAlipay
+		}
+		switch channel {
+		case PayoutChannelUSDT:
+			network := strings.ToLower(strings.TrimSpace(info.Network))
+			if account == "" || network == "" {
+				return "", false
+			}
+			return channel + "|" + network + "|" + account, true
+		case PayoutChannelAlipay, PayoutChannelWechat:
+			if account != "" {
+				return channel + "||" + account, true
+			}
+			if qr := strings.TrimSpace(info.QRCode); qr != "" {
+				return channel + "|qr|" + qr, true
+			}
+		}
+		return "", false
+	}
+	// Legacy plaintext rows store only the Alipay account.
+	return PayoutChannelAlipay + "||" + plain, true
 }
 
 // CheckWithdrawalEligibility is the hard risk gate for a withdrawal: the seller

@@ -57,24 +57,40 @@ func TestFindRelatedUsers(t *testing.T) {
 	require.NoError(t, err)
 	otherAccount, err := encryptPayoutAccount("bob@example.com")
 	require.NoError(t, err)
+	aliceJSON, err := encryptPayoutAccount(`{"channel":"alipay","name":"AliceLegal","account":"alice@example.com"}`)
+	require.NoError(t, err)
+	usdtA, err := encryptPayoutAccount(`{"channel":"usdt","network":"trc20","name":"alice","account":"TRqY4xG7k3oJ9rP2mWvB6cNsH8dF1eZ7qX"}`)
+	require.NoError(t, err)
+	usdtB, err := encryptPayoutAccount(`{"channel":"usdt","network":"trc20","name":"AnotherName","account":"TRqY4xG7k3oJ9rP2mWvB6cNsH8dF1eZ7qX"}`)
+	require.NoError(t, err)
 	sellers := []Seller{
 		{UserID: 101, Status: SellerStatusActive, RealNameStatus: SellerRealNameVerified, AgreementVersion: "v1", PayoutAccount: aliceAccount},
 		{UserID: 105, Status: SellerStatusActive, RealNameStatus: SellerRealNameVerified, AgreementVersion: "v1", PayoutAccount: sameAccount},
 		{UserID: 106, Status: SellerStatusActive, RealNameStatus: SellerRealNameVerified, AgreementVersion: "v1", PayoutAccount: otherAccount},
+		{UserID: 107, Status: SellerStatusActive, RealNameStatus: SellerRealNameVerified, AgreementVersion: "v1", PayoutAccount: aliceJSON},
+		{UserID: 108, Status: SellerStatusActive, RealNameStatus: SellerRealNameVerified, AgreementVersion: "v1", PayoutAccount: usdtA},
+		{UserID: 109, Status: SellerStatusActive, RealNameStatus: SellerRealNameVerified, AgreementVersion: "v1", PayoutAccount: usdtB},
 	}
 	require.NoError(t, db.Create(&sellers).Error)
 
 	related, err := FindRelatedUsers(db, 101)
 	require.NoError(t, err)
-	require.Len(t, related, 2)
+	require.Len(t, related, 3)
 
 	assert.Equal(t, RelatedUser{UserID: 102, RelationType: RiskRelationSameIP, Value: "203.0.113.10"}, related[0])
 	assert.Equal(t, RelatedUser{UserID: 105, RelationType: RiskRelationSamePayoutAccount, Value: "al***om"}, related[1])
+	assert.Equal(t, RelatedUser{UserID: 107, RelationType: RiskRelationSamePayoutAccount, Value: "al***om"}, related[2])
 	for _, relation := range related {
 		assert.NotEqual(t, int64(101), relation.UserID, "the queried user is never related to itself")
 		assert.NotEqual(t, int64(104), relation.UserID, "a private LAN address is not identity evidence")
 		assert.NotEqual(t, int64(106), relation.UserID, "a different payout account is unrelated")
 	}
+
+	usdtRelated, err := FindRelatedUsers(db, 108)
+	require.NoError(t, err)
+	assert.Equal(t, []RelatedUser{
+		{UserID: 109, RelationType: RiskRelationSamePayoutAccount, Value: "TR***qX"},
+	}, usdtRelated)
 }
 
 // TestCheckWithdrawalEligibility covers the hard withdrawal gate.
