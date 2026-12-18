@@ -345,6 +345,32 @@ export async function deleteKey(tokenId: number): Promise<void> {
 }
 
 /**
+ * POST /token/batch — deletes the caller's selected tokens and returns the
+ * number of rows actually removed. The request only carries numeric ids.
+ */
+export async function deleteKeysBatch(ids: number[]): Promise<number> {
+  const count = await api.post<number>('/token/batch', { ids })
+  return typeof count === 'number' ? count : 0
+}
+
+/**
+ * POST /token/batch/keys — reveals the full keys for the caller's selected
+ * tokens (backend caps the batch at 100 and audits the access). The returned
+ * map is keyed by token id; callers must keep it in memory only and never log,
+ * persist or put it in a URL.
+ */
+export async function revealTokenKeysBatch(ids: number[]): Promise<Record<number, string>> {
+  const payload = await api.post<{ keys?: Record<string, string> }>('/token/batch/keys', {
+    ids,
+  })
+  const keys: Record<number, string> = {}
+  for (const [id, key] of Object.entries(payload?.keys ?? {})) {
+    if (typeof key === 'string' && key) keys[Number(id)] = key
+  }
+  return keys
+}
+
+/**
  * PUT /token/ — writes the whole token row back through new-api's own update
  * endpoint. Callers pass the complete `TokenRecord` so name, expiry, quota,
  * group and every other field are preserved; only the edited fields differ.

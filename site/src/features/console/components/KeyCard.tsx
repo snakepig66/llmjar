@@ -57,9 +57,17 @@ export function maskKey(key: string): string {
 
 export interface KeyCardProps {
   item: ConsoleKey
+  /** Selected state when the list supports batch operations. */
+  selected?: boolean
+  /** When provided, renders the per-key selection checkbox. */
+  onSelectedChange?: (selected: boolean) => void
 }
 
-export function KeyCard({ item }: { item: ConsoleKey }) {
+export function KeyCard({
+  item,
+  selected = false,
+  onSelectedChange,
+}: KeyCardProps) {
   const { token, pref } = item
   const toast = useToast()
   const queryClient = useQueryClient()
@@ -230,6 +238,7 @@ export function KeyCard({ item }: { item: ConsoleKey }) {
         className={cn(
           'group relative flex flex-col justify-between rounded-xl border border-line bg-surface p-5 shadow-xs transition-all duration-200 hover:border-line-strong hover:shadow-sm',
           expired && 'opacity-60 bg-surface/60',
+          selected && 'border-brand/50',
         )}
       >
         <div className="space-y-3.5">
@@ -237,6 +246,15 @@ export function KeyCard({ item }: { item: ConsoleKey }) {
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
+                {onSelectedChange ? (
+                  <input
+                    type="checkbox"
+                    aria-label={page.batch.selectKey(token.name || shared.none)}
+                    checked={selected}
+                    onChange={(event) => onSelectedChange(event.target.checked)}
+                    className="h-4 w-4 shrink-0 accent-brand"
+                  />
+                ) : null}
                 <Link
                   to="/console/keys/$id"
                   params={{ id: String(token.id) }}

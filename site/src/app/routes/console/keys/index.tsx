@@ -15,6 +15,7 @@ import { consoleKeysQuery } from '@/features/console/api'
 import { CreateKeyDialog } from '@/features/console/components/CreateKeyDialog'
 import { ErrorBlock, PageSkeleton } from '@/features/console/components/DataState'
 import { KeyCard } from '@/features/console/components/KeyCard'
+import { KeysBatchBar } from '@/features/console/components/KeysBatchBar'
 import { Notice } from '@/features/console/components/form'
 import { soonestExpiringKey } from '@/features/console/key-expiry'
 import { currentBaseUrl } from '@/features/market/url'
@@ -39,6 +40,7 @@ export function KeysPage() {
   const navigate = useNavigate()
   const { create } = Route.useSearch()
   const [wizardOpen, setWizardOpen] = useState(false)
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<number>>(() => new Set<number>())
 
   useEffect(() => {
     if (create !== 1) return
@@ -47,12 +49,33 @@ export function KeysPage() {
     void navigate({ to: '/console/keys', search: {}, replace: true })
   }, [create, navigate])
 
+  // A single-row delete or a refresh can remove tokens; drop stale ids so the
+  // batch toolbar only ever acts on rows the list still shows.
+  useEffect(() => {
+    if (!keys.data) return
+    setSelectedIds((current) => {
+      if (current.size === 0) return current
+      const available = new Set(keys.data.map((item) => item.token.id))
+      const next = new Set([...current].filter((id) => available.has(id)))
+      return next.size === current.size ? current : next
+    })
+  }, [keys.data])
+
   function handleCreated() {
     void queryClient.invalidateQueries({ queryKey: ['console', 'keys'] })
   }
 
   function openDetail(tokenId: number) {
     void navigate({ to: '/console/keys/$id', params: { id: String(tokenId) } })
+  }
+
+  function toggleSelected(id: number, next: boolean) {
+    setSelectedIds((current) => {
+      const set = new Set(current)
+      if (next) set.add(id)
+      else set.delete(id)
+      return set
+    })
   }
 
   const expiring = keys.data ? soonestExpiringKey(keys.data) : null
@@ -111,9 +134,20 @@ export function KeysPage() {
             </Notice>
           ) : null}
 
-          <div className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+          <KeysBatchBar
+            items={keys.data}
+            selectedIds={selectedIds}
+            onSelectionChange={setSelectedIds}
+          />
+
+          <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
             {keys.data.map((item) => (
-              <KeyCard key={item.token.id} item={item} />
+              <KeyCard
+                key={item.token.id}
+                item={item}
+                selected={selectedIds.has(item.token.id)}
+                onSelectedChange={(next) => toggleSelected(item.token.id, next)}
+              />
             ))}
           </div>
         </>

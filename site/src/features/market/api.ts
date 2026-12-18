@@ -252,6 +252,12 @@ export interface PlazaModel {
   prices: PlazaModelTierPrices
   /** Model pool base (official) price before the plaza multiplier, when priced. */
   base_prices?: PlazaModelTierPrices
+  /**
+   * Per-call price in 微元/次 with the plaza multiplier applied. Present only
+   * for per-call models; `prices` is the zero object and `base_prices` is
+   * omitted for them.
+   */
+  per_call_price_micro?: number
   /** 1h/24h/7d reliability; absent when the model has no request history. */
   metrics?: SquareMetrics
 }

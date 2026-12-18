@@ -6,7 +6,6 @@ import { copy } from '@/copy'
 import { capabilitiesOf, capabilityLabel } from '@/features/market/capabilities'
 import { plazaModelsQuery, type PlazaModel } from '@/features/market/api'
 import { QueryError } from '@/features/market/query-error'
-import { ApiError } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import {
   Button,
@@ -15,16 +14,17 @@ import {
   PageHeader,
   Select,
   Skeleton,
+  Switch,
   Tag,
 } from '@/ui'
 
-import { postPlaygroundChat, type PlaygroundMessage } from './api'
+import { usePlaygroundChat } from './use-playground-chat'
 
 const page = copy.pages.playground
 
 /**
- * The playground only calls /pg/chat/completions, so embedding/rerank-only
- * plaza models are not offered. Models without capability metadata stay listed
+ * The playground calls /pg/chat/completions, so embedding/rerank-only plaza
+ * models are not offered. Models without capability metadata stay listed
  * (the backend may predate tags), and any chat-capable model is kept.
  */
 function chatModelsOf(items: PlazaModel[]): PlazaModel[] {
@@ -42,11 +42,9 @@ function selectedModelOf(items: PlazaModel[], preferred: string): string {
 
 export function PlaygroundPage() {
   const models = useQuery(plazaModelsQuery())
+  const chat = usePlaygroundChat()
   const [model, setModel] = useState('')
-  const [messages, setMessages] = useState<PlaygroundMessage[]>([])
-  const [input, setInput] = useState('')
-  const [sending, setSending] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [streaming, setStreaming] = useState(true)
 
   const items = chatModelsOf(models.data ?? [])
   const selectedModel = selectedModelOf(items, model)
@@ -55,37 +53,12 @@ export function PlaygroundPage() {
     ? capabilitiesOf(selectedMeta.model, selectedMeta.capabilities)
     : []
 
-  async function send() {
-    const text = input.trim()
-    if (!text || sending) return
-    if (!selectedModel) {
-      setError(page.missingModel)
-      return
-    }
-    const next: PlaygroundMessage[] = [...messages, { role: 'user', content: text }]
-    setMessages(next)
-    setInput('')
-    setSending(true)
-    setError(null)
-    try {
-      const reply = await postPlaygroundChat(selectedModel, next)
-      setMessages((previous) => [...previous, { role: 'assistant', content: reply }])
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message || page.failed : page.failed)
-    } finally {
-      setSending(false)
-    }
-  }
-
   function clearConversation() {
-    setMessages([])
-    setError(null)
+    chat.clear()
   }
 
   function startNewConversation() {
-    setMessages([])
-    setInput('')
-    setError(null)
+    chat.reset()
     setModel('')
   }
 
@@ -95,7 +68,7 @@ export function PlaygroundPage() {
         title={page.title}
         lead={page.lead}
         actions={
-          <Button variant="secondary" onClick={startNewConversation} disabled={sending}>
+          <Button variant="secondary" onClick={startNewConversation}>
             {page.newChat}
           </Button>
         }
@@ -142,9 +115,9 @@ export function PlaygroundPage() {
               value={selectedModel}
               onChange={(event) => {
                 setModel(event.target.value)
-                setError(null)
+                chat.clearError()
               }}
-              disabled={sending}
+              disabled={chat.sending}
               placeholder={page.modelPlaceholder}
               options={items.map((item) => ({ value: item.model, label: item.model }))}
             />
@@ -157,6 +130,20 @@ export function PlaygroundPage() {
               ))}
             </div>
           ) : null}
+
+          <div className="border-t border-line pt-4">
+            <Switch
+              id="playground-streaming"
+              checked={streaming}
+              onCheckedChange={(next) => {
+                setStreaming(next)
+                chat.clearError()
+              }}
+              disabled={chat.sending}
+              label={page.streamingLabel}
+              description={page.streamingHint}
+            />
+          </div>
 
           <div className="border-t border-line pt-4">
             <h3 className="text-meta font-medium text-ink">{page.billingTitle}</h3>
@@ -178,7 +165,7 @@ export function PlaygroundPage() {
             <Button
               variant="ghost"
               size="sm"
-              disabled={sending || messages.length === 0}
+              disabled={!chat.sending && chat.messages.length === 0}
               onClick={clearConversation}
             >
               {page.clear}
@@ -186,7 +173,7 @@ export function PlaygroundPage() {
           </div>
 
           <div className="mt-4 flex-1 space-y-3" aria-live="polite">
-            {messages.length === 0 && !sending ? (
+            {chat.messages.length === 0 && !chat.sending ? (
               <div className="glass-inset px-4 py-6">
                 <p className="text-title font-semibold text-ink">{page.emptyTitle}</p>
                 <p className="mt-2 max-w-xl text-meta leading-6 text-ink-3">
@@ -194,43 +181,59 @@ export function PlaygroundPage() {
                 </p>
               </div>
             ) : (
-              messages.map((message, index) => (
-                <div
-                  key={`${message.role}-${index}`}
-                  className={cn(
-                    'rounded-lg px-3.5 py-3',
-                    message.role === 'user'
-                      ? 'ml-auto max-w-[85%] bg-brand-soft/60'
-                      : 'max-w-[92%] border border-line bg-surface',
-                  )}
-                >
-                  <div className="text-caption text-ink-3">
-                    {message.role === 'user' ? page.you : selectedModel}
+              <>
+                {chat.messages.map((message, index) => (
+                  <div
+                    key={`${message.role}-${index}`}
+                    className={cn(
+                      'rounded-lg px-3.5 py-3',
+                      message.role === 'user'
+                        ? 'ml-auto max-w-[85%] bg-brand-soft/60'
+                        : 'max-w-[92%] border border-line bg-surface',
+                    )}
+                  >
+                    <div className="text-caption text-ink-3">
+                      {message.role === 'user' ? page.you : selectedModel}
+                    </div>
+                    <div className="mt-1 whitespace-pre-wrap break-words text-body leading-6 text-ink">
+                      {message.content}
+                    </div>
                   </div>
-                  <div className="mt-1 whitespace-pre-wrap break-words text-body leading-6 text-ink">
-                    {message.content}
-                  </div>
-                </div>
-              ))
-            )}
+                ))}
 
-            {sending ? (
-              <div
-                role="status"
-                className="max-w-[92%] rounded-lg border border-line bg-surface px-3.5 py-3"
-              >
-                <div className="text-caption text-ink-3">{selectedModel}</div>
-                <p className="mt-1 text-meta text-ink-3">{page.generating}</p>
-              </div>
-            ) : null}
+                {chat.sending ? (
+                  <div
+                    role="status"
+                    aria-busy="true"
+                    className="max-w-[92%] rounded-lg border border-line bg-surface px-3.5 py-3"
+                  >
+                    <div className="flex items-center justify-between gap-3 text-caption text-ink-3">
+                      <span>{selectedModel}</span>
+                      {chat.draft ? <span>{page.streamingStatus}</span> : null}
+                    </div>
+                    {chat.draft ? (
+                      <div className="mt-1 whitespace-pre-wrap break-words text-body leading-6 text-ink">
+                        {chat.draft}
+                        <span
+                          aria-hidden="true"
+                          className="ml-0.5 inline-block h-4 w-1.5 animate-pulse bg-brand/70 align-middle"
+                        />
+                      </div>
+                    ) : (
+                      <p className="mt-1 text-meta text-ink-3">{page.generating}</p>
+                    )}
+                  </div>
+                ) : null}
+              </>
+            )}
           </div>
 
-          {error ? (
+          {chat.error ? (
             <p
               role="alert"
               className="mt-3 rounded-md bg-danger/10 px-3 py-2 text-meta leading-5 text-danger"
             >
-              {error}
+              {chat.error}
             </p>
           ) : null}
 
@@ -238,30 +241,40 @@ export function PlaygroundPage() {
             className="mt-4 flex flex-col gap-2 border-t border-line pt-4 sm:flex-row sm:items-end"
             onSubmit={(event) => {
               event.preventDefault()
-              void send()
+              void chat.send(selectedModel, streaming)
             }}
           >
             <textarea
               aria-label={page.inputAria}
               rows={2}
-              value={input}
+              value={chat.input}
               placeholder={page.inputPlaceholder}
-              onChange={(event) => setInput(event.target.value)}
+              onChange={(event) => chat.setInput(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === 'Enter' && !event.shiftKey) {
                   event.preventDefault()
-                  void send()
+                  void chat.send(selectedModel, streaming)
                 }
               }}
               className="min-h-[52px] flex-1 resize-none rounded-md border border-line-strong bg-surface/85 px-3 py-2 text-body leading-6 text-ink placeholder:text-ink-3 focus:border-brand/60 focus:bg-surface focus:outline-none focus:ring-[3px] focus:ring-brand/20"
             />
+            {chat.sending ? (
+              <Button
+                type="button"
+                variant="secondary"
+                className="shrink-0"
+                onClick={chat.stop}
+              >
+                {page.stop}
+              </Button>
+            ) : null}
             <Button
               type="submit"
               className="shrink-0"
-              loading={sending}
-              disabled={!input.trim() || sending || !selectedModel}
+              loading={chat.sending}
+              disabled={!chat.input.trim() || chat.sending || !selectedModel}
             >
-              {sending ? page.sending : page.send}
+              {chat.sending ? page.sending : page.send}
             </Button>
           </form>
         </section>
