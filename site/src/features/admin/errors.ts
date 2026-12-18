@@ -11,6 +11,7 @@ import { ApiError } from '@/lib/api'
 const errors = copy.pages.adminCommon.errors
 const subscriptionErrors = copy.pages.adminSubscriptions.errors
 const oauthErrors = copy.pages.adminOAuth.form.errors
+const noticeErrors = copy.pages.adminNotices.errors
 const CJK = /[\u4e00-\u9fff]/
 
 function match(raw: string, needles: string[]): boolean {
@@ -62,6 +63,30 @@ export function adminErrorMessage(error: unknown): string {
   if (match(raw, ['review not found'])) return errors.reviewNotFound
   if (match(raw, ['invalid review id'])) return errors.reviewInvalidId
   if (match(raw, ['status must be visible or hidden'])) return errors.reviewStatusInvalid
+  if (match(raw, ['notice not found', 'system notice not found'])) return noticeErrors.notFound
+  if (match(raw, ['invalid notice id'])) return errors.invalidBody
+  if (
+    match(raw, [
+      'notice content is required',
+      'notice content cannot be empty',
+      'content is required',
+      'content cannot be empty',
+    ])
+  ) {
+    return noticeErrors.contentRequired
+  }
+  if (
+    match(raw, [
+      'notice content is too long',
+      'content is too long',
+      'content exceeds',
+      'content must not exceed',
+      'content is longer than',
+    ])
+  ) {
+    return noticeErrors.contentTooLong
+  }
+  if (match(raw, ['is_pinned is required'])) return errors.invalidBody
   if (match(raw, ['subscription plan title cannot be empty'])) {
     return subscriptionErrors.titleRequired
   }

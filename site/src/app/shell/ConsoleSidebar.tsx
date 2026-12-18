@@ -360,6 +360,17 @@ export function getConsoleNavIcon(to: string): ReactNode {
         </svg>
       )
 
+    case '/console/ops/notices':
+      // 系统公告: megaphone
+      return (
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M3 8.2v3.6l3 .6V7.6l-3 .6Z" />
+          <path d="M6 7.6 15.5 4v12L6 12.4" />
+          <path d="M8 12.7v3.1a1.2 1.2 0 0 0 2.3.4l1-2.5" />
+          <path d="M17.5 8.5v3" />
+        </svg>
+      )
+
     default:
       return null
   }

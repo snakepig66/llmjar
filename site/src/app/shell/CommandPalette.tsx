@@ -28,6 +28,7 @@ const PUBLIC_ITEMS: PaletteItem[] = [
   { id: 'pub-models', group: '页面', label: copy.nav.models, hint: '全网模型价格与渠道对比', keywords: '广场 plaza', to: '/models' },
   { id: 'pub-playground', group: '页面', label: copy.nav.playground, hint: '多轮对话调试官方在售模型', keywords: 'playground chat 对话 调试 试用', to: '/playground' },
   { id: 'pub-leader', group: '页面', label: copy.nav.leaderboard, hint: '调用量与响应排行', to: '/leaderboard' },
+  { id: 'pub-notices', group: '页面', label: copy.footer.notices, hint: '平台维护、规则调整与重要通知', keywords: 'notices 公告 通知 维护', to: '/notices' },
   { id: 'pub-docs', group: '页面', label: copy.nav.docs, hint: 'SDK、接口协议与计费规则', to: '/docs' },
   { id: 'pub-about', group: '页面', label: copy.footer.trust, hint: '验真、巡检、零扣费与 T+7 结算机制', keywords: 'about 安全 验真', to: '/about' },
   { id: 'pub-share', group: '页面', label: copy.nav.seller, hint: '共享闲置算力额度赚取收益', to: '/share' },

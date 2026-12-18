@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 
 import { copy } from '@/copy'
 import { publicLiveStatsQuery } from '@/features/market/api'
+import { UnreadPinnedBanner } from '@/features/notices/UnreadPinnedBanner'
 import { AnnouncementBanner } from '@/features/notifications/AnnouncementBanner'
 import { NotificationBell } from '@/features/notifications/NotificationBell'
 import { logout, useAuth } from '@/lib/auth'
@@ -13,7 +14,15 @@ import { Button, Logo, buttonClasses } from '@/ui'
 import { CommandPalette, useCommandPaletteShortcut } from './CommandPalette'
 import { ThemeToggle } from './ThemeToggle'
 
-type NavTo = '/' | '/models' | '/playground' | '/docs' | '/leaderboard' | '/share' | '/console'
+type NavTo =
+  | '/'
+  | '/models'
+  | '/playground'
+  | '/docs'
+  | '/leaderboard'
+  | '/notices'
+  | '/share'
+  | '/console'
 
 interface NavItemDef {
   to: NavTo
@@ -29,6 +38,7 @@ const navItems: NavItemDef[] = [
   { to: '/models', label: copy.nav.models, official: false },
   { to: '/playground', label: copy.nav.playground },
   { to: '/leaderboard', label: copy.nav.leaderboard },
+  { to: '/notices', label: copy.nav.notices },
   { to: '/docs', label: copy.nav.docs },
   { to: '/share', label: copy.nav.seller },
 ]
@@ -180,6 +190,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <div className="min-h-dvh bg-bg-subtle">
         <CommandPalette open={palette.open} onOpenChange={palette.setOpen} />
         <AnnouncementBanner />
+        <UnreadPinnedBanner />
         {children}
       </div>
     )
@@ -340,6 +351,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       </header>
 
       <AnnouncementBanner />
+      <UnreadPinnedBanner />
 
       <main className="flex-1 overflow-x-clip">{children}</main>
 
@@ -351,6 +363,9 @@ export function AppShell({ children }: { children: ReactNode }) {
             {icp ? <span>{copy.footer.icp}</span> : null}
           </div>
           <div className="flex items-center gap-5">
+            <Link to="/notices" className="text-ink-2 transition-colors hover:text-ink">
+              {copy.footer.notices}
+            </Link>
             <Link to="/about" className="text-ink-2 transition-colors hover:text-ink">
               {copy.footer.trust}
             </Link>

@@ -8,6 +8,7 @@ import { adminErrorMessage } from './errors'
 const errors = copy.pages.adminCommon.errors
 const subscriptionErrors = copy.pages.adminSubscriptions.errors
 const oauthErrors = copy.pages.adminOAuth.form.errors
+const noticeErrors = copy.pages.adminNotices.errors
 
 describe('adminErrorMessage', () => {
   it('explains a model that is still referenced by a channel model', () => {
@@ -104,5 +105,22 @@ describe('adminErrorMessage', () => {
         new ApiError(400, undefined, 'access_policy must be valid JSON'),
       ),
     ).toBe(oauthErrors.accessPolicyInvalid)
+  })
+
+  it('translates system notice validation and lookup failures', () => {
+    expect(
+      adminErrorMessage(new ApiError(400, undefined, 'Notice content is required')),
+    ).toBe(noticeErrors.contentRequired)
+    expect(
+      adminErrorMessage(
+        new ApiError(400, undefined, 'Notice content must not exceed 5000 characters'),
+      ),
+    ).toBe(noticeErrors.contentTooLong)
+    expect(adminErrorMessage(new ApiError(404, undefined, 'Notice not found'))).toBe(
+      noticeErrors.notFound,
+    )
+    expect(adminErrorMessage(new ApiError(400, undefined, 'Invalid notice ID'))).toBe(
+      errors.invalidBody,
+    )
   })
 })

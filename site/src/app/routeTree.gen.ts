@@ -18,6 +18,7 @@ import { Route as DocsRouteImport } from './routes/docs'
 import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
 import { Route as LeaderboardRouteImport } from './routes/leaderboard'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as NoticesRouteImport } from './routes/notices'
 import { Route as PlaygroundRouteImport } from './routes/playground'
 import { Route as PlazaRouteImport } from './routes/plaza'
 import { Route as PrivacyRouteImport } from './routes/privacy'
@@ -64,6 +65,7 @@ import { Route as ConsoleOpsLiveRouteImport } from './routes/console/ops/live'
 import { Route as ConsoleOpsLogsRouteImport } from './routes/console/ops/logs'
 import { Route as ConsoleOpsMetricsRouteImport } from './routes/console/ops/metrics'
 import { Route as ConsoleOpsModelsRouteImport } from './routes/console/ops/models'
+import { Route as ConsoleOpsNoticesRouteImport } from './routes/console/ops/notices'
 import { Route as ConsoleOpsOauthProvidersRouteImport } from './routes/console/ops/oauth-providers'
 import { Route as ConsoleOpsPayloadLogsRouteImport } from './routes/console/ops/payload-logs'
 import { Route as ConsoleOpsPlazaRouteImport } from './routes/console/ops/plaza'
@@ -131,6 +133,11 @@ const LeaderboardRoute = LeaderboardRouteImport.update({
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
   path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const NoticesRoute = NoticesRouteImport.update({
+  id: '/notices',
+  path: '/notices',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PlaygroundRoute = PlaygroundRouteImport.update({
@@ -363,6 +370,11 @@ const ConsoleOpsModelsRoute = ConsoleOpsModelsRouteImport.update({
   path: '/models',
   getParentRoute: () => ConsoleOpsRoute,
 } as any)
+const ConsoleOpsNoticesRoute = ConsoleOpsNoticesRouteImport.update({
+  id: '/notices',
+  path: '/notices',
+  getParentRoute: () => ConsoleOpsRoute,
+} as any)
 const ConsoleOpsOauthProvidersRoute =
   ConsoleOpsOauthProvidersRouteImport.update({
     id: '/oauth-providers',
@@ -493,6 +505,7 @@ export interface FileRoutesByFullPath {
   '/forgot-password': typeof ForgotPasswordRoute
   '/leaderboard': typeof LeaderboardRoute
   '/login': typeof LoginRoute
+  '/notices': typeof NoticesRoute
   '/playground': typeof PlaygroundRoute
   '/plaza': typeof PlazaRoute
   '/privacy': typeof PrivacyRoute
@@ -535,6 +548,7 @@ export interface FileRoutesByFullPath {
   '/console/ops/logs': typeof ConsoleOpsLogsRoute
   '/console/ops/metrics': typeof ConsoleOpsMetricsRoute
   '/console/ops/models': typeof ConsoleOpsModelsRoute
+  '/console/ops/notices': typeof ConsoleOpsNoticesRoute
   '/console/ops/oauth-providers': typeof ConsoleOpsOauthProvidersRoute
   '/console/ops/payload-logs': typeof ConsoleOpsPayloadLogsRoute
   '/console/ops/plaza': typeof ConsoleOpsPlazaRoute
@@ -571,6 +585,7 @@ export interface FileRoutesByTo {
   '/forgot-password': typeof ForgotPasswordRoute
   '/leaderboard': typeof LeaderboardRoute
   '/login': typeof LoginRoute
+  '/notices': typeof NoticesRoute
   '/playground': typeof PlaygroundRoute
   '/plaza': typeof PlazaRoute
   '/privacy': typeof PrivacyRoute
@@ -610,6 +625,7 @@ export interface FileRoutesByTo {
   '/console/ops/logs': typeof ConsoleOpsLogsRoute
   '/console/ops/metrics': typeof ConsoleOpsMetricsRoute
   '/console/ops/models': typeof ConsoleOpsModelsRoute
+  '/console/ops/notices': typeof ConsoleOpsNoticesRoute
   '/console/ops/oauth-providers': typeof ConsoleOpsOauthProvidersRoute
   '/console/ops/payload-logs': typeof ConsoleOpsPayloadLogsRoute
   '/console/ops/plaza': typeof ConsoleOpsPlazaRoute
@@ -646,6 +662,7 @@ export interface FileRoutesById {
   '/forgot-password': typeof ForgotPasswordRoute
   '/leaderboard': typeof LeaderboardRoute
   '/login': typeof LoginRoute
+  '/notices': typeof NoticesRoute
   '/playground': typeof PlaygroundRoute
   '/plaza': typeof PlazaRoute
   '/privacy': typeof PrivacyRoute
@@ -688,6 +705,7 @@ export interface FileRoutesById {
   '/console/ops/logs': typeof ConsoleOpsLogsRoute
   '/console/ops/metrics': typeof ConsoleOpsMetricsRoute
   '/console/ops/models': typeof ConsoleOpsModelsRoute
+  '/console/ops/notices': typeof ConsoleOpsNoticesRoute
   '/console/ops/oauth-providers': typeof ConsoleOpsOauthProvidersRoute
   '/console/ops/payload-logs': typeof ConsoleOpsPayloadLogsRoute
   '/console/ops/plaza': typeof ConsoleOpsPlazaRoute
@@ -728,6 +746,7 @@ export interface FileRouteTypes {
     | '/forgot-password'
     | '/leaderboard'
     | '/login'
+    | '/notices'
     | '/playground'
     | '/plaza'
     | '/privacy'
@@ -770,6 +789,7 @@ export interface FileRouteTypes {
     | '/console/ops/logs'
     | '/console/ops/metrics'
     | '/console/ops/models'
+    | '/console/ops/notices'
     | '/console/ops/oauth-providers'
     | '/console/ops/payload-logs'
     | '/console/ops/plaza'
@@ -806,6 +826,7 @@ export interface FileRouteTypes {
     | '/forgot-password'
     | '/leaderboard'
     | '/login'
+    | '/notices'
     | '/playground'
     | '/plaza'
     | '/privacy'
@@ -845,6 +866,7 @@ export interface FileRouteTypes {
     | '/console/ops/logs'
     | '/console/ops/metrics'
     | '/console/ops/models'
+    | '/console/ops/notices'
     | '/console/ops/oauth-providers'
     | '/console/ops/payload-logs'
     | '/console/ops/plaza'
@@ -880,6 +902,7 @@ export interface FileRouteTypes {
     | '/forgot-password'
     | '/leaderboard'
     | '/login'
+    | '/notices'
     | '/playground'
     | '/plaza'
     | '/privacy'
@@ -922,6 +945,7 @@ export interface FileRouteTypes {
     | '/console/ops/logs'
     | '/console/ops/metrics'
     | '/console/ops/models'
+    | '/console/ops/notices'
     | '/console/ops/oauth-providers'
     | '/console/ops/payload-logs'
     | '/console/ops/plaza'
@@ -961,6 +985,7 @@ export interface RootRouteChildren {
   ForgotPasswordRoute: typeof ForgotPasswordRoute
   LeaderboardRoute: typeof LeaderboardRoute
   LoginRoute: typeof LoginRoute
+  NoticesRoute: typeof NoticesRoute
   PlaygroundRoute: typeof PlaygroundRoute
   PlazaRoute: typeof PlazaRoute
   PrivacyRoute: typeof PrivacyRoute
@@ -1038,6 +1063,13 @@ declare module '@tanstack/react-router' {
       path: '/login'
       fullPath: '/login'
       preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/notices': {
+      id: '/notices'
+      path: '/notices'
+      fullPath: '/notices'
+      preLoaderRoute: typeof NoticesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/playground': {
@@ -1362,6 +1394,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ConsoleOpsModelsRouteImport
       parentRoute: typeof ConsoleOpsRoute
     }
+    '/console/ops/notices': {
+      id: '/console/ops/notices'
+      path: '/notices'
+      fullPath: '/console/ops/notices'
+      preLoaderRoute: typeof ConsoleOpsNoticesRouteImport
+      parentRoute: typeof ConsoleOpsRoute
+    }
     '/console/ops/oauth-providers': {
       id: '/console/ops/oauth-providers'
       path: '/oauth-providers'
@@ -1633,6 +1672,7 @@ interface ConsoleOpsRouteChildren {
   ConsoleOpsLogsRoute: typeof ConsoleOpsLogsRoute
   ConsoleOpsMetricsRoute: typeof ConsoleOpsMetricsRoute
   ConsoleOpsModelsRoute: typeof ConsoleOpsModelsRoute
+  ConsoleOpsNoticesRoute: typeof ConsoleOpsNoticesRoute
   ConsoleOpsOauthProvidersRoute: typeof ConsoleOpsOauthProvidersRoute
   ConsoleOpsPayloadLogsRoute: typeof ConsoleOpsPayloadLogsRoute
   ConsoleOpsPlazaRoute: typeof ConsoleOpsPlazaRoute
@@ -1658,6 +1698,7 @@ const ConsoleOpsRouteChildren: ConsoleOpsRouteChildren = {
   ConsoleOpsLogsRoute: ConsoleOpsLogsRoute,
   ConsoleOpsMetricsRoute: ConsoleOpsMetricsRoute,
   ConsoleOpsModelsRoute: ConsoleOpsModelsRoute,
+  ConsoleOpsNoticesRoute: ConsoleOpsNoticesRoute,
   ConsoleOpsOauthProvidersRoute: ConsoleOpsOauthProvidersRoute,
   ConsoleOpsPayloadLogsRoute: ConsoleOpsPayloadLogsRoute,
   ConsoleOpsPlazaRoute: ConsoleOpsPlazaRoute,
@@ -1734,6 +1775,7 @@ const rootRouteChildren: RootRouteChildren = {
   ForgotPasswordRoute: ForgotPasswordRoute,
   LeaderboardRoute: LeaderboardRoute,
   LoginRoute: LoginRoute,
+  NoticesRoute: NoticesRoute,
   PlaygroundRoute: PlaygroundRoute,
   PlazaRoute: PlazaRoute,
   PrivacyRoute: PrivacyRoute,

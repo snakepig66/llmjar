@@ -81,6 +81,7 @@ export function consoleGroups({
                     { to: '/console/ops/plaza', label: '广场上架' },
                     { to: '/console/ops/review', label: '审核与风控' },
                     { to: '/console/ops/reviews', label: copy.pages.adminCommon.nav.reviews },
+                    { to: '/console/ops/notices', label: copy.pages.adminCommon.nav.notices },
                     { to: '/console/ops/tools', label: '团体工具' },
                     { to: '/console/ops/settings', label: '系统设置' },
                     { to: '/console/ops/task-plugins', label: '任务插件' },

@@ -20,6 +20,7 @@ export const copy = {
     playground: 'Playground',
     docs: '文档',
     leaderboard: '排行榜',
+    notices: '公告',
     seller: '分享额度',
     console: '控制台',
     admin: '运营后台',
@@ -56,6 +57,16 @@ export const copy = {
     badge: '公告',
     close: '关闭公告',
     more: '查看详情',
+  },
+
+  pinnedNotices: {
+    region: '未读置顶公告',
+    badge: '置顶公告',
+    acknowledge: '知道了',
+    close: '关闭置顶公告',
+    markReadFailed: '标记已读失败，请重试。',
+    more: '查看全部公告',
+    moreCount: (count: number) => `还有 ${count} 条未读置顶公告`,
   },
   actions: {
     browseModels: '浏览模型',
@@ -138,6 +149,7 @@ export const copy = {
     terms: '用户协议',
     privacy: '隐私政策',
     trust: '信任机制',
+    notices: '系统公告',
     note: '充值余额不可提现。',
   },
 
@@ -4031,6 +4043,7 @@ console.log(response.choices[0].message.content)
           trace: '全链路排查',
           subscriptions: '订阅管理',
           reviews: '评价审核',
+          notices: '系统公告',
           oauthProviders: 'OAuth 登录配置',
         },
       errors: {
@@ -4443,6 +4456,62 @@ console.log(response.choices[0].message.content)
       toast: {
         hidden: '评价已隐藏。',
         shown: '评价已恢复显示。',
+      },
+    },
+
+    adminNotices: {
+      title: '系统公告',
+      lead: '发布站点公告：置顶公告会优先展示在公告页，并向尚未阅读的登录用户推送横幅提醒；更新公告内容会重新提醒已读用户。',
+      newNotice: '新建公告',
+      columns: {
+        content: '内容',
+        pinned: '置顶',
+        updatedAt: '更新时间',
+        actions: '操作',
+      },
+      pinnedTag: '置顶',
+      pinToggleLabel: (summary: string) => `置顶状态：${summary}`,
+      edit: '编辑',
+      editLabel: (summary: string) => `编辑公告：${summary}`,
+      delete: '删除',
+      deleteLabel: (summary: string) => `删除公告：${summary}`,
+      summaryFallback: (id: number) => `公告 #${id}`,
+      count: (count: number) => `共 ${count} 条公告`,
+      emptyTitle: '还没有公告',
+      emptyReason: '站点目前没有发布任何公告，用户端公告页会是空状态。',
+      emptyNext: '点击「新建公告」发布第一条公告。',
+      form: {
+        createTitle: '新建公告',
+        editTitle: (summary: string) => `编辑公告：${summary}`,
+        lead: '公告按纯文本展示，换行会保留；置顶公告在公告页优先展示，并提醒未读的登录用户。',
+        content: '公告内容',
+        contentHint: '必填。纯文本展示，换行会保留；请勿填写 HTML 或 Markdown 标记。',
+        contentPlaceholder: '输入公告正文，支持换行。',
+        contentCount: (length: number, max: number) => `${length} / ${max}`,
+        pinned: '置顶公告',
+        pinnedHint: '置顶后优先展示在公告页，并推送给尚未阅读的登录用户。',
+        submit: '保存公告',
+      },
+      validation: {
+        contentRequired: '请填写公告内容。',
+        contentTooLong: '公告内容最多 5000 个字符。',
+      },
+      deleteDialog: {
+        title: (summary: string) => `删除公告：${summary}`,
+        description: '删除后公告页将不再展示，也不再向用户提醒；此操作不可撤销。',
+        confirm: '删除公告',
+      },
+      toast: {
+        created: '公告已发布',
+        updated: '公告已更新',
+        pinned: '公告已置顶',
+        unpinned: '已取消置顶',
+        deleted: '公告已删除',
+      },
+      errors: {
+        notFound: '公告不存在，可能已被删除。',
+        contentRequired: '请填写公告内容。',
+        contentTooLong: '公告内容最多 5000 个字符。',
       },
     },
 
@@ -5474,6 +5543,21 @@ console.log(response.choices[0].message.content)
       placeholder: '正文将于上线前补充。',
       contactLabel: '联系方式',
       contact: 'support@quantumnous.com',
+    },
+
+    notices: {
+      title: '系统公告',
+      lead: '平台维护、规则调整与重要通知会发布在这里；置顶公告优先展示，并会提醒尚未阅读的登录用户。',
+      aria: '系统公告列表',
+      pinned: '置顶',
+      updatedAt: '更新时间',
+      count: (count: number) => `共 ${count} 条公告`,
+      loading: '正在加载公告',
+      emptyTitle: '暂时没有公告',
+      emptyReason: '平台还没有发布任何公告；有维护或规则调整时会出现在这里。',
+      emptyNext: '可以先回到模型市场，或稍后再来查看。',
+      errorTitle: '公告加载失败',
+      errorReason: '公告没有成功取回，可能是网络问题或服务暂时不可用。',
     },
 
     about: {
