@@ -424,15 +424,19 @@ func probeCustomChannelKey(ctx context.Context, client *http.Client, db *gorm.DB
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			ok, _, lat, reason := probeModelCall(ctx, client, detected, cand, apiKey)
+			// Custom upstreams serve platform model ids verbatim; the ping
+			// follows each model's capability tags (chat / embedding / rerank)
+			// so an input-only model can pass the dry run on its own endpoint.
+			out, _ := probeModelByCapability(ctx, client, db, nil, detected, cand, cand, apiKey)
 			base := detected
-			if !ok && strings.Contains(reason, "404") {
+			if !out.OK && strings.Contains(out.FailReason, "404") {
 				alt := strings.TrimSuffix(detected, "/") + "/v1"
-				if altOk, _, altLat, _ := probeModelCall(ctx, client, alt, cand, apiKey); altOk {
-					ok, lat, base = true, altLat, alt
+				if altOut, _ := probeModelByCapability(ctx, client, db, nil, alt, cand, cand, apiKey); altOut.OK {
+					out.OK, out.LatencyMs, out.FailReason = true, altOut.LatencyMs, ""
+					base = alt
 				}
 			}
-			results[i] = pingResult{ok: ok, lat: lat, base: base, reason: reason}
+			results[i] = pingResult{ok: out.OK, lat: out.LatencyMs, base: base, reason: out.FailReason}
 		}(i, cand)
 	}
 	wg.Wait()

@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"math/big"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -14,6 +16,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/QuantumNous/new-api/common"
+	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 )
 
 // Verification of a listing key (§3.5): the wizard submits key + models once
@@ -330,6 +333,583 @@ func containsString(xs []string, x string) bool {
 	return false
 }
 
+// modelProbeKind is the minimal probe protocol selected from a standard
+// model's capability tags. Chat keeps the legacy max_tokens=1 chat completion
+// probe; embedding and rerank use their input-only OpenAI-compatible
+// endpoints. A model whose capabilities do not include one of these has no
+// adapter and fails verification rather than guessing a chat call.
+type modelProbeKind string
+
+const (
+	modelProbeKindChat      modelProbeKind = "chat"
+	modelProbeKindEmbedding modelProbeKind = "embedding"
+	modelProbeKindRerank    modelProbeKind = "rerank"
+)
+
+// embeddingProbeInput is the fixed short text the callability probe embeds.
+// It is not the fingerprint prompt: verification only needs the model to
+// return a real embedding and readable usage.
+const embeddingProbeInput = "ping"
+
+// rerankProbeQuery and rerankProbeDocuments are the fixed two-document input
+// of the minimal rerank probe (top_n=1). The fingerprint probe swaps the long
+// verify prompt in for the first document so tokenizers are comparable.
+var rerankProbeDocuments = []string{"pong", "ping"}
+
+const rerankProbeQuery = "ping"
+
+// capabilityProbeUsage is the subset of an embedding/rerank usage object the
+// probes read. The field priority mirrors the marketplace billing extractors
+// in record.go: embedding prefers prompt_tokens, rerank prefers total_tokens.
+type capabilityProbeUsage struct {
+	PromptTokens int64 `json:"prompt_tokens"`
+	TotalTokens  int64 `json:"total_tokens"`
+	InputTokens  int64 `json:"input_tokens"`
+}
+
+// capabilityEmbeddingData is one embeddings response entry; only the vector
+// is needed to prove the model returned a real embedding.
+type capabilityEmbeddingData struct {
+	Embedding []float64 `json:"embedding"`
+}
+
+// capabilityRerankResult is one rerank response result. Index and score are
+// pointers so a fingerprint probe can tell an absent field from a zero value.
+type capabilityRerankResult struct {
+	Index          *int     `json:"index"`
+	RelevanceScore *float64 `json:"relevance_score"`
+}
+
+// embeddingProbeTokens returns the input-token count of an embeddings
+// response: prompt_tokens, then total_tokens, then input_tokens.
+func embeddingProbeTokens(u *capabilityProbeUsage) int64 {
+	if u == nil {
+		return 0
+	}
+	switch {
+	case u.PromptTokens > 0:
+		return u.PromptTokens
+	case u.TotalTokens > 0:
+		return u.TotalTokens
+	case u.InputTokens > 0:
+		return u.InputTokens
+	default:
+		return 0
+	}
+}
+
+// rerankProbeTokens returns the input-token count of a rerank response:
+// total_tokens, then prompt_tokens, then input_tokens.
+func rerankProbeTokens(u *capabilityProbeUsage) int64 {
+	if u == nil {
+		return 0
+	}
+	switch {
+	case u.TotalTokens > 0:
+		return u.TotalTokens
+	case u.PromptTokens > 0:
+		return u.PromptTokens
+	case u.InputTokens > 0:
+		return u.InputTokens
+	default:
+		return 0
+	}
+}
+
+// listingModelPoolRow resolves one listing model to its standard pool row:
+// exact name first (retired rows keep resolving for live listings), then the
+// active alias lookup. Listings normally carry standard names, but older or
+// operator-entered spellings still classify through their aliases.
+func listingModelPoolRow(db *gorm.DB, modelName string) (ModelPool, bool) {
+	if row, ok := ModelPoolByName(db, modelName); ok {
+		return row, true
+	}
+	standard, ok := ModelPoolResolveAlias(db, modelName)
+	if !ok {
+		return ModelPool{}, false
+	}
+	return ModelPoolByName(db, standard)
+}
+
+// resolveListingProbeKind resolves the model's capabilities and selects the
+// minimal probe protocol. embedding and rerank take precedence over text when
+// a model carries several tags, because the input-only protocol is the one
+// that must be certified for those models. A text model keeps the legacy chat
+// probe. A model that cannot be resolved, has no configured capabilities, or
+// only capabilities without a probe adapter fails closed with a
+// seller-readable reason instead of faking a pass.
+func resolveListingProbeKind(db *gorm.DB, modelName string) (modelProbeKind, ModelPool, string) {
+	row, found := listingModelPoolRow(db, modelName)
+	if !found {
+		return "", ModelPool{}, "模型不在平台模型池中，无法确定验真探针类型"
+	}
+	caps := parseModelCapabilities(row.Capabilities)
+	if len(caps) == 0 {
+		return "", row, "模型未配置能力标签，无法确定验真探针类型"
+	}
+	switch {
+	case slices.Contains(caps, CapabilityEmbedding):
+		return modelProbeKindEmbedding, row, ""
+	case slices.Contains(caps, CapabilityRerank):
+		return modelProbeKindRerank, row, ""
+	case slices.Contains(caps, CapabilityText):
+		return modelProbeKindChat, row, ""
+	default:
+		return "", row, "模型能力（" + strings.Join(caps, "、") + "）暂无对应的验真探针"
+	}
+}
+
+// promptCacheSupportProbe returns the informational prompt-cache flag for one
+// model. Only text (chat) models have a chat prompt-cache probe; embedding and
+// rerank models cannot report prompt-cache usage, so they return false without
+// spending a chat call. A model that cannot be classified keeps the legacy chat
+// probe because the flag is informational and never gates a verification.
+func promptCacheSupportProbe(ctx context.Context, client *http.Client, db *gorm.DB,
+	baseURL, platformModel, upstreamModel, apiKey string) bool {
+	if kind, _, fail := resolveListingProbeKind(db, platformModel); fail == "" && kind != modelProbeKindChat {
+		return false
+	}
+	return probePromptCacheSupport(ctx, client, baseURL, upstreamModel, apiKey)
+}
+
+// capabilityProbeEndpoint returns the upstream URL of one capability probe.
+// Embedding and rerank reuse relayconstant.BuildEndpointURL so verification
+// dials the exact path the relay will use (a base ending in a version segment
+// is never doubled). Chat keeps the legacy base + "/chat/completions" form
+// used by verification so existing chat behavior and fixtures are unchanged.
+func capabilityProbeEndpoint(baseURL string, kind modelProbeKind) string {
+	switch kind {
+	case modelProbeKindEmbedding:
+		return relayconstant.BuildEndpointURL(baseURL, relayconstant.EndpointOpenAIEmbeddings)
+	case modelProbeKindRerank:
+		return relayconstant.BuildEndpointURL(baseURL, relayconstant.EndpointOpenAIRerank)
+	default:
+		return baseURL + "/chat/completions"
+	}
+}
+
+// probeModelByCapability runs the minimal callability probe selected by the
+// platform model's capability tags. listing may be nil for a dry-run probe; a
+// WorkBuddy listing keeps its streamed chat probe, while embedding/rerank
+// capabilities use the input-only endpoints. The returned kind is "" when the
+// model could not be classified. Failures never echo the key or upstream body.
+func probeModelByCapability(ctx context.Context, client *http.Client, db *gorm.DB, listing *Listing,
+	baseURL, platformModel, upstreamModel, apiKey string) (modelProbeOutcome, modelProbeKind) {
+	kind, _, fail := resolveListingProbeKind(db, platformModel)
+	if fail != "" {
+		return modelProbeOutcome{FailReason: fail}, ""
+	}
+	if kind != modelProbeKindChat && wbCredentialOf(listing) != nil {
+		return modelProbeOutcome{FailReason: "WorkBuddy 渠道暂不支持该模型能力类型的验真探针"}, kind
+	}
+	switch kind {
+	case modelProbeKindEmbedding:
+		return probeEmbeddingModelCall(ctx, client, baseURL, upstreamModel, apiKey), kind
+	case modelProbeKindRerank:
+		return probeRerankModelCall(ctx, client, baseURL, upstreamModel, apiKey), kind
+	default:
+		return listingModelProbe(ctx, client, listing, baseURL, upstreamModel, apiKey), kind
+	}
+}
+
+// capabilityProbeHTTPFailure maps a non-200 probe response to the same
+// seller-facing reasons probeModelCallOutcome uses. The upstream body is read
+// only to derive the sanitized auto-disable evidence on modelProbeOutcome; it
+// is never copied into FailReason or ModelVerifyResult.
+func capabilityProbeHTTPFailure(resp *http.Response, apiKey string, out modelProbeOutcome) modelProbeOutcome {
+	out.StatusCode = resp.StatusCode
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	out.UpstreamMessage = sanitizeUpstreamMessage(string(raw), apiKey)
+	lower := strings.ToLower(out.UpstreamMessage)
+	if resp.StatusCode == http.StatusPaymentRequired ||
+		(resp.StatusCode == http.StatusTooManyRequests &&
+			(strings.Contains(lower, "quota") || strings.Contains(lower, "insufficient") ||
+				strings.Contains(lower, "balance") || strings.Contains(lower, "余额") ||
+				strings.Contains(lower, "欠费"))) {
+		out.FailReason = "上游余额不足"
+	} else {
+		out.FailReason = modelCallFailureReason(resp.StatusCode)
+	}
+	return out
+}
+
+// probeEmbeddingModelCall sends one minimal /v1/embeddings request and checks
+// the model really answers with a non-empty embedding and readable usage. It
+// mirrors probeModelCallOutcome's failure reasons and latency evidence.
+func probeEmbeddingModelCall(ctx context.Context, client *http.Client, baseURL, model, apiKey string) modelProbeOutcome {
+	var out modelProbeOutcome
+	body, err := common.Marshal(map[string]any{
+		"model": model,
+		"input": embeddingProbeInput,
+	})
+	if err != nil {
+		out.FailReason = "无法构造模型探活请求"
+		return out
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
+		capabilityProbeEndpoint(baseURL, modelProbeKindEmbedding), strings.NewReader(string(body)))
+	if err != nil {
+		out.FailReason = "上游地址格式不正确"
+		return out
+	}
+	req.Header.Set("Authorization", "Bearer "+apiKey)
+	req.Header.Set("Content-Type", "application/json")
+	start := time.Now()
+	resp, err := client.Do(req)
+	out.LatencyMs = time.Since(start).Milliseconds()
+	if err != nil {
+		if ctx.Err() != nil {
+			out.FailReason = "模型探活超时"
+		} else {
+			out.FailReason = "模型探活失败：" + stripKey(err.Error(), apiKey)
+		}
+		return out
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return capabilityProbeHTTPFailure(resp, apiKey, out)
+	}
+	var payload struct {
+		Model string                    `json:"model"`
+		Data  []capabilityEmbeddingData `json:"data"`
+		Usage *capabilityProbeUsage     `json:"usage"`
+	}
+	if err := common.DecodeJson(io.LimitReader(resp.Body, maxVerifyBodyBytes), &payload); err != nil {
+		out.FailReason = "模型返回了无法解析的响应"
+		return out
+	}
+	out.ServedModel = payload.Model
+	if len(payload.Data) == 0 {
+		out.FailReason = "模型返回的响应缺少 embedding 数据"
+		return out
+	}
+	for _, item := range payload.Data {
+		if len(item.Embedding) == 0 {
+			out.FailReason = "模型返回的 embedding 数据为空"
+			return out
+		}
+	}
+	if embeddingProbeTokens(payload.Usage) <= 0 {
+		out.FailReason = "模型返回的响应缺少 usage"
+		return out
+	}
+	out.OK = true
+	return out
+}
+
+// probeRerankModelCall sends one minimal /v1/rerank request (two short
+// documents, top_n=1) and checks the model returns non-empty results and
+// readable usage. The upstream body is never surfaced.
+func probeRerankModelCall(ctx context.Context, client *http.Client, baseURL, model, apiKey string) modelProbeOutcome {
+	var out modelProbeOutcome
+	body, err := common.Marshal(map[string]any{
+		"model":     model,
+		"query":     rerankProbeQuery,
+		"documents": rerankProbeDocuments,
+		"top_n":     1,
+	})
+	if err != nil {
+		out.FailReason = "无法构造模型探活请求"
+		return out
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
+		capabilityProbeEndpoint(baseURL, modelProbeKindRerank), strings.NewReader(string(body)))
+	if err != nil {
+		out.FailReason = "上游地址格式不正确"
+		return out
+	}
+	req.Header.Set("Authorization", "Bearer "+apiKey)
+	req.Header.Set("Content-Type", "application/json")
+	start := time.Now()
+	resp, err := client.Do(req)
+	out.LatencyMs = time.Since(start).Milliseconds()
+	if err != nil {
+		if ctx.Err() != nil {
+			out.FailReason = "模型探活超时"
+		} else {
+			out.FailReason = "模型探活失败：" + stripKey(err.Error(), apiKey)
+		}
+		return out
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return capabilityProbeHTTPFailure(resp, apiKey, out)
+	}
+	var payload struct {
+		Model   string                   `json:"model"`
+		Results []capabilityRerankResult `json:"results"`
+		Usage   *capabilityProbeUsage    `json:"usage"`
+	}
+	if err := common.DecodeJson(io.LimitReader(resp.Body, maxVerifyBodyBytes), &payload); err != nil {
+		out.FailReason = "模型返回了无法解析的响应"
+		return out
+	}
+	out.ServedModel = payload.Model
+	if len(payload.Results) == 0 {
+		out.FailReason = "模型返回的响应缺少 rerank 结果"
+		return out
+	}
+	if rerankProbeTokens(payload.Usage) <= 0 {
+		out.FailReason = "模型返回的响应缺少 usage"
+		return out
+	}
+	out.OK = true
+	return out
+}
+
+// capabilityProbeShape is the protocol shape one embedding/rerank fingerprint
+// probe returned alongside its usage: embedding data count and vector
+// dimension, or rerank result count. The fingerprint compares it in addition
+// to input tokens so a model swap cannot hide behind similar prompt tokens.
+type capabilityProbeShape struct {
+	dataCount   int
+	dimension   int
+	resultCount int
+}
+
+// capabilityFingerprintSide is one channel's parsed embedding/rerank
+// fingerprint probe.
+type capabilityFingerprintSide struct {
+	inputTokens int64
+	shape       capabilityProbeShape
+}
+
+// capabilityFingerprintProbe performs one embedding/rerank fingerprint call
+// against one channel and returns its input-token count plus protocol shape.
+// The official and candidate sides receive the same verify prompt; the failure
+// text is short English and never carries a key or upstream body, matching
+// fingerprintPromptTokens' contract.
+func capabilityFingerprintProbe(ctx context.Context, client *http.Client, kind modelProbeKind,
+	vendor Vendor, apiKey, upstreamModel, prompt string) (capabilityFingerprintSide, string) {
+	var side capabilityFingerprintSide
+	bodyMap := map[string]any{"model": upstreamModel}
+	documentCount := 0
+	switch kind {
+	case modelProbeKindEmbedding:
+		bodyMap["input"] = prompt
+	case modelProbeKindRerank:
+		documents := []string{prompt, "second document"}
+		documentCount = len(documents)
+		bodyMap["query"] = rerankProbeQuery
+		bodyMap["documents"] = documents
+		bodyMap["top_n"] = 1
+	default:
+		return side, "request could not be built"
+	}
+	body, err := common.Marshal(bodyMap)
+	if err != nil {
+		return side, "request could not be built"
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
+		capabilityProbeEndpoint(VendorOpenAIBase(vendor), kind), strings.NewReader(string(body)))
+	if err != nil {
+		return side, "request could not be built"
+	}
+	req.Header.Set("Authorization", "Bearer "+apiKey)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := client.Do(req)
+	if err != nil {
+		// Transport errors carry method+URL but never headers, so no key leaks.
+		return side, "request failed"
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		return side, "request returned " + httpStatusMeaning(resp.StatusCode)
+	}
+	switch kind {
+	case modelProbeKindEmbedding:
+		var payload struct {
+			Data  []capabilityEmbeddingData `json:"data"`
+			Usage *capabilityProbeUsage     `json:"usage"`
+		}
+		if err := common.DecodeJson(io.LimitReader(resp.Body, maxVerifyBodyBytes), &payload); err != nil {
+			return side, "missing input token usage"
+		}
+		if len(payload.Data) == 0 {
+			return side, "missing embedding data"
+		}
+		for _, item := range payload.Data {
+			if len(item.Embedding) == 0 {
+				return side, "missing embedding data"
+			}
+		}
+		side.inputTokens = embeddingProbeTokens(payload.Usage)
+		if side.inputTokens <= 0 {
+			return capabilityFingerprintSide{}, "missing input token usage"
+		}
+		side.shape = capabilityProbeShape{
+			dataCount: len(payload.Data),
+			dimension: len(payload.Data[0].Embedding),
+		}
+		return side, ""
+	case modelProbeKindRerank:
+		var payload struct {
+			Results []capabilityRerankResult `json:"results"`
+			Usage   *capabilityProbeUsage    `json:"usage"`
+		}
+		if err := common.DecodeJson(io.LimitReader(resp.Body, maxVerifyBodyBytes), &payload); err != nil {
+			return side, "missing input token usage"
+		}
+		if len(payload.Results) == 0 {
+			return side, "missing rerank results"
+		}
+		for _, result := range payload.Results {
+			if result.Index == nil || result.RelevanceScore == nil {
+				return capabilityFingerprintSide{}, "rerank result missing index or relevance_score"
+			}
+			if *result.Index < 0 || *result.Index >= documentCount {
+				return capabilityFingerprintSide{}, "rerank result index out of range"
+			}
+		}
+		side.inputTokens = rerankProbeTokens(payload.Usage)
+		if side.inputTokens <= 0 {
+			return capabilityFingerprintSide{}, "missing input token usage"
+		}
+		side.shape = capabilityProbeShape{resultCount: len(payload.Results)}
+		return side, ""
+	default:
+		return capabilityFingerprintSide{}, "request could not be built"
+	}
+}
+
+// capabilityFingerprintShapeMismatch compares the protocol shape of the two
+// probes: embedding data count and vector dimension, or rerank result count.
+// Rerank result structure (index + relevance_score) is validated per side by
+// capabilityFingerprintProbe; the top-1 index itself may legitimately differ
+// between two healthy replicas, so only the count is compared.
+func capabilityFingerprintShapeMismatch(kind modelProbeKind, official, candidate capabilityProbeShape) string {
+	switch kind {
+	case modelProbeKindEmbedding:
+		if official.dataCount != candidate.dataCount {
+			return fmt.Sprintf("embedding data count mismatch: official %d, candidate %d", official.dataCount, candidate.dataCount)
+		}
+		if official.dimension != candidate.dimension {
+			return fmt.Sprintf("embedding dimension mismatch: official %d, candidate %d", official.dimension, candidate.dimension)
+		}
+	case modelProbeKindRerank:
+		if official.resultCount != candidate.resultCount {
+			return fmt.Sprintf("rerank result count mismatch: official %d, candidate %d", official.resultCount, candidate.resultCount)
+		}
+	}
+	return ""
+}
+
+// compareCapabilityFingerprint compares the official and candidate
+// embedding/rerank probes: input-token usage must stay within the existing
+// chat tolerance (5% relative or <=3 tokens, with the official prompt at least
+// fingerprintMinPromptTokens) and the protocol shape must match. It reuses
+// FingerprintResult so Passed() stays the single fail-closed verdict: an
+// incomplete call is Checked=false; a completed token or shape mismatch is
+// Checked=true with WithinTolerance=false.
+func compareCapabilityFingerprint(ctx context.Context, client *http.Client, kind modelProbeKind,
+	official Vendor, officialKey, officialUpstreamModel string,
+	candidate Vendor, candidateKey, candidateUpstreamModel, prompt string) FingerprintResult {
+	var res FingerprintResult
+	if fingerprintHTTPClient != nil {
+		client = fingerprintHTTPClient
+	}
+	if client == nil {
+		res.FailReason = "no http client injected for fingerprint comparison"
+		return res
+	}
+	officialSide, fail := capabilityFingerprintProbe(ctx, client, kind, official, officialKey, officialUpstreamModel, prompt)
+	if fail != "" {
+		res.FailReason = fingerprintFailReason("official", fail)
+		return res
+	}
+	candidateSide, fail := capabilityFingerprintProbe(ctx, client, kind, candidate, candidateKey, candidateUpstreamModel, prompt)
+	if fail != "" {
+		res.FailReason = fingerprintFailReason("candidate", fail)
+		return res
+	}
+	res.PromptTokensOfficial = officialSide.inputTokens
+	res.PromptTokensCandidate = candidateSide.inputTokens
+	if officialSide.inputTokens <= 0 || candidateSide.inputTokens <= 0 {
+		res.FailReason = "missing input token usage"
+		return res
+	}
+	if officialSide.inputTokens < fingerprintMinPromptTokens {
+		res.FailReason = "prompt too short to compare"
+		return res
+	}
+	ratio := float64(candidateSide.inputTokens) / float64(officialSide.inputTokens)
+	diff := officialSide.inputTokens - candidateSide.inputTokens
+	if diff < 0 {
+		diff = -diff
+	}
+	res.Ratio = math.Round(ratio*10000) / 10000
+	res.Checked = true
+	res.Comparable = true
+	tokenTolerance := math.Abs(ratio-1) <= fingerprintTolerance+1e-9 || diff <= fingerprintAbsoluteTolerance
+	shapeMismatch := capabilityFingerprintShapeMismatch(kind, officialSide.shape, candidateSide.shape)
+	res.WithinTolerance = tokenTolerance && shapeMismatch == ""
+	switch {
+	case !tokenTolerance && shapeMismatch != "":
+		res.FailReason = "prompt token mismatch; " + shapeMismatch
+	case !tokenTolerance:
+		res.FailReason = "prompt token mismatch"
+	case shapeMismatch != "":
+		res.FailReason = shapeMismatch
+	}
+	return res
+}
+
+// fingerprintListingModelForListing resolves one listing model to its standard
+// pool row and origin vendor, then compares the official channel with the
+// candidate using the probe protocol selected by the model's capabilities.
+// Chat keeps the existing chat/completions tokenizer comparison (including
+// WorkBuddy's streamed candidate); embedding/rerank use the input-only
+// comparison. Every unresolved step and incomplete comparison returns
+// Checked=false with a short reason, so callers stay fail-closed.
+func fingerprintListingModelForListing(ctx context.Context, client *http.Client, db *gorm.DB, listing *Listing,
+	platformModel, candidateUpstreamModel string, candidate Vendor, candidateKey string) FingerprintModelResult {
+	fr := FingerprintModelResult{Model: platformModel, UpstreamModel: candidateUpstreamModel}
+	kind, model, fail := resolveListingProbeKind(db, platformModel)
+	if fail != "" {
+		if model.Name == "" {
+			fr.FailReason = "model is not in the platform pool; no official reference"
+		} else {
+			fr.FailReason = fail
+		}
+		return fr
+	}
+	officialKey, hasKey := PlatformKeyForVendor(model.OriginVendor)
+	if !hasKey {
+		fr.FailReason = "no platform key for origin vendor " + model.OriginVendor
+		return fr
+	}
+	officialVendor, foundVendor := lookupVendorForDB(db, model.OriginVendor)
+	if !foundVendor {
+		fr.FailReason = "origin vendor " + model.OriginVendor + " is not whitelisted"
+		return fr
+	}
+	officialUpstream := model.Name
+	if cm, foundCM := ChannelModelFor(db, model.OriginVendor, model.Name); foundCM {
+		officialUpstream = cm.UpstreamModel
+	}
+	prompt := model.VerifyPrompt
+	if strings.TrimSpace(prompt) == "" {
+		prompt = defaultFingerprintPrompt
+	}
+	var fp FingerprintResult
+	switch {
+	case kind == modelProbeKindChat:
+		fp = compareFingerprintForListing(ctx, client, officialVendor, officialKey, officialUpstream,
+			candidate, listing, candidateKey, candidateUpstreamModel, prompt)
+	case wbCredentialOf(listing) != nil:
+		fp.FailReason = "WorkBuddy channel does not support embedding/rerank probing"
+	default:
+		fp = compareCapabilityFingerprint(ctx, client, kind, officialVendor, officialKey, officialUpstream,
+			candidate, candidateKey, candidateUpstreamModel, prompt)
+	}
+	fr.Checked = fp.Checked
+	fr.Matched = fp.Passed()
+	fr.Ratio = fp.Ratio
+	fr.FailReason = fp.FailReason
+	return fr
+}
+
 // VerifyLimiter is the §3.5 independent budget for verification and patrol
 // traffic: a concurrency semaphore plus a token bucket, so probes never
 // consume the buyer-facing concurrency/RPM of any listing. go.mod has no
@@ -486,20 +1066,21 @@ func VerifyListing(ctx context.Context, db *gorm.DB, client *http.Client, limite
 		case len(res.Models) > 0 && !keyExposesModel(res.Models, upstreamByModel[m]):
 			mr.FailReason = "该模型不在这个 Key 的可用模型列表中"
 		default:
-			out := listingModelProbe(ctx, client, &listing, base, upstreamByModel[m], apiKey)
+			out, kind := probeModelByCapability(ctx, client, db, &listing, base, m, upstreamByModel[m], apiKey)
 			mr.OK, mr.PromptCacheSupport, mr.LatencyMs, mr.FailReason =
 				out.OK, out.PromptCache, out.LatencyMs, out.FailReason
-			// Certify identity, not just callability: the upstream must echo
-			// the model id the listing claims. Otherwise a seller can list an
-			// expensive platform model and serve a cheap one behind it.
-			if mr.OK && !sameAdvertisedModel(upstreamByModel[m], out.ServedModel) {
+			// Certify identity for chat, not just callability: the upstream
+			// must echo the model id the listing claims. Embedding/rerank
+			// responses are certified by their protocol shape (and may omit
+			// the echoed model), so the chat-only echo rule is unchanged.
+			if mr.OK && kind == modelProbeKindChat && !sameAdvertisedModel(upstreamByModel[m], out.ServedModel) {
 				mr.OK = false
 				mr.FailReason = "上游返回的模型与声明不一致"
 			}
 			if !mr.OK && strings.Contains(mr.FailReason, "404") && isCustomChannelSlug(listing.Vendor) {
 				altBase := strings.TrimSuffix(base, "/") + "/v1"
-				alt := listingModelProbe(ctx, client, &listing, altBase, upstreamByModel[m], apiKey)
-				if alt.OK && sameAdvertisedModel(upstreamByModel[m], alt.ServedModel) {
+				alt, _ := probeModelByCapability(ctx, client, db, &listing, altBase, m, upstreamByModel[m], apiKey)
+				if alt.OK && (kind != modelProbeKindChat || sameAdvertisedModel(upstreamByModel[m], alt.ServedModel)) {
 					mr.OK = true
 					mr.PromptCacheSupport = alt.PromptCache
 					mr.LatencyMs = alt.LatencyMs
@@ -565,29 +1146,7 @@ func VerifyListing(ctx context.Context, db *gorm.DB, client *http.Client, limite
 		for _, m := range listing.Models {
 			fr := FingerprintModelResult{Model: m, UpstreamModel: upstreamByModel[m]}
 			if fingerprintConfigured {
-				model, found := ModelPoolByName(db, m)
-				if !found {
-					fr.FailReason = "model is not in the platform pool; no official reference"
-				} else if officialKey, hasKey := PlatformKeyForVendor(model.OriginVendor); !hasKey {
-					fr.FailReason = "no platform key for origin vendor " + model.OriginVendor
-				} else if officialVendor, foundVendor := lookupVendorForDB(db, model.OriginVendor); !foundVendor {
-					fr.FailReason = "origin vendor " + model.OriginVendor + " is not whitelisted"
-				} else {
-					officialUpstream := model.Name
-					if cm, foundCM := ChannelModelFor(db, model.OriginVendor, model.Name); foundCM {
-						officialUpstream = cm.UpstreamModel
-					}
-					prompt := model.VerifyPrompt
-					if strings.TrimSpace(prompt) == "" {
-						prompt = defaultFingerprintPrompt
-					}
-					fp := compareFingerprintForListing(ctx, client, officialVendor, officialKey, officialUpstream,
-						vendor, &listing, apiKey, upstreamByModel[m], prompt)
-					fr.Checked = fp.Checked
-					fr.Matched = fp.Passed()
-					fr.Ratio = fp.Ratio
-					fr.FailReason = fp.FailReason
-				}
+				fr = fingerprintListingModelForListing(ctx, client, db, &listing, m, upstreamByModel[m], vendor, apiKey)
 			} else {
 				fr.FailReason = "platform fingerprint keys are not configured"
 			}

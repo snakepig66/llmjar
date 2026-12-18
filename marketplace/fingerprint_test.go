@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"regexp"
 	"strings"
 	"sync"
@@ -591,4 +592,309 @@ func TestProbeReturnsModelCatalog(t *testing.T) {
 	data = probeData(t, f, "mock-a", verifyTestKey, []string{"no-such-model"})
 	assert.Equal(t, false, data["ok"])
 	assert.Equal(t, []any{"no-such-model"}, data["missing_models"])
+}
+
+// ---------------------------------------------------------------------------
+// Capability fingerprint comparison (embedding / rerank)
+// ---------------------------------------------------------------------------
+
+// capabilityFingerprintFixture wires one official and one candidate mock for a
+// capability fingerprint comparison. The official mock accepts the official
+// bearer; the candidate mock's configured official key never matches, so the
+// candidate bearer is treated as the candidate side.
+func capabilityFingerprintFixture(t *testing.T, kind modelProbeKind,
+	official, candidate *capabilityFingerprintMock) (Vendor, Vendor, *http.Client) {
+	t.Helper()
+	resetFingerprintCacheForTest()
+	official.officialKey = "sk-cap-official"
+	candidate.officialKey = "sk-cap-not-the-candidate"
+	official.kind, candidate.kind = kind, kind
+	officialSrv := httptest.NewServer(official)
+	candidateSrv := httptest.NewServer(candidate)
+	t.Cleanup(officialSrv.Close)
+	t.Cleanup(candidateSrv.Close)
+	return newFingerprintVendor(t, officialSrv), newFingerprintVendor(t, candidateSrv), officialSrv.Client()
+}
+
+// TestFingerprintCapabilityCompareEmbedding pins the embedding fingerprint:
+// input-token tolerance is the existing chat tolerance, embedding dimension and
+// data count must match, and every failure path is fail-closed with no key or
+// upstream body in the reason.
+func TestFingerprintCapabilityCompareEmbedding(t *testing.T) {
+	const prompt = "capability tokenizer fingerprint prompt"
+	cases := []struct {
+		name        string
+		mutate      func(h *capabilityFingerprintMock, official bool)
+		wantChecked bool
+		wantPassed  bool
+		wantFail    string
+	}{
+		{name: "identical tokenizer and dimension", mutate: func(*capabilityFingerprintMock, bool) {},
+			wantChecked: true, wantPassed: true},
+		{name: "five percent drift is within", mutate: func(h *capabilityFingerprintMock, official bool) {
+			if !official {
+				h.candidateTokens = 105
+			}
+		}, wantChecked: true, wantPassed: true},
+		{name: "absolute tolerance covers tiny prompts", mutate: func(h *capabilityFingerprintMock, official bool) {
+			if official {
+				h.officialTokens = 21
+			} else {
+				h.candidateTokens = 24
+			}
+		}, wantChecked: true, wantPassed: true},
+		{name: "token drift beyond both tolerances", mutate: func(h *capabilityFingerprintMock, official bool) {
+			if !official {
+				h.candidateTokens = 110
+			}
+		}, wantChecked: true, wantFail: "prompt token mismatch"},
+		{name: "dimension mismatch", mutate: func(h *capabilityFingerprintMock, official bool) {
+			if !official {
+				h.candidateDim = 4
+			}
+		}, wantChecked: true, wantFail: "embedding dimension mismatch"},
+		{name: "data count mismatch", mutate: func(h *capabilityFingerprintMock, official bool) {
+			if !official {
+				h.candidateDataCount = 2
+			}
+		}, wantChecked: true, wantFail: "embedding data count mismatch"},
+		{name: "official prompt below minimum", mutate: func(h *capabilityFingerprintMock, official bool) {
+			if official {
+				h.officialTokens = 10
+			} else {
+				h.candidateTokens = 10
+			}
+		}, wantFail: "prompt too short to compare"},
+		{name: "candidate missing usage", mutate: func(h *capabilityFingerprintMock, official bool) {
+			if !official {
+				h.candidateNoUsage = true
+			}
+		}, wantFail: "candidate missing input token usage"},
+		{name: "candidate missing embedding data", mutate: func(h *capabilityFingerprintMock, official bool) {
+			if !official {
+				h.candidateDim = 0
+			}
+		}, wantFail: "candidate missing embedding data"},
+		{name: "official non-200", mutate: func(h *capabilityFingerprintMock, official bool) {
+			if official {
+				h.officialStatus = http.StatusInternalServerError
+			}
+		}, wantFail: "official request returned vendor server error (http 500)"},
+		{name: "candidate non-200", mutate: func(h *capabilityFingerprintMock, official bool) {
+			if !official {
+				h.candidateStatus = http.StatusUnauthorized
+			}
+		}, wantFail: "candidate request returned key rejected (http 401)"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			official := &capabilityFingerprintMock{model: "official-upstream", officialTokens: 100, officialDim: 8, officialDataCount: 1}
+			candidate := &capabilityFingerprintMock{model: "candidate-upstream", candidateTokens: 100, candidateDim: 8, candidateDataCount: 1}
+			tc.mutate(official, true)
+			tc.mutate(candidate, false)
+			officialVendor, candidateVendor, client := capabilityFingerprintFixture(t, modelProbeKindEmbedding, official, candidate)
+			res := compareCapabilityFingerprint(context.Background(), client, modelProbeKindEmbedding,
+				officialVendor, "sk-cap-official", "official-upstream",
+				candidateVendor, "sk-cap-candidate", "candidate-upstream", prompt)
+			assert.Equal(t, tc.wantChecked, res.Checked)
+			assert.Equal(t, tc.wantPassed, res.Passed())
+			if tc.wantPassed {
+				assert.Empty(t, res.FailReason)
+			} else {
+				assert.Contains(t, res.FailReason, tc.wantFail)
+			}
+			assert.NotContains(t, res.FailReason, "sk-cap-official")
+			assert.NotContains(t, res.FailReason, "sk-cap-candidate")
+			assert.NotContains(t, res.FailReason, "upstream secret body")
+
+			if official.fingerprintCalls.Load() > 0 {
+				body, auth := official.lastFingerprint()
+				require.NotNil(t, body, "official fingerprint request body")
+				assert.Equal(t, "Bearer sk-cap-official", auth)
+				assert.Equal(t, "official-upstream", body["model"])
+				assert.Equal(t, prompt, body["input"])
+			}
+			if candidate.fingerprintCalls.Load() > 0 {
+				body, auth := candidate.lastFingerprint()
+				require.NotNil(t, body, "candidate fingerprint request body")
+				assert.Equal(t, "Bearer sk-cap-candidate", auth)
+				assert.Equal(t, "candidate-upstream", body["model"])
+				assert.Equal(t, prompt, body["input"])
+			}
+		})
+	}
+}
+
+// TestFingerprintCapabilityCompareRerank pins the rerank fingerprint: the same
+// query/documents/top_n reach both sides, input-token tolerance is shared, and
+// result count/structure are compared in addition.
+func TestFingerprintCapabilityCompareRerank(t *testing.T) {
+	const prompt = "capability rerank fingerprint prompt"
+	cases := []struct {
+		name        string
+		mutate      func(h *capabilityFingerprintMock, official bool)
+		wantChecked bool
+		wantPassed  bool
+		wantFail    string
+	}{
+		{name: "identical result shape", mutate: func(*capabilityFingerprintMock, bool) {},
+			wantChecked: true, wantPassed: true},
+		{name: "five percent drift is within", mutate: func(h *capabilityFingerprintMock, official bool) {
+			if !official {
+				h.candidateTokens = 105
+			}
+		}, wantChecked: true, wantPassed: true},
+		{name: "token mismatch", mutate: func(h *capabilityFingerprintMock, official bool) {
+			if !official {
+				h.candidateTokens = 110
+			}
+		}, wantChecked: true, wantFail: "prompt token mismatch"},
+		{name: "candidate result count mismatch", mutate: func(h *capabilityFingerprintMock, official bool) {
+			if !official {
+				h.candidateResultCount = 2
+			}
+		}, wantChecked: true, wantFail: "rerank result count mismatch"},
+		{name: "official result count mismatch", mutate: func(h *capabilityFingerprintMock, official bool) {
+			if official {
+				h.officialResultCount = 2
+			}
+		}, wantChecked: true, wantFail: "rerank result count mismatch"},
+		{name: "top-1 index may differ while count matches", mutate: func(h *capabilityFingerprintMock, official bool) {
+			if !official {
+				h.candidateResultIndex = 1
+			}
+		}, wantChecked: true, wantPassed: true},
+		{name: "candidate result missing relevance_score", mutate: func(h *capabilityFingerprintMock, official bool) {
+			if !official {
+				h.candidateBadStructure = true
+			}
+		}, wantFail: "candidate rerank result missing index or relevance_score"},
+		{name: "candidate result index out of range", mutate: func(h *capabilityFingerprintMock, official bool) {
+			if !official {
+				h.candidateBadIndex = true
+			}
+		}, wantFail: "candidate rerank result index out of range"},
+		{name: "candidate missing usage", mutate: func(h *capabilityFingerprintMock, official bool) {
+			if !official {
+				h.candidateNoUsage = true
+			}
+		}, wantFail: "candidate missing input token usage"},
+		{name: "official non-200", mutate: func(h *capabilityFingerprintMock, official bool) {
+			if official {
+				h.officialStatus = http.StatusInternalServerError
+			}
+		}, wantFail: "official request returned vendor server error (http 500)"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			official := &capabilityFingerprintMock{model: "official-upstream", officialTokens: 100, officialResultCount: 1}
+			candidate := &capabilityFingerprintMock{model: "candidate-upstream", candidateTokens: 100, candidateResultCount: 1}
+			tc.mutate(official, true)
+			tc.mutate(candidate, false)
+			officialVendor, candidateVendor, client := capabilityFingerprintFixture(t, modelProbeKindRerank, official, candidate)
+			res := compareCapabilityFingerprint(context.Background(), client, modelProbeKindRerank,
+				officialVendor, "sk-cap-official", "official-upstream",
+				candidateVendor, "sk-cap-candidate", "candidate-upstream", prompt)
+			assert.Equal(t, tc.wantChecked, res.Checked)
+			assert.Equal(t, tc.wantPassed, res.Passed())
+			if tc.wantPassed {
+				assert.Empty(t, res.FailReason)
+			} else {
+				assert.Contains(t, res.FailReason, tc.wantFail)
+			}
+			assert.NotContains(t, res.FailReason, "sk-cap-official")
+			assert.NotContains(t, res.FailReason, "sk-cap-candidate")
+			assert.NotContains(t, res.FailReason, "upstream secret body")
+
+			for label, mock := range map[string]*capabilityFingerprintMock{"official": official, "candidate": candidate} {
+				if mock.fingerprintCalls.Load() == 0 {
+					continue
+				}
+				body, _ := mock.lastFingerprint()
+				require.NotNil(t, body, "%s fingerprint request body", label)
+				assert.Equal(t, rerankProbeQuery, body["query"], label)
+				assert.EqualValues(t, 1, body["top_n"], label)
+				docs, ok := body["documents"].([]any)
+				require.True(t, ok, "%s documents: %v", label, body["documents"])
+				require.Len(t, docs, 2, label)
+				assert.Equal(t, prompt, docs[0], label)
+				assert.Equal(t, "second document", docs[1], label)
+			}
+		})
+	}
+}
+
+func TestFingerprintCapabilityNilClientFailsClosed(t *testing.T) {
+	oldClient := fingerprintHTTPClient
+	fingerprintHTTPClient = nil
+	t.Cleanup(func() { fingerprintHTTPClient = oldClient })
+
+	res := compareCapabilityFingerprint(context.Background(), nil, modelProbeKindEmbedding,
+		Vendor{ID: "official", BaseURL: "https://official.example.com"}, "sk-official", "official-upstream",
+		Vendor{ID: "candidate", BaseURL: "https://candidate.example.com"}, "sk-candidate", "candidate-upstream",
+		"prompt")
+	assert.False(t, res.Checked)
+	assert.False(t, res.Passed())
+	assert.Contains(t, res.FailReason, "no http client")
+}
+
+// TestProbeCapabilityModels proves the seller dry-run probe also follows the
+// model's capability tags, so an embedding model can pass the wizard for both
+// an official vendor and a seller-defined upstream.
+func TestProbeCapabilityModels(t *testing.T) {
+	t.Run("official vendor", func(t *testing.T) {
+		f := newSellerAPIFixture(t)
+		seedCapabilityModel(t, f.db, "embed-seller-probe", SeedVendorDeepSeek, `["embedding"]`)
+		h := &capabilityMock{
+			models:        []string{"embed-seller-probe"},
+			allowedModels: []string{"embed-seller-probe"},
+			chatStatus:    http.StatusNotFound,
+		}
+		srv := httptest.NewServer(h)
+		t.Cleanup(srv.Close)
+		target, err := url.Parse(srv.URL)
+		require.NoError(t, err)
+		restore := setSellerVerifyClientForTest(&http.Client{Transport: rewriteTransport{target: target}})
+		defer restore()
+
+		data := probeData(t, f, SeedVendorDeepSeek, verifyTestKey, []string{"embed-seller-probe"})
+		assert.Equal(t, true, data["ok"], "probe result: %v", data)
+		assert.Equal(t, []any{"embed-seller-probe"}, data["verified_models"])
+		assert.Equal(t, []any{"embed-seller-probe"}, data["models"])
+		assert.Zero(t, h.chatCalls.Load(), "an embedding model must not get a chat probe")
+		assert.Equal(t, int32(1), h.embeddingCalls.Load())
+		body := h.embeddingRequest()
+		require.NotNil(t, body)
+		assert.Equal(t, embeddingProbeInput, body["input"])
+		assert.Equal(t, "Bearer "+verifyTestKey, h.authHeader())
+	})
+
+	t.Run("custom upstream", func(t *testing.T) {
+		f := newSellerAPIFixture(t)
+		seedCapabilityModel(t, f.db, "embed-custom-probe", SeedVendorDeepSeek, `["embedding"]`)
+		h := &capabilityMock{
+			models:        []string{"embed-custom-probe"},
+			allowedModels: []string{"embed-custom-probe"},
+			chatStatus:    http.StatusNotFound,
+		}
+		srv := httptest.NewServer(h)
+		t.Cleanup(srv.Close)
+		target, err := url.Parse(srv.URL)
+		require.NoError(t, err)
+		restore := setSellerVerifyClientForTest(&http.Client{Transport: rewriteTransport{target: target}})
+		defer restore()
+
+		w := f.doRole(t, http.MethodPost, "/api/marketplace/seller/listings/probe", map[string]any{
+			"custom_base_url": "https://probe-embed.example.com",
+			"api_key":         verifyTestKey,
+			"models":          []string{"embed-custom-probe"},
+		}, int(f.sellerID), common.RoleRootUser)
+		require.Equal(t, http.StatusOK, w.Code)
+		assert.NotContains(t, w.Body.String(), verifyTestKey, "§2.3: probe never echoes the key")
+		data := decodeSellerBody(t, w)["data"].(map[string]any)
+		assert.Equal(t, true, data["ok"], "probe result: %v", data)
+		assert.Equal(t, []any{"embed-custom-probe"}, data["verified_models"])
+		assert.Equal(t, []any{"embed-custom-probe"}, data["models"])
+		assert.Positive(t, h.embeddingCalls.Load(), "the embedding endpoint was used")
+	})
 }

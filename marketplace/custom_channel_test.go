@@ -424,3 +424,53 @@ func TestProbeCustomChannelKeyDetectsV1(t *testing.T) {
 	assert.Empty(t, sellable)
 	assert.True(t, strings.Contains(res.FailReason, "custom base url"))
 }
+
+// TestProbeCustomChannelKeyEmbeddingModel covers an embedding-only custom
+// upstream: /models accepts the platform catalogue name, the capability-aware
+// ping calls /v1/embeddings (never chat), and the model is reported sellable.
+func TestProbeCustomChannelKeyEmbeddingModel(t *testing.T) {
+	t.Setenv(MPAllowLoopbackBaseURLEnv, "1")
+	db := newListingTestDB(t)
+	seedCapabilityModel(t, db, "embed-custom", SeedVendorDeepSeek, `["embedding"]`)
+
+	const key = "sk-probe-embed-key"
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v1/models", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+key {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"object":"list","data":[{"id":"embed-custom"}]}`))
+	})
+	mux.HandleFunc("/v1/embeddings", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+key {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		var body struct {
+			Model string `json:"model"`
+		}
+		_ = common.DecodeJson(r.Body, &body)
+		w.Header().Set("Content-Type", "application/json")
+		if body.Model != "embed-custom" {
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"error":{"message":"model not found"}}`))
+			return
+		}
+		_, _ = w.Write([]byte(defaultEmbeddingProbeResp))
+	})
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	})
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	detected, res, sellable := probeCustomChannelKey(ctx, server.Client(), db, server.URL, key)
+	require.True(t, res.KeyValid, "fail reason: %s", res.FailReason)
+	assert.Equal(t, server.URL+"/v1", detected, "detection adds the /v1 the custom upstream mounts")
+	assert.Equal(t, []string{"embed-custom"}, sellable, "the embedding model passes its own probe")
+	assert.NotContains(t, res.FailReason, key)
+}

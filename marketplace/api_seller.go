@@ -2020,27 +2020,27 @@ func postSellerListingProbe(c *gin.Context) {
 		if len(req.Models) > 0 {
 			var lastFailReason string
 			for _, m := range req.Models {
-				ok, cache, lat, reason := probeModelCall(ctx, client, detected, m, apiKey)
-				if !ok && strings.Contains(reason, "404") {
+				// The dry-run probe follows the model's capability tags: an
+				// embedding/rerank model is called on its own endpoint instead
+				// of the chat endpoint, so it can pass the wizard and be listed.
+				out, _ := probeModelByCapability(ctx, client, db, nil, detected, m, m, apiKey)
+				if !out.OK && strings.Contains(out.FailReason, "404") {
 					alt := strings.TrimSuffix(detected, "/") + "/v1"
-					if altOk, altCache, altLat, _ := probeModelCall(ctx, client, alt, m, apiKey); altOk {
-						ok = altOk
-						cache = altCache
-						lat = altLat
-						reason = ""
+					if altOut, _ := probeModelByCapability(ctx, client, db, nil, alt, m, m, apiKey); altOut.OK {
+						out = altOut
 						detected = alt
 					}
 				}
-				if ok {
+				if out.OK {
 					verifiedModels = append(verifiedModels, m)
-					if lat > 0 {
-						keyRes.LatencyMs = lat
+					if out.LatencyMs > 0 {
+						keyRes.LatencyMs = out.LatencyMs
 					}
-					if cache {
+					if out.PromptCache {
 						promptCache = true
 					}
 				} else if lastFailReason == "" {
-					lastFailReason = reason
+					lastFailReason = out.FailReason
 				}
 			}
 			if len(verifiedModels) > 0 {
@@ -2055,7 +2055,7 @@ func postSellerListingProbe(c *gin.Context) {
 			verifiedModels = sellable
 			if keyRes.KeyValid && len(sellable) > 0 && detected != "" {
 				balance = fetchBalanceMicro(ctx, client, detected, apiKey)
-				promptCache = probePromptCacheSupport(ctx, client, detected, sellable[0], apiKey)
+				promptCache = promptCacheSupportProbe(ctx, client, db, detected, sellable[0], sellable[0], apiKey)
 			}
 		}
 		coefficients := make(map[string]int64, len(sellable))
@@ -2161,7 +2161,16 @@ func postSellerListingProbe(c *gin.Context) {
 		base := VendorOpenAIBase(vendor)
 		balance = fetchBalanceMicro(ctx, client, base, apiKey)
 		if probeModel != "" {
-			promptCache = probePromptCacheSupport(ctx, client, base, probeModel, apiKey)
+			// The informational prompt-cache probe uses the platform model's
+			// capability: an embedding/rerank probe model never gets a chat call.
+			platformProbe := probeModel
+			for _, um := range catalog.UpstreamModels {
+				if um.Upstream == probeModel && um.SuggestedModel != nil {
+					platformProbe = *um.SuggestedModel
+					break
+				}
+			}
+			promptCache = promptCacheSupportProbe(ctx, client, db, base, platformProbe, probeModel, apiKey)
 		}
 	}
 
@@ -2185,17 +2194,20 @@ func postSellerListingProbe(c *gin.Context) {
 					break
 				}
 			}
-			ok, cache, lat, reason := probeModelCall(ctx, client, base, upstreamModel, apiKey)
-			if ok {
+			// Capability-aware dry-run probe: chat models keep the legacy
+			// chat/completions call, embedding/rerank models use their own
+			// minimal endpoint.
+			out, _ := probeModelByCapability(ctx, client, db, nil, base, m, upstreamModel, apiKey)
+			if out.OK {
 				verifiedModels = append(verifiedModels, m)
-				if lat > 0 {
-					keyRes.LatencyMs = lat
+				if out.LatencyMs > 0 {
+					keyRes.LatencyMs = out.LatencyMs
 				}
-				if cache {
+				if out.PromptCache {
 					promptCache = true
 				}
 			} else if lastFailReason == "" {
-				lastFailReason = reason
+				lastFailReason = out.FailReason
 			}
 		}
 		if len(verifiedModels) > 0 {

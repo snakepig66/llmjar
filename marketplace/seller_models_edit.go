@@ -297,12 +297,12 @@ func verifyAddedListingModels(db *gorm.DB, listingID int64, models []string) {
 			}
 		}
 		upstream := ListingUpstreamModel(db, listing.ID, listing.Vendor, m)
-		ok, _, _, reason := probeModelCall(ctx, client, base, upstream, apiKey)
+		out, _ := probeModelByCapability(ctx, client, db, &listing, base, m, upstream, apiKey)
 		if limiter != nil {
 			limiter.Release()
 		}
 		cancel()
-		markListingModelVerified(db, listingID, m, ok, stripKey(reason, apiKey))
+		markListingModelVerified(db, listingID, m, out.OK, stripKey(out.FailReason, apiKey))
 	}
 }
 

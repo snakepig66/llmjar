@@ -16,7 +16,6 @@ import (
 	"net/http"
 	"os"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -407,7 +406,7 @@ func patrolOneListingWithClient(db *gorm.DB, limiter *VerifyLimiter, client *htt
 		case len(keyRes.Models) > 0 && !keyExposesModel(keyRes.Models, mr.UpstreamModel):
 			mr.FailReason = "该模型不在这个 Key 的可用模型列表中"
 		default:
-			out := listingModelProbe(ctx, client, l, base, mr.UpstreamModel, apiKey)
+			out, _ := probeModelByCapability(ctx, client, db, l, base, m, mr.UpstreamModel, apiKey)
 			mr.OK, mr.PromptCacheSupport, mr.LatencyMs, mr.FailReason =
 				out.OK, out.PromptCache, out.LatencyMs, out.FailReason
 		}
@@ -458,39 +457,7 @@ func patrolOneListingWithClient(db *gorm.DB, limiter *VerifyLimiter, client *htt
 			if !mr.OK {
 				continue
 			}
-			fr := FingerprintModelResult{Model: mr.Model, UpstreamModel: mr.UpstreamModel}
-			model, found := ModelPoolByName(db, mr.Model)
-			officialKey, hasKey := "", false
-			if found {
-				officialKey, hasKey = PlatformKeyForVendor(model.OriginVendor)
-			}
-			switch {
-			case !found:
-				fr.FailReason = "model is not in the platform pool; no official reference"
-			case !hasKey:
-				fr.FailReason = "no platform key for origin vendor " + model.OriginVendor
-			default:
-				officialVendor, foundVendor := lookupVendorForDB(db, model.OriginVendor)
-				if !foundVendor {
-					fr.FailReason = "origin vendor " + model.OriginVendor + " is not whitelisted"
-					break
-				}
-				officialUpstream := model.Name
-				if cm, foundCM := ChannelModelFor(db, model.OriginVendor, model.Name); foundCM {
-					officialUpstream = cm.UpstreamModel
-				}
-				prompt := model.VerifyPrompt
-				if strings.TrimSpace(prompt) == "" {
-					prompt = defaultFingerprintPrompt
-				}
-				fp := compareFingerprintForListing(ctx, client,
-					officialVendor, officialKey, officialUpstream,
-					vendor, l, apiKey, mr.UpstreamModel, prompt)
-				fr.Checked = fp.Checked
-				fr.Matched = fp.Passed()
-				fr.Ratio = fp.Ratio
-				fr.FailReason = fp.FailReason
-			}
+			fr := fingerprintListingModelForListing(ctx, client, db, l, mr.Model, mr.UpstreamModel, vendor, apiKey)
 			if !fr.Checked {
 				fingerprintIncomplete = true
 				if fingerprintReason == "" {

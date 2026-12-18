@@ -375,7 +375,9 @@ func verifyModelAvailabilityAsync(db *gorm.DB, listingID int64, model string) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	out := listingModelProbe(ctx, client, &listing, VendorOpenAIBase(vendor), upstreamModel, apiKey)
+	// Probe with the model's own capability protocol: an embedding/rerank
+	// model must not be judged by a chat call it can never answer.
+	out, _ := probeModelByCapability(ctx, client, db, &listing, VendorOpenAIBase(vendor), model, upstreamModel, apiKey)
 	detail, err := common.Marshal(map[string]any{
 		"model":            model,
 		"ok":               out.OK,
@@ -581,9 +583,11 @@ func RestoreAutoDisabledModels(db *gorm.DB, listingID, sellerID int64, now time.
 			upstreamModel := ListingUpstreamModel(db, listing.ID, listing.Vendor, rows[index].Model)
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			defer cancel()
+			out, _ := probeModelByCapability(ctx, client, db, &listing,
+				VendorOpenAIBase(vendor), rows[index].Model, upstreamModel, apiKey)
 			results[index] = probeResult{
 				row: rows[index],
-				out: listingModelProbe(ctx, client, &listing, VendorOpenAIBase(vendor), upstreamModel, apiKey),
+				out: out,
 			}
 		}(i)
 	}

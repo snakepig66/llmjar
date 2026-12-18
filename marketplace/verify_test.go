@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -784,4 +785,691 @@ func TestVerifyListingFingerprintMatchPasses(t *testing.T) {
 	row, err := GetListing(db, listing.ID)
 	require.NoError(t, err)
 	assert.Equal(t, ListingCanary, row.Status, "verification promotes draft → verifying → canary")
+}
+
+// ---------------------------------------------------------------------------
+// Capability-aware verification (embedding / rerank)
+// ---------------------------------------------------------------------------
+
+// seedCapabilityModel inserts one operator-defined standard model with the
+// given capability tags and a flat official price so a listing may select it.
+func seedCapabilityModel(t *testing.T, db *gorm.DB, name, vendor, capabilities string) {
+	t.Helper()
+	require.NoError(t, db.Create(&ModelPool{
+		Name:          name,
+		OriginVendor:  vendor,
+		ContextLength: 8192,
+		Capabilities:  capabilities,
+		Aliases:       `[]`,
+		VerifyPrompt:  poolVerifyPrompt,
+		Status:        PoolStatusActive,
+	}).Error)
+	require.NoError(t, db.Create(&PriceBook{
+		Model:                 name,
+		Vendor:                vendor,
+		Tier:                  TierFlat,
+		Version:               1,
+		InputMicroPerMTok:     1_000_000,
+		OutputMicroPerMTok:    4_000_000,
+		CacheReadMicroPerMTok: 0,
+		EffectiveAt:           time.Now().Add(-time.Hour),
+	}).Error)
+}
+
+// createCapabilityListing creates a draft listing on the seeded deepseek
+// vendor selecting one operator-defined model.
+func createCapabilityListing(t *testing.T, db *gorm.DB, model string) Listing {
+	t.Helper()
+	listing, err := CreateListing(db, CreateListingInput{
+		SellerID:        10023,
+		VendorID:        SeedVendorDeepSeek,
+		APIKey:          verifyTestKey,
+		Models:          []string{model},
+		MultiplierMilli: 300,
+	})
+	require.NoError(t, err)
+	return listing
+}
+
+// newCapabilityVerifyFixture builds the schema, an operator-defined model with
+// the given capabilities, a draft listing selecting it, and a client that
+// redirects the deepseek vendor base URL to the mock handler.
+func newCapabilityVerifyFixture(t *testing.T, h http.Handler, model, capabilities string) (*gorm.DB, Listing, *http.Client) {
+	t.Helper()
+	resetFingerprintCacheForTest()
+	db := newListingTestDB(t)
+	seedCapabilityModel(t, db, model, SeedVendorDeepSeek, capabilities)
+	listing := createCapabilityListing(t, db, model)
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	target, err := url.Parse(srv.URL)
+	require.NoError(t, err)
+	return db, listing, &http.Client{Transport: rewriteTransport{target: target}}
+}
+
+const (
+	defaultEmbeddingProbeResp = `{"object":"list","data":[{"object":"embedding","index":0,"embedding":[0.1,0.2,0.3]}],"usage":{"prompt_tokens":1,"total_tokens":1}}`
+	defaultRerankProbeResp    = `{"results":[{"index":0,"relevance_score":0.9}],"usage":{"total_tokens":3}}`
+)
+
+// capabilityMock is a mock OpenAI-compatible vendor for capability probes. It
+// records which endpoints and request bodies it saw so tests can prove an
+// embedding/rerank model never receives the legacy chat probe. Chat answers 500
+// by default; the input-only endpoints answer 200 with real shapes.
+type capabilityMock struct {
+	models        []string
+	allowedModels []string
+
+	embeddingStatus int
+	embeddingResp   string
+	rerankStatus    int
+	rerankResp      string
+	chatStatus      int
+	chatResp        string
+
+	embeddingCalls atomic.Int32
+	rerankCalls    atomic.Int32
+	chatCalls      atomic.Int32
+
+	mu            sync.Mutex
+	embeddingBody map[string]any
+	rerankBody    map[string]any
+	lastAuth      string
+}
+
+func (h *capabilityMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	h.mu.Lock()
+	h.lastAuth = r.Header.Get("Authorization")
+	h.mu.Unlock()
+	w.Header().Set("Content-Type", "application/json")
+	switch r.URL.Path {
+	case "/models":
+		data := make([]map[string]string, 0, len(h.models))
+		for _, m := range h.models {
+			data = append(data, map[string]string{"id": m})
+		}
+		raw, _ := common.Marshal(map[string]any{"object": "list", "data": data})
+		_, _ = w.Write(raw)
+	case "/user/balance":
+		_, _ = w.Write([]byte(`{"is_available":true,"balance_infos":[{"currency":"CNY","total_balance":"5.00"}]}`))
+	case "/chat/completions":
+		h.chatCalls.Add(1)
+		h.writeProbeStatus(w, h.chatStatus, http.StatusInternalServerError)
+		if h.chatResp != "" {
+			_, _ = w.Write([]byte(h.chatResp))
+		} else {
+			_, _ = w.Write([]byte(`{"error":{"message":"chat probe must not be used for an input-only model"}}`))
+		}
+	case "/v1/embeddings":
+		h.embeddingCalls.Add(1)
+		body := decodeCapabilityMockBody(r)
+		h.mu.Lock()
+		h.embeddingBody = body
+		h.mu.Unlock()
+		if !capabilityMockAllows(h.allowedModels, body) {
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"error":{"message":"model not found"}}`))
+			return
+		}
+		h.writeProbeStatus(w, h.embeddingStatus, http.StatusOK)
+		if h.embeddingResp != "" {
+			_, _ = w.Write([]byte(h.embeddingResp))
+			return
+		}
+		_, _ = w.Write([]byte(defaultEmbeddingProbeResp))
+	case "/v1/rerank":
+		h.rerankCalls.Add(1)
+		body := decodeCapabilityMockBody(r)
+		h.mu.Lock()
+		h.rerankBody = body
+		h.mu.Unlock()
+		if !capabilityMockAllows(h.allowedModels, body) {
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"error":{"message":"model not found"}}`))
+			return
+		}
+		h.writeProbeStatus(w, h.rerankStatus, http.StatusOK)
+		if h.rerankResp != "" {
+			_, _ = w.Write([]byte(h.rerankResp))
+			return
+		}
+		_, _ = w.Write([]byte(defaultRerankProbeResp))
+	default:
+		w.WriteHeader(http.StatusNotFound)
+	}
+}
+
+func (h *capabilityMock) writeProbeStatus(w http.ResponseWriter, configured, fallback int) {
+	if configured == 0 {
+		configured = fallback
+	}
+	w.WriteHeader(configured)
+}
+
+func decodeCapabilityMockBody(r *http.Request) map[string]any {
+	body := map[string]any{}
+	_ = common.DecodeJson(r.Body, &body)
+	return body
+}
+
+func capabilityMockAllows(allowed []string, body map[string]any) bool {
+	if len(allowed) == 0 {
+		return true
+	}
+	model, _ := body["model"].(string)
+	return containsString(allowed, model)
+}
+
+func (h *capabilityMock) embeddingRequest() map[string]any {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.embeddingBody
+}
+
+func (h *capabilityMock) rerankRequest() map[string]any {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.rerankBody
+}
+
+func (h *capabilityMock) authHeader() string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.lastAuth
+}
+
+// TestResolveListingProbeKind pins the capability classification: exact names,
+// aliases, precedence, and the fail-closed reasons when a model or an adapter
+// is missing.
+func TestResolveListingProbeKind(t *testing.T) {
+	db := newListingTestDB(t)
+	seedCapabilityModel(t, db, "embed-probe-kind", SeedVendorDeepSeek, `["embedding"]`)
+	seedCapabilityModel(t, db, "rerank-probe-kind", SeedVendorDeepSeek, `["rerank"]`)
+	seedCapabilityModel(t, db, "dual-probe-kind", SeedVendorDeepSeek, `["text","embedding"]`)
+	seedCapabilityModel(t, db, "empty-probe-kind", SeedVendorDeepSeek, `[]`)
+	seedCapabilityModel(t, db, "image-probe-kind", SeedVendorDeepSeek, `["image"]`)
+	require.NoError(t, db.Model(&ModelPool{}).Where("name = ?", "embed-probe-kind").
+		Update("aliases", `["Embed-Alias"]`).Error)
+
+	cases := []struct {
+		model    string
+		wantKind modelProbeKind
+		wantFail string
+	}{
+		{"deepseek-flash", modelProbeKindChat, ""},
+		{"embed-probe-kind", modelProbeKindEmbedding, ""},
+		{"Embed-Alias", modelProbeKindEmbedding, ""},
+		{"rerank-probe-kind", modelProbeKindRerank, ""},
+		{"dual-probe-kind", modelProbeKindEmbedding, "embedding takes precedence"},
+		{"empty-probe-kind", "", "能力标签"},
+		{"image-probe-kind", "", "暂无对应的验真探针"},
+		{"not-in-pool-kind", "", "模型池"},
+	}
+	for _, tc := range cases {
+		kind, _, fail := resolveListingProbeKind(db, tc.model)
+		assert.Equal(t, tc.wantKind, kind, "model %q", tc.model)
+		if tc.wantFail == "embedding takes precedence" {
+			assert.Empty(t, fail, "model %q", tc.model)
+			continue
+		}
+		if tc.wantFail == "" {
+			assert.Empty(t, fail, "model %q", tc.model)
+			continue
+		}
+		assert.Contains(t, fail, tc.wantFail, "model %q", tc.model)
+	}
+
+	// An unresolvable model fails before any network call, even with no client.
+	out, kind := probeModelByCapability(context.Background(), nil, db, nil,
+		"https://api.deepseek.com", "not-in-pool-kind", "not-in-pool-kind", verifyTestKey)
+	assert.False(t, out.OK)
+	assert.Contains(t, out.FailReason, "模型池")
+	assert.Empty(t, kind)
+}
+
+// TestCapabilityProbeEndpoint pins the endpoint path rules: versioned bases
+// never double /v1, root bases get /v1, and chat keeps its legacy path.
+func TestCapabilityProbeEndpoint(t *testing.T) {
+	cases := []struct {
+		base string
+		kind modelProbeKind
+		want string
+	}{
+		{"https://api.deepseek.com", modelProbeKindEmbedding, "https://api.deepseek.com/v1/embeddings"},
+		{"https://api.moonshot.cn/v1", modelProbeKindEmbedding, "https://api.moonshot.cn/v1/embeddings"},
+		{"https://dashscope.aliyuncs.com/compatible-mode/v1", modelProbeKindRerank, "https://dashscope.aliyuncs.com/compatible-mode/v1/rerank"},
+		{"https://ark.cn-beijing.volces.com/api/v3", modelProbeKindEmbedding, "https://ark.cn-beijing.volces.com/api/v3/embeddings"},
+		{"https://example.com/", modelProbeKindRerank, "https://example.com/v1/rerank"},
+		{"https://api.deepseek.com", modelProbeKindChat, "https://api.deepseek.com/chat/completions"},
+	}
+	for _, tc := range cases {
+		assert.Equal(t, tc.want, capabilityProbeEndpoint(tc.base, tc.kind), "base=%q kind=%s", tc.base, tc.kind)
+	}
+}
+
+// TestVerifyListingEmbeddingProbe covers a listing that passes on the
+// embedding endpoint, plus the failure paths (missing usage, empty data,
+// upstream error, malformed body, model not in /models). Chat is never called.
+func TestVerifyListingEmbeddingProbe(t *testing.T) {
+	cases := []struct {
+		name       string
+		mutate     func(*capabilityMock)
+		wantOK     bool
+		wantReason string
+		wantProbed bool
+	}{
+		{name: "all green", mutate: func(*capabilityMock) {}, wantOK: true, wantProbed: true},
+		{name: "missing usage", mutate: func(h *capabilityMock) {
+			h.embeddingResp = `{"data":[{"embedding":[0.1,0.2]}],"usage":{}}`
+		}, wantReason: "usage", wantProbed: true},
+		{name: "empty embedding data", mutate: func(h *capabilityMock) {
+			h.embeddingResp = `{"data":[],"usage":{"prompt_tokens":1}}`
+		}, wantReason: "embedding 数据", wantProbed: true},
+		{name: "empty embedding vector", mutate: func(h *capabilityMock) {
+			h.embeddingResp = `{"data":[{"embedding":[]}],"usage":{"prompt_tokens":1}}`
+		}, wantReason: "embedding 数据", wantProbed: true},
+		{name: "upstream 500", mutate: func(h *capabilityMock) {
+			h.embeddingStatus = http.StatusInternalServerError
+			h.embeddingResp = `{"error":{"message":"secret upstream body must not be echoed"}}`
+		}, wantReason: "上游服务异常", wantProbed: true},
+		{name: "malformed body", mutate: func(h *capabilityMock) {
+			h.embeddingResp = `not json at all`
+		}, wantReason: "无法解析", wantProbed: true},
+		{name: "model not exposed by key", mutate: func(h *capabilityMock) {
+			h.models = []string{"other-model"}
+		}, wantReason: "可用模型列表", wantProbed: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := &capabilityMock{models: []string{"embed-probe"}}
+			tc.mutate(h)
+			db, listing, client := newCapabilityVerifyFixture(t, h, "embed-probe", `["embedding"]`)
+			res, err := VerifyListing(context.Background(), db, client,
+				NewVerifyLimiter(VerifyMaxConcurrent, VerifyPerMinute), listing.ID)
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantOK, res.OK, "fail reason: %s", res.FailReason)
+			assert.Zero(t, h.chatCalls.Load(), "an embedding model must never receive a chat probe")
+			require.Len(t, res.ModelResults, 1)
+			assert.Equal(t, "embed-probe", res.ModelResults[0].Model)
+			assert.False(t, res.ModelResults[0].PromptCacheSupport)
+
+			row, err := GetListing(db, listing.ID)
+			require.NoError(t, err)
+			assert.NotContains(t, res.FailReason, verifyTestKey)
+			assert.NotContains(t, res.FailReason, "secret upstream body")
+			if tc.wantOK {
+				assert.Empty(t, res.FailReason)
+				assert.True(t, res.ModelResults[0].OK)
+				assert.Equal(t, ListingCanary, row.Status)
+			} else {
+				assert.Contains(t, res.FailReason, tc.wantReason)
+				assert.False(t, res.ModelResults[0].OK)
+				assert.Equal(t, ListingDraft, row.Status)
+			}
+			probes := listVerifyProbes(t, db, listing.ID)
+			require.Len(t, probes, 1)
+			assert.NotContains(t, probes[0].Detail, verifyTestKey, "§2.3: probe detail carries no key")
+			assert.NotContains(t, probes[0].Detail, "secret upstream body")
+
+			if tc.wantProbed {
+				assert.Equal(t, int32(1), h.embeddingCalls.Load())
+				body := h.embeddingRequest()
+				require.NotNil(t, body)
+				assert.Equal(t, "embed-probe", body["model"])
+				assert.Equal(t, embeddingProbeInput, body["input"])
+				assert.Equal(t, "Bearer "+verifyTestKey, h.authHeader())
+			} else {
+				assert.Zero(t, h.embeddingCalls.Load())
+			}
+		})
+	}
+}
+
+// TestVerifyListingRerankProbe covers a listing that passes on the rerank
+// endpoint, plus missing results/usage and upstream failure; chat is never called.
+func TestVerifyListingRerankProbe(t *testing.T) {
+	cases := []struct {
+		name       string
+		mutate     func(*capabilityMock)
+		wantOK     bool
+		wantReason string
+	}{
+		{name: "all green", mutate: func(*capabilityMock) {}, wantOK: true},
+		{name: "empty results", mutate: func(h *capabilityMock) {
+			h.rerankResp = `{"results":[],"usage":{"total_tokens":3}}`
+		}, wantReason: "rerank 结果"},
+		{name: "missing usage", mutate: func(h *capabilityMock) {
+			h.rerankResp = `{"results":[{"index":0,"relevance_score":0.9}]}`
+		}, wantReason: "usage"},
+		{name: "upstream 500", mutate: func(h *capabilityMock) {
+			h.rerankStatus = http.StatusInternalServerError
+			h.rerankResp = `{"error":{"message":"secret upstream body must not be echoed"}}`
+		}, wantReason: "上游服务异常"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := &capabilityMock{models: []string{"rerank-probe"}}
+			tc.mutate(h)
+			db, listing, client := newCapabilityVerifyFixture(t, h, "rerank-probe", `["rerank"]`)
+			res, err := VerifyListing(context.Background(), db, client,
+				NewVerifyLimiter(VerifyMaxConcurrent, VerifyPerMinute), listing.ID)
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantOK, res.OK, "fail reason: %s", res.FailReason)
+			assert.Zero(t, h.chatCalls.Load(), "a rerank model must never receive a chat probe")
+			assert.Equal(t, int32(1), h.rerankCalls.Load())
+			body := h.rerankRequest()
+			require.NotNil(t, body)
+			assert.Equal(t, "rerank-probe", body["model"])
+			assert.Equal(t, rerankProbeQuery, body["query"])
+			docs, ok := body["documents"].([]any)
+			require.True(t, ok, "documents: %v", body["documents"])
+			assert.Equal(t, rerankProbeDocuments, []string{docs[0].(string), docs[1].(string)})
+			assert.EqualValues(t, 1, body["top_n"])
+
+			row, err := GetListing(db, listing.ID)
+			require.NoError(t, err)
+			if tc.wantOK {
+				assert.Equal(t, ListingCanary, row.Status)
+				assert.Empty(t, res.FailReason)
+			} else {
+				assert.Contains(t, res.FailReason, tc.wantReason)
+				assert.Equal(t, ListingDraft, row.Status)
+				assert.NotContains(t, res.FailReason, verifyTestKey)
+				assert.NotContains(t, res.FailReason, "secret upstream body")
+			}
+		})
+	}
+}
+
+// TestVerifyListingCapabilityClassificationFailsClosed proves a model without
+// usable capability tags or without a probe adapter is never probed with a
+// guessed chat call and never passes.
+func TestVerifyListingCapabilityClassificationFailsClosed(t *testing.T) {
+	cases := []struct {
+		name       string
+		caps       string
+		wantReason string
+	}{
+		{name: "no configured capabilities", caps: `[]`, wantReason: "能力标签"},
+		{name: "no probe adapter for the capability", caps: `["image"]`, wantReason: "暂无对应的验真探针"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := &capabilityMock{models: []string{"cap-probe"}}
+			db, listing, client := newCapabilityVerifyFixture(t, h, "cap-probe", tc.caps)
+			res, err := VerifyListing(context.Background(), db, client,
+				NewVerifyLimiter(VerifyMaxConcurrent, VerifyPerMinute), listing.ID)
+			require.NoError(t, err)
+			assert.False(t, res.OK)
+			assert.Contains(t, res.FailReason, tc.wantReason)
+			assert.Zero(t, h.chatCalls.Load())
+			assert.Zero(t, h.embeddingCalls.Load())
+			assert.Zero(t, h.rerankCalls.Load())
+			row, err := GetListing(db, listing.ID)
+			require.NoError(t, err)
+			assert.Equal(t, ListingDraft, row.Status)
+			assert.NotContains(t, listVerifyProbes(t, db, listing.ID)[0].Detail, verifyTestKey)
+		})
+	}
+}
+
+// capabilityFingerprintMock serves one capability model for both the official
+// and candidate keys (the bearer token decides which side is answering) and
+// records the fingerprint request body/auth. The short verification probe
+// always gets usage; the long fingerprint request is the one that can omit
+// usage, so a test can break the comparison without breaking callability.
+type capabilityFingerprintMock struct {
+	officialKey string
+	kind        modelProbeKind
+	model       string
+
+	officialTokens  int64
+	candidateTokens int64
+	officialDim     int
+	candidateDim    int
+
+	officialDataCount    int
+	candidateDataCount   int
+	officialResultCount  int
+	candidateResultCount int
+	officialResultIndex  int
+	candidateResultIndex int
+
+	candidateBadStructure bool
+	candidateBadIndex     bool
+	candidateNoUsage      bool
+	officialStatus        int
+	candidateStatus       int
+
+	fingerprintCalls atomic.Int32
+	mu               sync.Mutex
+	fingerprintBody  map[string]any
+	fingerprintAuth  string
+}
+
+func (h *capabilityFingerprintMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	switch r.URL.Path {
+	case "/models":
+		raw, _ := common.Marshal(map[string]any{"object": "list", "data": []map[string]string{{"id": h.model}}})
+		_, _ = w.Write(raw)
+	case "/user/balance":
+		_, _ = w.Write([]byte(`{"balance_infos":[{"currency":"CNY","total_balance":"5.00"}]}`))
+	case "/v1/embeddings", "/v1/rerank":
+		body := decodeCapabilityMockBody(r)
+		official := r.Header.Get("Authorization") == "Bearer "+h.officialKey
+		fingerprint := capabilityFingerprintRequest(h.kind, body)
+		if fingerprint {
+			h.fingerprintCalls.Add(1)
+			h.mu.Lock()
+			h.fingerprintBody = body
+			h.fingerprintAuth = r.Header.Get("Authorization")
+			h.mu.Unlock()
+		}
+		if official && h.officialStatus != 0 && h.officialStatus != http.StatusOK {
+			w.WriteHeader(h.officialStatus)
+			_, _ = w.Write([]byte(`{"error":{"message":"upstream secret body must not be echoed"}}`))
+			return
+		}
+		if !official && h.candidateStatus != 0 && h.candidateStatus != http.StatusOK {
+			w.WriteHeader(h.candidateStatus)
+			_, _ = w.Write([]byte(`{"error":{"message":"upstream secret body must not be echoed"}}`))
+			return
+		}
+		if h.kind == modelProbeKindEmbedding && r.URL.Path == "/v1/embeddings" {
+			tokens, dim, count := h.candidateTokens, h.candidateDim, h.candidateDataCount
+			if official {
+				tokens, dim, count = h.officialTokens, h.officialDim, h.officialDataCount
+			}
+			if count <= 0 {
+				count = 1
+			}
+			data := make([]map[string]any, 0, count)
+			for i := range count {
+				vec := make([]float64, max(dim, 0))
+				data = append(data, map[string]any{"object": "embedding", "index": i, "embedding": vec})
+			}
+			payload := map[string]any{"object": "list", "model": h.model, "data": data}
+			if !(!official && fingerprint && h.candidateNoUsage) {
+				payload["usage"] = map[string]any{"prompt_tokens": tokens, "total_tokens": tokens}
+			}
+			raw, _ := common.Marshal(payload)
+			_, _ = w.Write(raw)
+			return
+		}
+		if h.kind == modelProbeKindRerank && r.URL.Path == "/v1/rerank" {
+			tokens, count, baseIndex := h.candidateTokens, h.candidateResultCount, h.candidateResultIndex
+			badStructure, badIndex := h.candidateBadStructure, h.candidateBadIndex
+			if official {
+				tokens, count, baseIndex = h.officialTokens, h.officialResultCount, h.officialResultIndex
+				badStructure, badIndex = false, false
+			}
+			if count <= 0 {
+				count = 1
+			}
+			results := make([]map[string]any, 0, count)
+			for i := range count {
+				if badStructure {
+					results = append(results, map[string]any{"index": i})
+					continue
+				}
+				index := baseIndex + i
+				if badIndex {
+					index = 9
+				}
+				results = append(results, map[string]any{"index": index, "relevance_score": 0.9})
+			}
+			payload := map[string]any{"model": h.model, "results": results}
+			if !(!official && fingerprint && h.candidateNoUsage) {
+				payload["usage"] = map[string]any{"total_tokens": tokens}
+			}
+			raw, _ := common.Marshal(payload)
+			_, _ = w.Write(raw)
+			return
+		}
+		http.NotFound(w, r)
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+// capabilityFingerprintRequest reports whether body is the long fingerprint
+// request (the verification probe uses fixed short inputs).
+func capabilityFingerprintRequest(kind modelProbeKind, body map[string]any) bool {
+	switch kind {
+	case modelProbeKindEmbedding:
+		input, _ := body["input"].(string)
+		return input != embeddingProbeInput
+	case modelProbeKindRerank:
+		docs, _ := body["documents"].([]any)
+		if len(docs) == 0 {
+			return false
+		}
+		first, _ := docs[0].(string)
+		return first != rerankProbeDocuments[0]
+	default:
+		return false
+	}
+}
+
+func (h *capabilityFingerprintMock) lastFingerprint() (map[string]any, string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.fingerprintBody, h.fingerprintAuth
+}
+
+// TestVerifyListingCapabilityFingerprint drives the full VerifyListing flow
+// with platform keys configured for an embedding or rerank model: a completed
+// comparison certifies the listing only when input tokens and protocol shape
+// match; token/dimension mismatches, an official failure and missing candidate
+// usage all fail closed.
+func TestVerifyListingCapabilityFingerprint(t *testing.T) {
+	const officialKey = "sk-capability-platform-official"
+
+	cases := []struct {
+		name        string
+		kind        modelProbeKind
+		model       string
+		caps        string
+		mutate      func(*capabilityFingerprintMock)
+		wantOK      bool
+		wantChecked bool
+		wantMatched bool
+		wantReason  string
+	}{
+		{
+			name: "embedding match", kind: modelProbeKindEmbedding, model: "embed-fp", caps: `["embedding"]`,
+			mutate: func(h *capabilityFingerprintMock) { h.officialTokens, h.candidateTokens = 100, 100 },
+			wantOK: true, wantChecked: true, wantMatched: true,
+		},
+		{
+			name: "embedding token mismatch", kind: modelProbeKindEmbedding, model: "embed-fp", caps: `["embedding"]`,
+			mutate: func(h *capabilityFingerprintMock) { h.officialTokens, h.candidateTokens = 100, 500 },
+			wantOK: false, wantChecked: true, wantMatched: false, wantReason: "prompt token mismatch",
+		},
+		{
+			name: "embedding dimension mismatch", kind: modelProbeKindEmbedding, model: "embed-fp", caps: `["embedding"]`,
+			mutate: func(h *capabilityFingerprintMock) {
+				h.officialTokens, h.candidateTokens = 100, 100
+				h.officialDim, h.candidateDim = 8, 4
+			},
+			wantOK: false, wantChecked: true, wantMatched: false, wantReason: "embedding dimension mismatch",
+		},
+		{
+			name: "embedding official failure", kind: modelProbeKindEmbedding, model: "embed-fp", caps: `["embedding"]`,
+			mutate: func(h *capabilityFingerprintMock) {
+				h.officialTokens, h.candidateTokens = 100, 100
+				h.officialStatus = http.StatusInternalServerError
+			},
+			wantOK: false, wantChecked: false, wantMatched: false, wantReason: "fingerprint",
+		},
+		{
+			name: "embedding candidate missing usage", kind: modelProbeKindEmbedding, model: "embed-fp", caps: `["embedding"]`,
+			mutate: func(h *capabilityFingerprintMock) {
+				h.officialTokens, h.candidateTokens = 100, 100
+				h.candidateNoUsage = true
+			},
+			wantOK: false, wantChecked: false, wantMatched: false, wantReason: "fingerprint",
+		},
+		{
+			name: "rerank match", kind: modelProbeKindRerank, model: "rerank-fp", caps: `["rerank"]`,
+			mutate: func(h *capabilityFingerprintMock) { h.officialTokens, h.candidateTokens = 100, 100 },
+			wantOK: true, wantChecked: true, wantMatched: true,
+		},
+		{
+			name: "rerank token and result count mismatch", kind: modelProbeKindRerank, model: "rerank-fp", caps: `["rerank"]`,
+			mutate: func(h *capabilityFingerprintMock) {
+				h.officialTokens, h.candidateTokens = 100, 500
+				h.officialResultCount, h.candidateResultCount = 1, 2
+			},
+			wantOK: false, wantChecked: true, wantMatched: false, wantReason: "rerank result count mismatch",
+		},
+		{
+			name: "rerank official failure", kind: modelProbeKindRerank, model: "rerank-fp", caps: `["rerank"]`,
+			mutate: func(h *capabilityFingerprintMock) {
+				h.officialTokens, h.candidateTokens = 100, 100
+				h.officialStatus = http.StatusBadGateway
+			},
+			wantOK: false, wantChecked: false, wantMatched: false, wantReason: "fingerprint",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := &capabilityFingerprintMock{
+				officialKey:  officialKey,
+				kind:         tc.kind,
+				model:        tc.model,
+				officialDim:  8,
+				candidateDim: 8,
+			}
+			tc.mutate(h)
+			db, listing, client := newCapabilityVerifyFixture(t, h, tc.model, tc.caps)
+			// newTestDB clears MP_PLATFORM_KEYS for every fresh fixture; set it
+			// afterwards so this subtest runs with fingerprinting required.
+			t.Setenv(PlatformKeysEnv, `{"deepseek":"`+officialKey+`"}`)
+			res, err := VerifyListing(context.Background(), db, client,
+				NewVerifyLimiter(VerifyMaxConcurrent, VerifyPerMinute), listing.ID)
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantOK, res.OK, "fail reason: %s", res.FailReason)
+			require.Len(t, res.Fingerprints, 1)
+			fr := res.Fingerprints[0]
+			assert.Equal(t, tc.wantChecked, fr.Checked)
+			assert.Equal(t, tc.wantMatched, fr.Matched)
+			row, err := GetListing(db, listing.ID)
+			require.NoError(t, err)
+			probes := listVerifyProbes(t, db, listing.ID)
+			require.Len(t, probes, 1)
+			assert.NotContains(t, probes[0].Detail, verifyTestKey)
+			assert.NotContains(t, probes[0].Detail, officialKey)
+			assert.NotContains(t, probes[0].Detail, "secret upstream body")
+			if tc.wantOK {
+				assert.Empty(t, res.FailReason)
+				assert.Equal(t, ListingCanary, row.Status)
+				assert.NotContains(t, probes[0].Detail, `"fingerprint_ok":false`)
+				return
+			}
+			assert.Contains(t, res.FailReason, tc.wantReason)
+			assert.Equal(t, ListingDraft, row.Status)
+		})
+	}
 }

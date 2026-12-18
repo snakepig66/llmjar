@@ -2,6 +2,7 @@ package marketplace
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"testing"
 	"time"
@@ -244,4 +245,75 @@ func TestVerifyModelAvailabilityKeepsModelOnProbeSuccess(t *testing.T) {
 	require.NoError(t, db.Where("listing_id = ? AND model = ?", listing.ID, "deepseek-flash").Take(&row).Error)
 	assert.True(t, row.Enabled, "a successful platform probe must not disable the model")
 	assert.False(t, row.AutoDisabled)
+}
+
+// TestCapabilityModelHealthProbeAndRestore proves the relay-triggered
+// availability probe and the restore probe follow the model's capability tags:
+// an embedding model is checked on /v1/embeddings and never receives a chat
+// probe, so a healthy model stays on, a failing one is disabled with the
+// embedding failure reason, and a recovered one is restored.
+func TestCapabilityModelHealthProbeAndRestore(t *testing.T) {
+	db := newListingTestDB(t)
+	key := uniqueTestKey("sk-cap-health")
+	seedCapabilityModel(t, db, "embed-health", SeedVendorDeepSeek, `["embedding"]`)
+	listing, err := CreateListing(db, CreateListingInput{
+		SellerID:        10023,
+		VendorID:        SeedVendorDeepSeek,
+		APIKey:          key,
+		Models:          []string{"embed-health"},
+		MultiplierMilli: 300,
+	})
+	require.NoError(t, err)
+	require.NoError(t, db.Model(&Listing{}).Where("id = ?", listing.ID).Update("status", ListingLive).Error)
+
+	h := &capabilityMock{models: []string{"embed-health"}, chatStatus: http.StatusNotFound}
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	target, err := url.Parse(srv.URL)
+	require.NoError(t, err)
+	restore := setSellerVerifyClientForTest(&http.Client{Transport: rewriteTransport{target: target}})
+	defer restore()
+
+	// Healthy embedding probe: the model stays enabled and chat is not called.
+	verifyModelAvailabilityAsync(db, listing.ID, "embed-health")
+	var row ListingModel
+	require.NoError(t, db.Where("listing_id = ? AND model = ?", listing.ID, "embed-health").Take(&row).Error)
+	assert.True(t, row.Enabled)
+	assert.False(t, row.AutoDisabled)
+	assert.Equal(t, int32(1), h.embeddingCalls.Load())
+	assert.Zero(t, h.chatCalls.Load())
+	var probe Probe
+	require.NoError(t, db.Where("listing_id = ? AND type = ?", listing.ID, ProbeTypeModelCheck).
+		Order("id DESC").Take(&probe).Error)
+	assert.True(t, probe.OK)
+	assert.NotContains(t, probe.Detail, key)
+
+	// Move the probe outside the 10-minute dedup window and fail the embedding
+	// endpoint: the model is auto-disabled with the truthful reason.
+	require.NoError(t, db.Model(&Probe{}).Where("id = ?", probe.ID).
+		Update("created_at", time.Now().Add(-time.Hour)).Error)
+	h.embeddingStatus = http.StatusNotFound
+	h.embeddingResp = `{"error":{"message":"model not found"}}`
+	verifyModelAvailabilityAsync(db, listing.ID, "embed-health")
+	require.NoError(t, db.Where("listing_id = ? AND model = ?", listing.ID, "embed-health").Take(&row).Error)
+	assert.False(t, row.Enabled)
+	assert.True(t, row.AutoDisabled)
+	assert.Equal(t, "model_not_found", row.DisabledReason)
+	assert.Contains(t, row.DisabledDetail, "模型不存在")
+	assert.NotContains(t, row.DisabledDetail, key)
+	assert.Equal(t, int32(2), h.embeddingCalls.Load())
+	assert.Zero(t, h.chatCalls.Load())
+
+	// Restore probes the embedding endpoint again and re-enables the model.
+	h.embeddingStatus = 0
+	h.embeddingResp = ""
+	result, err := RestoreAutoDisabledModels(db, listing.ID, listing.SellerID, time.Now())
+	require.NoError(t, err)
+	assert.Equal(t, 1, result.Restored)
+	assert.Empty(t, result.StillFailing)
+	require.NoError(t, db.Where("listing_id = ? AND model = ?", listing.ID, "embed-health").Take(&row).Error)
+	assert.True(t, row.Enabled)
+	assert.False(t, row.AutoDisabled)
+	assert.Equal(t, int32(3), h.embeddingCalls.Load())
+	assert.Zero(t, h.chatCalls.Load())
 }

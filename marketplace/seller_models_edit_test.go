@@ -2,6 +2,9 @@ package marketplace
 
 import (
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"testing"
 	"time"
 
@@ -104,4 +107,33 @@ func TestPriceLockedAtFreeze(t *testing.T) {
 	require.NoError(t, err)
 	assert.EqualValues(t, 300, frozen.ModelMultiplierMilli, "the in-flight request keeps the frozen multiplier")
 	assert.EqualValues(t, 900, after.ModelMultiplierMilli, "a new request sees the new multiplier")
+}
+
+// TestAddListingEmbeddingModelUsesCapabilityProbe proves a newly added
+// embedding model is verified on the embedding endpoint (not chat), so it can
+// be switched on for traffic once its probe succeeds.
+func TestAddListingEmbeddingModelUsesCapabilityProbe(t *testing.T) {
+	db := newListingTestDB(t)
+	seedCapabilityModel(t, db, "embed-added", SeedVendorDeepSeek, `["embedding"]`)
+	l := createTestListing(t, db, 7005, uniqueTestKey("sk-add-embed"))
+	added, err := AddListingModels(db, l.ID, 7005, []sellerModelConfig{{Model: "embed-added"}}, time.Now())
+	require.NoError(t, err)
+	require.Equal(t, []string{"embed-added"}, added)
+
+	h := &capabilityMock{models: []string{"embed-added"}, chatStatus: http.StatusNotFound}
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	target, err := url.Parse(srv.URL)
+	require.NoError(t, err)
+	restore := setSellerVerifyClientForTest(&http.Client{Transport: rewriteTransport{target: target}})
+	defer restore()
+
+	verifyAddedListingModels(db, l.ID, []string{"embed-added"})
+
+	var row ListingModel
+	require.NoError(t, db.Where("listing_id = ? AND model = ?", l.ID, "embed-added").Take(&row).Error)
+	assert.True(t, row.Enabled, "a verified embedding model becomes routable")
+	assert.Empty(t, row.VerifyState)
+	assert.Equal(t, int32(1), h.embeddingCalls.Load())
+	assert.Zero(t, h.chatCalls.Load())
 }

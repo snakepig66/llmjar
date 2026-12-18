@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -575,4 +576,204 @@ func TestJobGroupShutdownTimeout(t *testing.T) {
 
 	// Closing the group a second time must not panic on the shared channel.
 	require.NoError(t, g.shutdown(context.Background()))
+}
+
+// ---------------------------------------------------------------------------
+// Capability-aware patrol (embedding / rerank)
+// ---------------------------------------------------------------------------
+
+// newCapabilityPatrolFixture creates one live listing on the seeded deepseek
+// vendor for an operator-defined capability model and returns it with a client
+// redirecting every probe to h.
+func newCapabilityPatrolFixture(t *testing.T, db *gorm.DB, model, capabilities, key string, h http.Handler) (Listing, *http.Client) {
+	t.Helper()
+	resetFingerprintCacheForTest()
+	seedCapabilityModel(t, db, model, SeedVendorDeepSeek, capabilities)
+	l, err := CreateListing(db, CreateListingInput{
+		SellerID:        10023,
+		VendorID:        SeedVendorDeepSeek,
+		APIKey:          key,
+		Models:          []string{model},
+		MultiplierMilli: 300,
+	})
+	require.NoError(t, err)
+	require.NoError(t, db.Model(&Listing{}).Where("id = ?", l.ID).Update("status", ListingLive).Error)
+	l, err = GetListing(db, l.ID)
+	require.NoError(t, err)
+
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	target, err := url.Parse(srv.URL)
+	require.NoError(t, err)
+	return l, &http.Client{Transport: rewriteTransport{target: target}}
+}
+
+// TestJobsPatrolCapabilityModels proves a healthy embedding/rerank listing is
+// patrolled through its own endpoint: the chat endpoint is never called, so a
+// healthy input-only listing is not paused by a chat probe it cannot answer.
+func TestJobsPatrolCapabilityModels(t *testing.T) {
+	cases := []struct {
+		name       string
+		model      string
+		caps       string
+		embedCalls int32
+		rerankCall int32
+	}{
+		{name: "embedding", model: "embed-patrol", caps: `["embedding"]`, embedCalls: 1},
+		{name: "rerank", model: "rerank-patrol", caps: `["rerank"]`, rerankCall: 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			db := newListingTestDB(t)
+			key := uniqueTestKey("sk-patrol-cap")
+			h := &capabilityMock{models: []string{tc.model}, chatStatus: http.StatusNotFound}
+			listing, client := newCapabilityPatrolFixture(t, db, tc.model, tc.caps, key, h)
+			limiter := NewVerifyLimiter(VerifyMaxConcurrent, VerifyPerMinute)
+
+			require.NoError(t, patrolOneListingWithClient(db, limiter, client, &listing))
+
+			row, err := GetListing(db, listing.ID)
+			require.NoError(t, err)
+			assert.Equal(t, ListingLive, row.Status, "a healthy %s listing must stay live", tc.name)
+			probe := lastPatrolProbe(t, db, listing.ID)
+			assert.Equal(t, ProbeTypePatrol, probe.Type)
+			assert.True(t, probe.OK, "probe detail: %s", probe.Detail)
+			assert.Zero(t, h.chatCalls.Load(), "patrol must not send a chat probe to a %s model", tc.name)
+			assert.Equal(t, tc.embedCalls, h.embeddingCalls.Load())
+			assert.Equal(t, tc.rerankCall, h.rerankCalls.Load())
+			assert.NotContains(t, probe.Detail, key, "§2.3: probe detail carries no key")
+		})
+	}
+}
+
+// TestJobsPatrolCapabilityProbeFailureIsModelSpecific proves a failed embedding
+// probe records the truthful model-specific reason (not a chat failure) and
+// only auto-disables the model after two consecutive patrols, keeping the
+// listing live for its other models.
+func TestJobsPatrolCapabilityProbeFailureIsModelSpecific(t *testing.T) {
+	db := newListingTestDB(t)
+	key := uniqueTestKey("sk-patrol-cap-fail")
+	h := &capabilityMock{
+		models:          []string{"embed-patrol-fail"},
+		embeddingStatus: http.StatusNotFound,
+		embeddingResp:   `{"error":{"message":"model not found"}}`,
+		chatStatus:      http.StatusNotFound,
+	}
+	listing, client := newCapabilityPatrolFixture(t, db, "embed-patrol-fail", `["embedding"]`, key, h)
+	limiter := NewVerifyLimiter(VerifyMaxConcurrent, VerifyPerMinute)
+
+	// First failure: model-specific, so the model stays on and the listing live.
+	require.NoError(t, patrolOneListingWithClient(db, limiter, client, &listing))
+	row, err := GetListing(db, listing.ID)
+	require.NoError(t, err)
+	assert.Equal(t, ListingLive, row.Status)
+	probe := lastPatrolProbe(t, db, listing.ID)
+	assert.False(t, probe.OK)
+	assert.Contains(t, probe.Detail, "模型不存在")
+	assert.NotContains(t, probe.Detail, key)
+	var modelRow ListingModel
+	require.NoError(t, db.Where("listing_id = ? AND model = ?", listing.ID, "embed-patrol-fail").Take(&modelRow).Error)
+	assert.True(t, modelRow.Enabled)
+	assert.Equal(t, int32(1), h.embeddingCalls.Load())
+	assert.Zero(t, h.chatCalls.Load())
+
+	// Second consecutive failure auto-disables only the model; the listing stays live.
+	require.NoError(t, patrolOneListingWithClient(db, limiter, client, &listing))
+	row, err = GetListing(db, listing.ID)
+	require.NoError(t, err)
+	assert.Equal(t, ListingLive, row.Status)
+	require.NoError(t, db.Where("listing_id = ? AND model = ?", listing.ID, "embed-patrol-fail").Take(&modelRow).Error)
+	assert.False(t, modelRow.Enabled)
+	assert.True(t, modelRow.AutoDisabled)
+	assert.Equal(t, "patrol_failed", modelRow.DisabledReason)
+	assert.Equal(t, int32(2), h.embeddingCalls.Load())
+	assert.Zero(t, h.chatCalls.Load())
+}
+
+// TestJobsPatrolCapabilityFingerprint drives the patrol's capability
+// fingerprint: an embedding/rerank match keeps the listing healthy, a completed
+// token/shape mismatch counts as one mismatch, and an incomplete comparison
+// (missing usage) pauses the listing fail-closed without counting a strike.
+func TestJobsPatrolCapabilityFingerprint(t *testing.T) {
+	const officialKey = "sk-cap-patrol-platform"
+	cases := []struct {
+		name        string
+		kind        modelProbeKind
+		model       string
+		caps        string
+		mutate      func(*capabilityFingerprintMock)
+		wantProbeOK bool
+		wantChecked bool
+		wantStatus  string
+		wantStrikes int
+	}{
+		{
+			name: "embedding match", kind: modelProbeKindEmbedding, model: "embed-patrol-fp", caps: `["embedding"]`,
+			mutate:      func(*capabilityFingerprintMock) {},
+			wantProbeOK: true, wantChecked: true, wantStatus: ListingLive, wantStrikes: 0,
+		},
+		{
+			name: "embedding token mismatch", kind: modelProbeKindEmbedding, model: "embed-patrol-fp", caps: `["embedding"]`,
+			mutate:      func(h *capabilityFingerprintMock) { h.candidateTokens = 500 },
+			wantProbeOK: false, wantChecked: true, wantStatus: ListingLive, wantStrikes: 1,
+		},
+		{
+			name: "embedding missing usage", kind: modelProbeKindEmbedding, model: "embed-patrol-fp", caps: `["embedding"]`,
+			mutate:      func(h *capabilityFingerprintMock) { h.candidateNoUsage = true },
+			wantProbeOK: false, wantChecked: false, wantStatus: ListingPaused, wantStrikes: 0,
+		},
+		{
+			name: "rerank match", kind: modelProbeKindRerank, model: "rerank-patrol-fp", caps: `["rerank"]`,
+			mutate:      func(*capabilityFingerprintMock) {},
+			wantProbeOK: true, wantChecked: true, wantStatus: ListingLive, wantStrikes: 0,
+		},
+		{
+			name: "rerank result count mismatch", kind: modelProbeKindRerank, model: "rerank-patrol-fp", caps: `["rerank"]`,
+			mutate:      func(h *capabilityFingerprintMock) { h.candidateResultCount = 2 },
+			wantProbeOK: false, wantChecked: true, wantStatus: ListingLive, wantStrikes: 1,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			db := newListingTestDB(t)
+			// newListingTestDB clears MP_PLATFORM_KEYS per fixture.
+			t.Setenv(PlatformKeysEnv, `{"deepseek":"`+officialKey+`"}`)
+			oldClient := fingerprintHTTPClient
+			fingerprintHTTPClient = nil
+			t.Cleanup(func() { fingerprintHTTPClient = oldClient })
+
+			h := &capabilityFingerprintMock{
+				officialKey:    officialKey,
+				kind:           tc.kind,
+				model:          tc.model,
+				officialTokens: 100, candidateTokens: 100,
+				officialDim: 8, candidateDim: 8,
+				officialDataCount: 1, candidateDataCount: 1,
+				officialResultCount: 1, candidateResultCount: 1,
+			}
+			tc.mutate(h)
+			key := uniqueTestKey("sk-patrol-cap-fp")
+			listing, client := newCapabilityPatrolFixture(t, db, tc.model, tc.caps, key, h)
+			limiter := NewVerifyLimiter(VerifyMaxConcurrent, VerifyPerMinute)
+
+			require.NoError(t, patrolOneListingWithClient(db, limiter, client, &listing))
+			probe := lastFingerprintPatrolProbe(t, db, listing.ID)
+			assert.Equal(t, tc.wantProbeOK, probe.OK, "probe detail: %s", probe.Detail)
+			assert.Equal(t, tc.wantChecked, strings.Contains(probe.Detail, `"fingerprint_checked":true`), "probe detail: %s", probe.Detail)
+			if tc.wantChecked {
+				assert.Contains(t, probe.Detail, `"fingerprint_ok":`+strconv.FormatBool(tc.wantProbeOK), "probe detail: %s", probe.Detail)
+			} else {
+				assert.NotContains(t, probe.Detail, `"fingerprint_ok"`)
+			}
+			assert.NotContains(t, probe.Detail, key)
+			assert.NotContains(t, probe.Detail, officialKey)
+
+			row, err := GetListing(db, listing.ID)
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantStatus, row.Status)
+			consecutive, err := consecutiveFingerprintMismatches(db, listing.ID)
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantStrikes, consecutive)
+		})
+	}
 }
