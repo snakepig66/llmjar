@@ -82,6 +82,10 @@ export function consoleGroups({
                     { to: '/console/ops/tools', label: '团体工具' },
                     { to: '/console/ops/settings', label: '系统设置' },
                     { to: '/console/ops/task-plugins', label: '任务插件' },
+                    {
+                      to: '/console/ops/subscriptions',
+                      label: copy.pages.adminCommon.nav.subscriptions,
+                    },
                   ]
                 : []),
             ],

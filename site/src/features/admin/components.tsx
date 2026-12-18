@@ -15,9 +15,13 @@ import { copy } from '@/copy'
 import { ApiError } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
 import { cn } from '@/lib/cn'
-import { Button, Dialog, Empty, Input } from '@/ui'
+import { Button, Empty, Input } from '@/ui'
 
 import { adminErrorMessage } from './errors'
+
+// ConfirmDialog is shared by admin and seller surfaces now; keep this
+// re-export so existing admin pages retain their import path.
+export { ConfirmDialog } from '@/ui'
 
 export function Skeleton({ className }: { className?: string }) {
   return (
@@ -363,56 +367,5 @@ export function OpsTabNav({
         )
       })}
     </nav>
-  )
-}
-
-export function ConfirmDialog({
-  open,
-  title,
-  description,
-  confirmLabel,
-  cancelLabel,
-  tone = 'danger',
-  loading = false,
-  onConfirm,
-  onClose,
-  children,
-}: {
-  open: boolean
-  title: string
-  description?: string
-  confirmLabel: string
-  cancelLabel?: string
-  tone?: 'danger' | 'primary'
-  loading?: boolean
-  onConfirm: () => void
-  onClose: () => void
-  children?: ReactNode
-}) {
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (!next) onClose()
-      }}
-      title={title}
-      description={description}
-      footer={
-        <>
-          <Button variant="secondary" onClick={onClose} disabled={loading}>
-            {cancelLabel ?? copy.pages.adminCommon.cancel}
-          </Button>
-          <Button
-            variant={tone === 'danger' ? 'danger' : 'primary'}
-            loading={loading}
-            onClick={onConfirm}
-          >
-            {confirmLabel}
-          </Button>
-        </>
-      }
-    >
-      {children}
-    </Dialog>
   )
 }

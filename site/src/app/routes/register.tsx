@@ -11,6 +11,7 @@ import { authErrorMessage } from '@/features/auth/errors'
 import { AuthSplit } from '@/features/auth/auth-split'
 import { GithubButton } from '@/features/auth/github-button'
 import { GoogleButton } from '@/features/auth/google-button'
+import { LinuxDOButton } from '@/features/auth/linuxdo-button'
 import { Turnstile, resolveTurnstileSiteKey } from '@/features/auth/turnstile'
 import { ApiError } from '@/lib/api'
 import { isLoggedIn } from '@/lib/auth'
@@ -298,6 +299,12 @@ function RegisterPage() {
       />
 
       <GoogleButton
+        redirectTo={safeRedirect(redirectTo, '/console')}
+        onError={(message) => setError('root', { message })}
+        aff={aff}
+      />
+
+      <LinuxDOButton
         redirectTo={safeRedirect(redirectTo, '/console')}
         onError={(message) => setError('root', { message })}
         aff={aff}

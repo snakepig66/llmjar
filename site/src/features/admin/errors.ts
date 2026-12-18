@@ -9,6 +9,7 @@ import { copy } from '@/copy'
 import { ApiError } from '@/lib/api'
 
 const errors = copy.pages.adminCommon.errors
+const subscriptionErrors = copy.pages.adminSubscriptions.errors
 const CJK = /[\u4e00-\u9fff]/
 
 function match(raw: string, needles: string[]): boolean {
@@ -57,6 +58,37 @@ export function adminErrorMessage(error: unknown): string {
   if (match(raw, ['already reversed'])) return errors.alreadyReversed
   if (match(raw, ['no buyer matches this code'])) return errors.deanonNotFound
   if (match(raw, ['request_id is required'])) return errors.requestIdRequired
+  if (match(raw, ['subscription plan title cannot be empty'])) {
+    return subscriptionErrors.titleRequired
+  }
+  if (match(raw, ['price cannot be negative', 'price cannot exceed 9999'])) {
+    return subscriptionErrors.priceInvalid
+  }
+  if (match(raw, ['purchase limit cannot be negative'])) {
+    return subscriptionErrors.maxPurchaseInvalid
+  }
+  if (match(raw, ['total quota cannot be negative'])) {
+    return subscriptionErrors.quotaInvalid
+  }
+  if (match(raw, ['upgrade group does not exist'])) {
+    return subscriptionErrors.upgradeGroupInvalid
+  }
+  if (match(raw, ['downgrade group does not exist'])) {
+    return subscriptionErrors.downgradeGroupInvalid
+  }
+  if (match(raw, ['custom reset cycle must be greater than 0 seconds'])) {
+    return subscriptionErrors.resetCustomSecondsInvalid
+  }
+  if (match(raw, ['payment, redemption, subscription, and invitation'])) {
+    return subscriptionErrors.complianceDisabled
+  }
+  if (match(raw, ['subscription plan is not enabled'])) {
+    return subscriptionErrors.planDisabled
+  }
+  if (match(raw, ['purchase limit for this plan has been reached'])) {
+    return subscriptionErrors.purchaseLimitReached
+  }
+  if (match(raw, ['invalid user id'])) return subscriptionErrors.invalidUser
   if (match(raw, ['invalid request body'])) return errors.invalidBody
   if (match(raw, ['marketplace is not initialized'])) return errors.generic
 

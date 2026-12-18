@@ -70,6 +70,7 @@ import {
   type SellerModelConfig,
 } from '@/features/seller/api'
 import { ChannelModelsEditor, editorText, validMultiplierMilli } from '@/features/seller/ChannelModelsEditor'
+import { CallerBlocksPanel } from '@/features/seller/CallerBlocksPanel'
 import { MultiplierSlider } from '@/features/seller/MultiplierSlider'
 import { AsyncError, Field, Skeleton, notify } from '@/features/seller/components'
 import { probeFailReasonLabel, sellerErrorMessage } from '@/features/seller/errors'
@@ -87,7 +88,15 @@ import { VerificationSummary } from '@/features/seller/verification'
 const page = copy.pages.sellerListingEdit
 const common = copy.pages.sellerCommon
 
-type SectionKey = 'overview' | 'basic' | 'key' | 'models' | 'limits' | 'verify' | 'advanced'
+type SectionKey =
+  | 'overview'
+  | 'basic'
+  | 'key'
+  | 'models'
+  | 'limits'
+  | 'verify'
+  | 'blocks'
+  | 'advanced'
 
 const SECTION_ORDER: SectionKey[] = [
   'overview',
@@ -96,6 +105,7 @@ const SECTION_ORDER: SectionKey[] = [
   'models',
   'limits',
   'verify',
+  'blocks',
   'advanced',
 ]
 
@@ -1668,7 +1678,12 @@ export function ListingEditDrawer({
               </div>
             </Section>
 
-            {/* 7. 高级 */}
+            {/* 7. 调用方拉黑 */}
+            <Section id="blocks" title={page.blocks.title} lead={page.blocks.lead}>
+              <CallerBlocksPanel listingId={listingId} />
+            </Section>
+
+            {/* 8. 高级 */}
             <Section
               id="advanced"
               title={page.advanced.title}

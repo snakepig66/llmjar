@@ -97,12 +97,14 @@ describe('console navigation', () => {
       '团体工具',
       '系统设置',
       '任务插件',
+      '订阅管理',
     ])
     // Entries reachable through in-page tab navigation must not clutter the
     // sidebar: 明文日志 is a tab of 日志排查. 广场上架 stays a top-level entry
     // because the 广场倍率 editor lives there.
     expect(ops?.items.map((item) => item.to)).not.toContain('/console/ops/payload-logs')
     expect(ops?.items.map((item) => item.to)).toContain('/console/ops/plaza')
+    expect(ops?.items.map((item) => item.to)).toContain('/console/ops/subscriptions')
 
     // A plain administrator keeps the read-only monitoring pages but not the
     // root-only supply/pricing/settings pages, which answer 403.

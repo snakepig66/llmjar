@@ -244,6 +244,9 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
   if (url === '/api/marketplace/seller/listings/7/headers' && method === 'GET') {
     return jsonResponse({ success: true, data: headersFixture })
   }
+  if (url === '/api/marketplace/seller/listings/7/caller-blocks' && method === 'GET') {
+    return jsonResponse({ success: true, data: { blocks: [] } })
+  }
   if (url === '/api/marketplace/seller/listings/7/models/deepseek-flash' && method === 'PUT') {
     const requested = (body?.multiplier_milli as number | undefined) ?? flashState.multiplier_milli
     if (requested <= flashState.multiplier_milli) {
@@ -324,12 +327,21 @@ async function rendered() {
 }
 
 describe('ListingEditDrawer', () => {
-  it('renders the seven sections from mocked detail, models and headers data', async () => {
+  it('renders the eight sections from mocked detail, models and headers data', async () => {
     renderDrawer()
     await rendered()
 
     const nav = screen.getByRole('navigation', { name: '编辑渠道区块导航' })
-    for (const label of ['概览', '基本信息', '密钥', '模型与价格', '限制', '验真与巡检', '高级']) {
+    for (const label of [
+      '概览',
+      '基本信息',
+      '密钥',
+      '模型与价格',
+      '限制',
+      '验真与巡检',
+      '调用方拉黑',
+      '高级',
+    ]) {
       expect(within(nav).getByRole('button', { name: label })).toBeTruthy()
     }
 
@@ -364,6 +376,9 @@ describe('ListingEditDrawer', () => {
     expect(
       screen.getByText('待生效版本 v2（2026-10-26 09:30:00 提交），验真通过后生效。'),
     ).toBeTruthy()
+
+    // 调用方拉黑：空态提示
+    expect(screen.getByText('还没有拉黑的买家')).toBeTruthy()
   })
 
   it('saves only the dirty label field via updateListingSettings', async () => {

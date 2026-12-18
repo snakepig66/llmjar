@@ -21,6 +21,8 @@ import { applyAuthBundle, type AuthBundlePayload, type AuthUser } from '@/lib/se
 export interface SystemStatus {
   github_oauth?: boolean
   github_client_id?: string
+  linuxdo_oauth?: boolean
+  linuxdo_client_id?: string
   email_verification?: boolean
   smtp_configured?: boolean
   turnstile_check?: boolean
@@ -284,6 +286,40 @@ export async function startGoogleLogin(redirectTo: string, aff?: string): Promis
   url.searchParams.set('scope', provider.scopes || 'openid email profile')
   url.searchParams.set('state', flow.flow_token)
   window.location.assign(url.toString())
+}
+
+/** LinuxDO authorize URL; the provider redirects back to /oauth/linuxdo. */
+export function buildLinuxDOAuthorizeUrl(clientId: string, state: string): string {
+  const url = new URL('https://connect.linux.do/oauth2/authorize')
+  url.searchParams.set('response_type', 'code')
+  url.searchParams.set('client_id', clientId)
+  url.searchParams.set('state', state)
+  return url.toString()
+}
+
+/**
+ * LinuxDO login start: create the CSRF state, then hand the browser to
+ * connect.linux.do. The provider's callback lands on this site's
+ * /oauth/linuxdo route, which exchanges code+state for a login bundle through
+ * the shared /api/oauth/:provider endpoint.
+ */
+export async function startLinuxDOLogin(redirectTo: string, aff?: string): Promise<void> {
+  const status = await api.get<SystemStatus>('/status')
+  if (!status.linuxdo_oauth || !status.linuxdo_client_id) {
+    throw new ApiError(400, undefined, copy.pages.login.linuxdoUnavailable)
+  }
+  const flow = await api.post<{ flow_token: string }>('/oauth/state', {
+    provider: 'linuxdo',
+    intent: 'login',
+    ...(aff ? { aff } : {}),
+  })
+  if (!flow?.flow_token) {
+    throw new ApiError(200, undefined, copy.pages.login.linuxdoFailed)
+  }
+  rememberOAuthRedirect(redirectTo)
+  window.location.assign(
+    buildLinuxDOAuthorizeUrl(status.linuxdo_client_id, flow.flow_token),
+  )
 }
 
 export class OAuthChallengeRequired extends Error {

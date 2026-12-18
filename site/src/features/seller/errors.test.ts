@@ -49,6 +49,20 @@ describe('sellerErrorMessage', () => {
       sellerErrorMessage(new ApiError(409, undefined, 'verification is already running')),
     ).toContain('检测')
   })
+
+  it('translates the caller-block validation and not-found failures', () => {
+    expect(
+      sellerErrorMessage(
+        new ApiError(400, undefined, 'buyer_code must be an 8-character hexadecimal code'),
+      ),
+    ).toContain('8 位十六进制')
+    expect(
+      sellerErrorMessage(new ApiError(400, undefined, 'note is too long')),
+    ).toContain('255')
+    expect(
+      sellerErrorMessage(new ApiError(404, undefined, 'caller block not found')),
+    ).toContain('不存在')
+  })
 })
 
 describe('modelVerifyReason', () => {

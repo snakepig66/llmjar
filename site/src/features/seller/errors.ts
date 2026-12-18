@@ -94,6 +94,13 @@ export function sellerErrorMessage(error: unknown): string {
   if (match(raw, ['at least one model'])) return errors.modelsRequired
   if (match(raw, ['hours'])) return errors.hours
   if (match(raw, ['listing not found'])) return errors.listingNotFound
+  if (match(raw, ['buyer_code must be an 8-character hexadecimal code'])) {
+    return errors.buyerCodeInvalid
+  }
+  if (match(raw, ['note is too long'])) return errors.callerBlockNoteTooLong
+  if (match(raw, ['caller block not found'])) return errors.callerBlockNotFound
+  if (match(raw, ['failed to save caller block'])) return errors.callerBlockSaveFailed
+  if (match(raw, ['failed to remove caller block'])) return errors.callerBlockRemoveFailed
   if (match(raw, ['verification is already running'])) return errors.verifyAlreadyRunning
   if (match(raw, ['only a draft listing can be re-verified'])) return errors.verifyDraftOnly
 
