@@ -346,6 +346,8 @@ func migrateDB() error {
 		&Midjourney{},
 		&TopUp{},
 		&AffRebate{},
+		&SystemNotice{},
+		&SystemNoticeRead{},
 		&QuotaData{},
 		&Task{},
 		&TaskPlugin{},
