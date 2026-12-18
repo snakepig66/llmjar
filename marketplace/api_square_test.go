@@ -452,6 +452,45 @@ func TestApiSquareModelDetail(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
+// 3b. the detail endpoint reuses the process-wide metrics snapshot
+// ---------------------------------------------------------------------------
+
+func TestApiSquareDetailSharesMetricsCache(t *testing.T) {
+	f := newSquareFixture(t)
+	// The snapshot in the cache is deliberately different from what the DB
+	// would aggregate. A detail request must serve the cached numbers instead
+	// of starting a fresh 7d scan of mp_requests per request: the old code
+	// did one scan per detail call, so opening the list page (one detail
+	// request per model) pegged the CPU and tripped the overload breaker.
+	snapshotAt := time.Now()
+	squareMetricsCache.mu.Lock()
+	squareMetricsCache.value = map[string]*squareMetrics{
+		"deepseek-flash": {
+			Status:              SquareStatusAvailable,
+			SuccessRate1hMilli:  777,
+			SuccessRate24hMilli: 888,
+			SuccessRate7dMilli:  999,
+			Requests24h:         42,
+			SampledAt:           snapshotAt,
+		},
+	}
+	squareMetricsCache.at = snapshotAt
+	squareMetricsCache.valid = true
+	squareMetricsCache.mu.Unlock()
+	t.Cleanup(resetSquareMetricsCache)
+
+	w := f.get(t, "/api/marketplace/square/models/deepseek-flash")
+	require.Equal(t, http.StatusOK, w.Code, "body: %s", w.Body.String())
+	detail := apiData(t, decodeAPIBody(t, w))
+	metrics, ok := detail["metrics"].(map[string]any)
+	require.True(t, ok, "detail must carry the cached metrics: %v", detail)
+	assert.Equal(t, int64(777), apiNum(t, metrics, "success_rate_1h_milli"))
+	assert.Equal(t, int64(888), apiNum(t, metrics, "success_rate_24h_milli"))
+	assert.Equal(t, int64(999), apiNum(t, metrics, "success_rate_7d_milli"))
+	assert.Equal(t, int64(42), apiNum(t, metrics, "requests_24h"))
+}
+
+// ---------------------------------------------------------------------------
 // 4. §3.10 outward error codes
 // ---------------------------------------------------------------------------
 

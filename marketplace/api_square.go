@@ -619,7 +619,12 @@ func getSquareModel(c *gin.Context) {
 	}
 	now := time.Now()
 	detail.Channels = attachChannelMetrics(db, model.Name, detail.Channels, now)
-	if all, err := loadSquareModelMetrics(db, now); err == nil {
+	// Share the minute-level snapshot with the list endpoint. The aggregate
+	// scans the whole 7d window of mp_requests, so a detail request must never
+	// start its own scan: a list page used to fan out one detail call per
+	// model, and the concurrent scans pinned all four cores long enough to
+	// trip the system overload breaker for every relay request.
+	if all, err := cachedSquareModelMetrics(db, now); err == nil {
 		detail.Metrics = all[model.Name]
 	} else {
 		common.SysError(common.LogText("marketplace: square metrics: %s", err.Error()))

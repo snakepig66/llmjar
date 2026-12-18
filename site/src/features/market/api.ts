@@ -6,7 +6,7 @@
  * with lib/money.ts and never do arithmetic on them.
  */
 
-import { queryOptions, useQueries } from '@tanstack/react-query'
+import { queryOptions } from '@tanstack/react-query'
 
 import { api } from '@/lib/api'
 
@@ -144,25 +144,9 @@ export const squareModelQuery = (model: string) =>
     staleTime: 30_000,
   })
 
-/**
- * The list endpoint only carries buyer prices and the listing count. Detail
- * information lives on the detail endpoint, so tables that need extra fields
- * enrich their rows with one detail query per model. These queries share the cache
- * with the detail page (same key), and the catalog is small in v1. Fold this
- * back into the list endpoint once the backend exposes fields there.
- */
-export function useSquareModelDetails(models: SquareModel[] | undefined) {
-  const results = useQueries({
-    queries: (models ?? []).map((model) => squareModelQuery(model.model)),
-  })
-  const details = new Map<string, SquareModelDetail>()
-  let loading = false
-  for (const result of results) {
-    if (result.data) details.set(result.data.model, result.data)
-    else if (result.isLoading) loading = true
-  }
-  return { details, loading }
-}
+// Detail information lives on the detail endpoint only. Fetch it on demand
+// (an expanded table row or the detail page) — never prefetch one request per
+// row, because each detail response aggregates recent request history.
 
 /** Public homepage strip (cached server-side for 60s). */
 export interface PublicStats {

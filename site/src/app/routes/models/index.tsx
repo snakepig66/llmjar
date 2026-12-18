@@ -3,7 +3,7 @@ import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useEffect, useMemo, useState } from 'react'
 
 import { copy } from '@/copy'
-import { isOnSale, squareModelsQuery, useSquareModelDetails } from '@/features/market/api'
+import { isOnSale, squareModelsQuery } from '@/features/market/api'
 import { capabilitiesOf, type CapabilityKey } from '@/features/market/capabilities'
 import { ModelCard } from '@/features/market/ModelCard'
 import { COMPARE_MAX, ModelCompareDialog } from '@/features/market/ModelCompare'
@@ -227,9 +227,6 @@ export function ModelsPage() {
     return list
   }, [baseRows, vendor, search.q, freeOnly, selectedCaps])
 
-  // Detail queries carry the official price and the per-channel reliability.
-  const { details, loading: detailsLoading } = useSquareModelDetails(rows)
-
   const sorted = useMemo(() => {
     const list = [...filtered]
     switch (sort) {
@@ -327,14 +324,10 @@ export function ModelsPage() {
     <PageContainer className="py-12 sm:py-16">
       <PageHeader
         title={modelsCopy.title}
-        lead={
-          detailsLoading
-            ? modelsCopy.count(baseRows.length)
-            : modelsCopy.leadSummary(
-                baseRows.length,
-                lowestPrice === null ? null : formatYuan(lowestPrice),
-              )
-        }
+        lead={modelsCopy.leadSummary(
+          baseRows.length,
+          lowestPrice === null ? null : formatYuan(lowestPrice),
+        )}
         className="border-b-0 pb-0"
       />
 
@@ -529,7 +522,6 @@ export function ModelsPage() {
                   <ModelCard
                     key={model.model}
                     model={model}
-                    detail={details.get(model.model)}
                     vendorMeta={vendorMeta}
                     showAddToKey
                     select={
@@ -547,8 +539,6 @@ export function ModelsPage() {
             ) : (
               <ModelTable
                 models={sorted}
-                details={details}
-                detailsLoading={detailsLoading}
                 vendorMeta={vendorMeta}
                 showAddToKey
                 minWidth={1080}

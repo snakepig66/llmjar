@@ -4,7 +4,7 @@ import { copy } from '@/copy'
 import { cn } from '@/lib/cn'
 import { formatYuan } from '@/lib/money'
 
-import { isOnSale, type SquareModel, type SquareModelDetail } from './api'
+import { isOnSale, type SquareModel } from './api'
 import { AddToKeyMenu } from './AddToKeyMenu'
 import {
   CapabilityBadges,
@@ -30,7 +30,6 @@ export interface ModelCardSelect {
 export interface ModelCardProps {
   /** A market-square row: supply counts and the buyer price. */
   model: SquareModel
-  detail?: SquareModelDetail
   vendorMeta?: VendorLookup
   showAddToKey?: boolean
   /** Present only while the page is in compare mode. */

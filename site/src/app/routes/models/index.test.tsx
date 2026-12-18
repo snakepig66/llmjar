@@ -371,14 +371,31 @@ describe('models page', () => {
 
     fireEvent.click(screen.getByText('deepseek-chat').closest('tr')!)
 
-    expect(await screen.findAllByText('渠道')).toHaveLength(2)
+    // The channel table comes from a detail request fired on expand; wait
+    // for its first channel row before counting the two "渠道" headings.
+    expect(await screen.findByText('99.8%')).toBeTruthy()
+    expect(screen.getAllByText('渠道')).toHaveLength(2)
     expect(screen.queryByText('价格对比（¥ / 百万 tokens）')).toBeNull()
     expect(screen.queryByText('比官方省')).toBeNull()
     expect(screen.getByText('可靠性')).toBeTruthy()
     expect(screen.getAllByText('99.5%').length).toBeGreaterThan(0)
-    expect(screen.getByText('99.8%')).toBeTruthy()
     expect(screen.getByText('64%')).toBeTruthy()
     expect(screen.getByText('131K')).toBeTruthy()
+  })
+
+  it('requests model details only when a row is expanded', async () => {
+    renderPage()
+    await screen.findByText('deepseek-chat')
+
+    const detailCalls = () =>
+      fetchMock.mock.calls.filter(([input]) =>
+        String(input).includes('/api/marketplace/square/models/'),
+      )
+    expect(detailCalls()).toHaveLength(0)
+
+    fireEvent.click(screen.getByText('deepseek-chat').closest('tr')!)
+    await waitFor(() => expect(detailCalls()).toHaveLength(1))
+    expect(String(detailCalls()[0][0])).toContain('/square/models/deepseek-chat')
   })
 
   it('shows the 24h success column when request metrics exist', async () => {

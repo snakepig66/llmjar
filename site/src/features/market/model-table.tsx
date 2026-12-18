@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { Fragment, useState } from 'react'
 
@@ -16,10 +17,9 @@ import {
   type StatusLevel,
 } from '@/ui'
 
-import { isOnSale } from './api'
+import { isOnSale, squareModelQuery } from './api'
 import type {
   SquareModel,
-  SquareModelDetail,
   SquareMetrics,
   SquareTierPrices,
 } from './api'
@@ -30,9 +30,6 @@ import { vendorLabel, vendorLogo, type VendorLookup } from './vendors'
 
 export interface ModelTableProps {
   models: SquareModel[]
-  /** Detail enrichment for the expanded channel list. */
-  details?: Map<string, SquareModelDetail>
-  detailsLoading?: boolean
   /** Vendor catalogue metadata; enables display names and logos. */
   vendorMeta?: VendorLookup
   /** Square-only row action; the homepage table stays read-only. */
@@ -101,16 +98,18 @@ function CapabilityTags({ capabilities }: { capabilities?: string[] }) {
 /** One full-width row holding the expansion. */
 function ExpandedRow({
   model,
-  detail,
-  detailLoading,
   columns,
 }: {
   model: SquareModel
-  detail?: SquareModelDetail
-  detailLoading: boolean
   columns: number
 }) {
   const t = copy.pages.models.expand
+  // The per-channel breakdown is fetched only when a row is opened. The old
+  // board prefetched one detail request per row on mount, and each detail
+  // request recomputed a 7-day aggregate over the whole request table.
+  const detailQuery = useQuery(squareModelQuery(model.model))
+  const detail = detailQuery.data
+  const detailLoading = detailQuery.isPending
   const metrics = model.metrics
   const rate = (milli: number | undefined) => rateText(milli) ?? t.noSample
   const latency = latencyText(metrics?.latency_ms)
@@ -270,8 +269,6 @@ function formatTime(value: string | null | undefined): string | null {
  */
 export function ModelTable({
   models,
-  details,
-  detailsLoading = false,
   vendorMeta,
   showAddToKey = false,
   loading = false,
@@ -342,7 +339,6 @@ export function ModelTable({
           : models.map((model) => {
               const origin = originVendorOf(model)
               const row = currentPrices(model)
-              const detail = details?.get(model.model)
               const metrics = model.metrics
               const isOpen = expanded === model.model
               const logo = modelLogo(model.model) || vendorLogo(origin, vendorMeta)
@@ -441,14 +437,7 @@ export function ModelTable({
                       </TableCell>
                     ) : null}
                   </TableRow>
-                  {isOpen ? (
-                    <ExpandedRow
-                      model={model}
-                      detail={detail}
-                      detailLoading={detailsLoading}
-                      columns={columnCount}
-                    />
-                  ) : null}
+                  {isOpen ? <ExpandedRow model={model} columns={columnCount} /> : null}
                 </Fragment>
               )
             })}
