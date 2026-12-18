@@ -46,6 +46,7 @@ func Migrate(db *gorm.DB) error {
 		&MultiplierChange{},
 		&ListingAudit{},
 		&ListingCallerBlock{},
+		&ListingReview{},
 	); err != nil {
 		return fmt.Errorf("marketplace migrate: %w", err)
 	}

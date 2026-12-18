@@ -41,8 +41,13 @@ func SetApiRouter(router *gin.Engine) {
 			marketplace.RegisterWalletRoutes(mpUser)
 			marketplace.RegisterStatsRoutes(mpUser)
 			marketplace.RegisterNotificationRoutes(mpUser)
+			marketplace.RegisterReviewRoutes(mpUser)
 			mpAdmin := apiRouter.Group("/marketplace", middleware.RootAuth())
 			marketplace.RegisterAdminRootRoutes(mpAdmin)
+			// 评价审核 (ShareLLM 渠道评价) is operator moderation: AdminAuth
+			// admits admin and root, and the handlers re-check the role.
+			mpReviewAdmin := apiRouter.Group("/marketplace", middleware.AdminAuth())
+			marketplace.RegisterReviewAdminRoutes(mpReviewAdmin)
 			// 认证池运营 (P5-C): AdminAuth establishes the dashboard session,
 			// then each route requires its trust_pool action. A non-root
 			// operator with a per-user grant can manage the pool without

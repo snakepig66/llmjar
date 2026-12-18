@@ -834,3 +834,37 @@ type OpsMetric struct {
 }
 
 func (OpsMetric) TableName() string { return "mp_ops_metrics" }
+
+// Review moderation statuses (ShareLLM 渠道评价). A review starts visible on
+// the public model page; an operator may hide it, and seller/operator views
+// still see hidden rows.
+const (
+	ReviewStatusVisible = "visible"
+	ReviewStatusHidden  = "hidden"
+)
+
+// ListingReview is one buyer's review of one listing (ShareLLM 渠道评价). One
+// buyer has at most one review per listing: the unique (listing_id,
+// buyer_user_id) index makes a repeat POST update the existing row instead of
+// creating a second one. Model stores the canonical standard model name so
+// public filters and rating aggregates key off one spelling.
+//
+// Images is a JSON array of at most three https URLs stored as TEXT so SQLite,
+// MySQL and PostgreSQL share the same schema; API responses decode it into a
+// JSON array. The struct carries no JSON tags on purpose: every response is
+// built from an explicit view so buyer_user_id and seller_id can never leak.
+type ListingReview struct {
+	ID          int64  `gorm:"primaryKey"`
+	ListingID   int64  `gorm:"not null;index;uniqueIndex:uk_mp_listing_reviews_listing_buyer,priority:1"`
+	SellerID    int64  `gorm:"not null;index"`
+	BuyerUserID int64  `gorm:"not null;uniqueIndex:uk_mp_listing_reviews_listing_buyer,priority:2"`
+	Model       string `gorm:"size:128;not null;index"`
+	Rating      int    `gorm:"not null"`
+	Content     string `gorm:"type:text;not null"`
+	Images      string `gorm:"type:text;not null"`
+	Status      string `gorm:"size:16;not null;default:'visible';index"`
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+}
+
+func (ListingReview) TableName() string { return "mp_listing_reviews" }

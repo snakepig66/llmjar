@@ -50,6 +50,9 @@ func RegisterSquareRoutes(g *gin.RouterGroup) {
 func registerSquareRoutes(g *gin.RouterGroup) {
 	g.GET("/square/models", listSquareModels)
 	g.GET("/square/models/:model", getSquareModel)
+	// The public review list hangs off the same model path; the handler lives
+	// in api_reviews.go with the rest of the review contract.
+	g.GET("/square/models/:model/reviews", listModelReviews)
 }
 
 // Buyer price sources of a square row.
@@ -114,6 +117,12 @@ type squareModelEntry struct {
 	// (see square_metrics.go). Nil when the model has no request history at
 	// all — the UI then hides the reliability columns instead of showing 0.
 	Metrics *squareMetrics `json:"metrics,omitempty"`
+	// RatingAvg / RatingCount are the visible-review aggregate of this model:
+	// the mean rating rounded to two decimals (0 when there is no visible
+	// review) and the number of visible reviews behind it. Hidden reviews are
+	// never counted.
+	RatingAvg   float64 `json:"rating_avg"`
+	RatingCount int64   `json:"rating_count"`
 }
 
 // squareChannelView is one sellable channel of a standard model on the detail
@@ -132,6 +141,11 @@ type squareChannelView struct {
 	// Metrics is the channel's 24h success rate/latency; nil when it served
 	// no marketplace request in the window.
 	Metrics *squareChannelMetrics `json:"metrics,omitempty"`
+	// RatingAvg / RatingCount are this channel's visible-review aggregate for
+	// the model, under the same two-decimal rounding and hidden-exclusion rule
+	// as the model entry.
+	RatingAvg   float64 `json:"rating_avg"`
+	RatingCount int64   `json:"rating_count"`
 }
 
 // squareModelDetail is the single-model square view: the list entry plus the
@@ -557,6 +571,13 @@ func listSquareModels(c *gin.Context) {
 		common.SysError(common.LogText("marketplace: square metrics: %s", err.Error()))
 		metrics = nil
 	}
+	ratings, err := loadModelRatingAggregates(db)
+	if err != nil {
+		// Rating aggregates are decorative too: keep the price list up with
+		// zero ratings instead of failing the page.
+		common.SysError(common.LogText("marketplace: square review ratings: %s", err.Error()))
+		ratings = nil
+	}
 	served := plazaServedModels(db)
 	items := make([]squareModelEntry, 0, len(pool))
 	for _, model := range pool {
@@ -573,6 +594,10 @@ func listSquareModels(c *gin.Context) {
 		entry.OnPlaza = model.EnablePlaza && served[model.Name]
 		if metrics != nil {
 			entry.Metrics = metrics[model.Name]
+		}
+		if rating, ok := ratings[model.Name]; ok {
+			entry.RatingAvg = rating.average()
+			entry.RatingCount = rating.Count
 		}
 		items = append(items, entry)
 	}
@@ -620,6 +645,18 @@ func getSquareModel(c *gin.Context) {
 	}
 	now := time.Now()
 	detail.Channels = attachChannelMetrics(db, model.Name, detail.Channels, now)
+	if overall, byChannel, err := loadModelRatingDetail(db, model.Name); err != nil {
+		common.SysError(common.LogText("marketplace: square review ratings: %s", err.Error()))
+	} else {
+		detail.RatingAvg = overall.average()
+		detail.RatingCount = overall.Count
+		for i := range detail.Channels {
+			if rating, ok := byChannel[detail.Channels[i].ChannelSlug]; ok {
+				detail.Channels[i].RatingAvg = rating.average()
+				detail.Channels[i].RatingCount = rating.Count
+			}
+		}
+	}
 	// Share the minute-level snapshot with the list endpoint. The aggregate
 	// scans the whole 7d window of mp_requests, so a detail request must never
 	// start its own scan: a list page used to fan out one detail call per
