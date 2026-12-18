@@ -1271,3 +1271,19 @@ T+7（已按 T+7 实现）；流式截断不收费（已实现）；改倍率不
 ### 第八批门禁
 - `go build ./...` ✅；`go vet ./marketplace/... ./relay/... ./service/...` ✅；`go test ./marketplace/... ./relay/... ./service/... -count=1` ✅。
 - `cd site && bun run typecheck && bun run test && bun run build` ✅（738 tests）。
+
+---
+
+## ShareLLM 全量对齐 · 第九批（2026-12-19）
+
+### 图片模型可售/验真/巡检闭环（task-21）
+- 可售判定统一为 `PerCallPriceMicro>0` 或当前生效 TierFlat token 价目；`CreateListing`、`AddListingModels`、卖家池目录、probe missing、vendor listableModels 共用；纯 token 缺价仍拒绝。
+- 卖家模型预览新增 `per_call_price_micro`（官方单价）与 `buyer_per_call_price_micro = ceil(1 × 单价 × 每模型倍率 × 系数 / 1,000,000)`，与图片结算同公式同舍入；价格上限比较同口径（测试 unit=2,000,000, mult=333, coeff=500 → 333,000，若先舍入有效倍率会错成 334,000）。
+- 图片验真探针：`POST /v1/images/generations` 最小 `{model,prompt,n:1}`，2xx + data 非空且每项有 url 或可解码 b64_json；失败原因不含 key/上游 body；`/models` 仍需含上游名。
+- 绘图探针（drawing probe，能力/结构校验，非像素级真伪）：官方+候选同 prompt 各一次，比较 data 数量、url/b64 形式、b64 的 PNG IHDR/JPEG SOF 尺寸，usage 按既有容差；任一方失败/缺 data/坏 b64/缺尺寸或数量/形式/尺寸/token 不一致 fail-closed；两侧均无 usage 时仅按形状判定。
+- 覆盖验真、巡检、relay 健康探活/恢复、卖家新增模型、custom ping、卖家 dry-run probe；WorkBuddy 仍仅 chat。`api_square` per-call 展示价改走同一 `Quote`（有供给取最低倍数×系数，无供给按官方×1.0），去掉 plaza 浮点 `math.Ceil`。`api_vendors` 允许 per-call 模型出现在 listableModels。
+- 测试：新增 image 验真/绘图指纹 16 例/巡检/健康/可售/上架/编辑/预览/上限/custom ping/dry-run/square；`go test ./marketplace/... -count=1` 全量通过（119.6s），build/vet 通过。
+- 已知遗留：带自定义请求头的图片挂单验真仍走 chat 探针（`headers.go`，需后续按能力分流）；图片模型在非 OpenAI adaptor 渠道会验真通过但选路拒绝图片（应使用 OpenAI adaptor 渠道）；卖家前端尚未消费 per-call 价格字段；`/plaza/models` 仍按 token 价目过滤（square 已支持）。
+
+### 第九批门禁
+- `go build ./...` ✅；`go vet ./marketplace/...` ✅；`go test ./marketplace/... -count=1` ✅（SQLite 全量）。
