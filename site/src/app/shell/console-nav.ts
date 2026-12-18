@@ -88,6 +88,10 @@ export function consoleGroups({
                       to: '/console/ops/subscriptions',
                       label: copy.pages.adminCommon.nav.subscriptions,
                     },
+                    {
+                      to: '/console/ops/oauth-providers',
+                      label: copy.pages.adminCommon.nav.oauthProviders,
+                    },
                   ]
                 : []),
             ],

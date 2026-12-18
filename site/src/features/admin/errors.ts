@@ -10,6 +10,7 @@ import { ApiError } from '@/lib/api'
 
 const errors = copy.pages.adminCommon.errors
 const subscriptionErrors = copy.pages.adminSubscriptions.errors
+const oauthErrors = copy.pages.adminOAuth.form.errors
 const CJK = /[\u4e00-\u9fff]/
 
 function match(raw: string, needles: string[]): boolean {
@@ -92,7 +93,55 @@ export function adminErrorMessage(error: unknown): string {
     return subscriptionErrors.purchaseLimitReached
   }
   if (match(raw, ['invalid user id'])) return subscriptionErrors.invalidUser
-  if (match(raw, ['invalid request body'])) return errors.invalidBody
+  if (match(raw, ['this slug is already in use'])) return oauthErrors.slugTaken
+  if (
+    match(raw, [
+      'this slug conflicts with a built-in oauth provider',
+      'conflicts with a built-in provider',
+    ])
+  ) {
+    return oauthErrors.slugConflict
+  }
+  if (match(raw, ['oauth provider not found'])) return oauthErrors.notFound
+  if (match(raw, ['still has linked users', 'still has linked user'])) {
+    return oauthErrors.hasBindings
+  }
+  if (match(raw, ['provider slug must contain only'])) return oauthErrors.slugInvalid
+  if (match(raw, ['the telegram slug is reserved'])) return oauthErrors.slugReserved
+  if (match(raw, ['access_policy must be valid json', 'access_policy is invalid'])) {
+    return oauthErrors.accessPolicyInvalid
+  }
+  if (match(raw, ['enter the discovery url or issuer url first'])) {
+    return oauthErrors.discoveryRequired
+  }
+  if (match(raw, ['invalid discovery url'])) return oauthErrors.discoveryInvalidUrl
+  if (match(raw, ['failed to parse the discovery configuration'])) {
+    return oauthErrors.discoveryParse
+  }
+  if (
+    match(raw, [
+      'failed to fetch the discovery configuration',
+      'failed to create the discovery request',
+    ])
+  ) {
+    return oauthErrors.discoveryFetch
+  }
+  if (match(raw, ['provider name is required', 'provider slug is required'])) {
+    return errors.invalidBody
+  }
+  if (
+    match(raw, [
+      'client id is required',
+      'authorization endpoint is required',
+      'token endpoint is required',
+      'user info endpoint is required',
+    ])
+  ) {
+    return errors.invalidBody
+  }
+  if (match(raw, ['invalid request body', 'invalid request parameters'])) {
+    return errors.invalidBody
+  }
   if (match(raw, ['capabilities must be'])) return errors.invalidBody
   if (match(raw, ['marketplace is not initialized'])) return errors.generic
 

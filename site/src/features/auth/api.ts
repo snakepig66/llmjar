@@ -16,6 +16,7 @@ import { queryOptions } from '@tanstack/react-query'
 
 import { copy } from '@/copy'
 import { ApiError, api } from '@/lib/api'
+import { assignWindowLocation } from '@/lib/navigation'
 import { applyAuthBundle, type AuthBundlePayload, type AuthUser } from '@/lib/session'
 
 export interface SystemStatus {
@@ -286,6 +287,70 @@ export async function startGoogleLogin(redirectTo: string, aff?: string): Promis
   url.searchParams.set('scope', provider.scopes || 'openid email profile')
   url.searchParams.set('state', flow.flow_token)
   window.location.assign(url.toString())
+}
+
+/**
+ * Build the authorization URL for a custom OAuth provider from GET /api/status
+ * (controller/misc.go exposes id, name, slug, icon, client_id,
+ * authorization_endpoint and scopes). The callback URL is always the shared
+ * /oauth/<slug> route, which exchanges code+state through /api/oauth/:provider.
+ */
+export function buildCustomOAuthAuthorizeUrl(
+  provider: Pick<
+    CustomOAuthProviderInfo,
+    'slug' | 'client_id' | 'authorization_endpoint' | 'scopes'
+  >,
+  state: string,
+  origin: string = window.location.origin,
+): string {
+  const url = new URL(provider.authorization_endpoint)
+  url.searchParams.set('client_id', provider.client_id)
+  url.searchParams.set('redirect_uri', `${origin}/oauth/${provider.slug}`)
+  url.searchParams.set('response_type', 'code')
+  url.searchParams.set('state', state)
+  const scopes = provider.scopes?.trim()
+  if (scopes) url.searchParams.set('scope', scopes)
+  return url.toString()
+}
+
+/**
+ * Custom OAuth login start: create the CSRF state, remember the post-login
+ * destination, then hand the browser to the provider's authorization endpoint.
+ * The provider must already be one of status.custom_oauth_providers (the
+ * backend only exposes enabled providers), and the caller excludes the
+ * dedicated Google / GitHub / LinuxDO slugs.
+ */
+export async function startCustomOAuthLogin(
+  provider: CustomOAuthProviderInfo,
+  redirectTo: string,
+  aff?: string,
+): Promise<void> {
+  const displayName = provider.name?.trim() || provider.slug
+  let authorizeBase: URL
+  try {
+    authorizeBase = new URL(provider.authorization_endpoint)
+  } catch {
+    throw new ApiError(400, undefined, copy.pages.login.customOAuthFailed(displayName))
+  }
+  if (
+    !provider.slug ||
+    !provider.client_id ||
+    (authorizeBase.protocol !== 'http:' && authorizeBase.protocol !== 'https:')
+  ) {
+    throw new ApiError(400, undefined, copy.pages.login.customOAuthFailed(displayName))
+  }
+  const flow = await api.post<{ flow_token: string }>('/oauth/state', {
+    provider: provider.slug,
+    intent: 'login',
+    // The backend stores this in the flow payload and applies it when the
+    // callback ends up creating a new account; ignored for existing users.
+    ...(aff ? { aff } : {}),
+  })
+  if (!flow?.flow_token) {
+    throw new ApiError(200, undefined, copy.pages.login.customOAuthFailed(displayName))
+  }
+  rememberOAuthRedirect(redirectTo)
+  assignWindowLocation(buildCustomOAuthAuthorizeUrl(provider, flow.flow_token))
 }
 
 /** LinuxDO authorize URL; the provider redirects back to /oauth/linuxdo. */

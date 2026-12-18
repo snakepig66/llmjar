@@ -9,6 +9,7 @@ import { copy } from '@/copy'
 import { registerUser, sendEmailCode as requestEmailCode, systemStatusQuery } from '@/features/auth/api'
 import { authErrorMessage } from '@/features/auth/errors'
 import { AuthSplit } from '@/features/auth/auth-split'
+import { CustomOAuthButtons } from '@/features/auth/custom-oauth-button'
 import { GithubButton } from '@/features/auth/github-button'
 import { GoogleButton } from '@/features/auth/google-button'
 import { LinuxDOButton } from '@/features/auth/linuxdo-button'
@@ -308,6 +309,13 @@ function RegisterPage() {
         redirectTo={safeRedirect(redirectTo, '/console')}
         onError={(message) => setError('root', { message })}
         aff={aff}
+      />
+
+      <CustomOAuthButtons
+        redirectTo={safeRedirect(redirectTo, '/console')}
+        onError={(message) => setError('root', { message })}
+        aff={aff}
+        className="mt-3"
       />
 
       <p className="mt-6 text-body text-ink-2">

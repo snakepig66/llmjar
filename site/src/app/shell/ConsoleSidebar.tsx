@@ -349,6 +349,17 @@ export function getConsoleNavIcon(to: string): ReactNode {
         </svg>
       )
 
+    case '/console/ops/oauth-providers':
+      // OAuth 登录配置: key
+      return (
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="6.5" cy="13.5" r="3" />
+          <path d="M8.7 11.3 16.5 3.5" />
+          <path d="m13.5 6.5 2 2" />
+          <path d="m11 9 1.6 1.6" />
+        </svg>
+      )
+
     default:
       return null
   }

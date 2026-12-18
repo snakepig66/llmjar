@@ -14,6 +14,7 @@ import {
 } from '@/features/auth/api'
 import { authErrorMessage } from '@/features/auth/errors'
 import { AuthSplit } from '@/features/auth/auth-split'
+import { CustomOAuthButtons } from '@/features/auth/custom-oauth-button'
 import { GithubButton } from '@/features/auth/github-button'
 import { GoogleButton } from '@/features/auth/google-button'
 import { LinuxDOButton } from '@/features/auth/linuxdo-button'
@@ -256,6 +257,12 @@ function LoginPage() {
       <LinuxDOButton
         redirectTo={safeRedirect(redirectTo, '/console')}
         onError={(message) => setError('root', { message })}
+      />
+
+      <CustomOAuthButtons
+        redirectTo={safeRedirect(redirectTo, '/console')}
+        onError={(message) => setError('root', { message })}
+        className="mt-3"
       />
 
       <p className="mt-6 text-body text-ink-2">

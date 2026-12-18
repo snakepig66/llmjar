@@ -7,6 +7,7 @@ import { adminErrorMessage } from './errors'
 
 const errors = copy.pages.adminCommon.errors
 const subscriptionErrors = copy.pages.adminSubscriptions.errors
+const oauthErrors = copy.pages.adminOAuth.form.errors
 
 describe('adminErrorMessage', () => {
   it('explains a model that is still referenced by a channel model', () => {
@@ -54,5 +55,54 @@ describe('adminErrorMessage', () => {
         new ApiError(400, undefined, 'Custom reset cycle must be greater than 0 seconds'),
       ),
     ).toBe(subscriptionErrors.resetCustomSecondsInvalid)
+  })
+
+  it('translates custom OAuth provider slug, binding and discovery failures', () => {
+    expect(
+      adminErrorMessage(new ApiError(400, undefined, 'This slug is already in use')),
+    ).toBe(oauthErrors.slugTaken)
+    expect(
+      adminErrorMessage(
+        new ApiError(400, undefined, 'This slug conflicts with a built-in OAuth provider'),
+      ),
+    ).toBe(oauthErrors.slugConflict)
+    expect(
+      adminErrorMessage(
+        new ApiError(
+          400,
+          undefined,
+          'This OAuth provider still has linked users and cannot be deleted. Unbind all users first.',
+        ),
+      ),
+    ).toBe(oauthErrors.hasBindings)
+    expect(
+      adminErrorMessage(
+        new ApiError(400, undefined, 'Enter the Discovery URL or Issuer URL first'),
+      ),
+    ).toBe(oauthErrors.discoveryRequired)
+    expect(
+      adminErrorMessage(
+        new ApiError(
+          400,
+          undefined,
+          'Invalid Discovery URL. Only http and https are supported',
+        ),
+      ),
+    ).toBe(oauthErrors.discoveryInvalidUrl)
+    expect(
+      adminErrorMessage(
+        new ApiError(500, undefined, 'Failed to fetch the Discovery configuration: timeout'),
+      ),
+    ).toBe(oauthErrors.discoveryFetch)
+    expect(
+      adminErrorMessage(
+        new ApiError(502, undefined, 'Failed to parse the Discovery configuration: bad json'),
+      ),
+    ).toBe(oauthErrors.discoveryParse)
+    expect(
+      adminErrorMessage(
+        new ApiError(400, undefined, 'access_policy must be valid JSON'),
+      ),
+    ).toBe(oauthErrors.accessPolicyInvalid)
   })
 })
