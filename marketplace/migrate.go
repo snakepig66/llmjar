@@ -7,47 +7,54 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // FirstUserID is the start of the public user numbering (§3.1): the first
 // registered account is #10011.
 const FirstUserID int64 = 10011
 
+// marketplaceModels are the tables Migrate owns, in creation order.
+var marketplaceModels = []any{
+	&Seller{},
+	&PriceBook{},
+	&PerCallPrice{},
+	&Holiday{},
+	&Listing{},
+	&ListingGroup{},
+	&ListingModel{},
+	&Probe{},
+	&KeyPref{},
+	&KeyModel{},
+	&Request{},
+	&ResponseBinding{},
+	&AffinityBinding{},
+	&LedgerEntry{},
+	&Payout{},
+	&Notification{},
+	&NotifyChannel{},
+	&TrustPool{},
+	&TrustPoolAudit{},
+	&TrustPoolApproval{},
+	&OpsMetric{},
+	&SellerChannel{},
+	&ChannelEndpoint{},
+	&ChannelKey{},
+	&SellerChannelModel{},
+	&MultiplierChange{},
+	&ListingAudit{},
+	&ListingCallerBlock{},
+	&ListingReview{},
+}
+
 // Migrate creates or upgrades all marketplace tables and raises the users
 // auto-increment watermark to FirstUserID. It is idempotent and safe to run on
 // every startup, on SQLite, MySQL and PostgreSQL.
 func Migrate(db *gorm.DB) error {
-	if err := db.AutoMigrate(
-		&Seller{},
-		&PriceBook{},
-		&PerCallPrice{},
-		&Holiday{},
-		&Listing{},
-		&ListingGroup{},
-		&ListingModel{},
-		&Probe{},
-		&KeyPref{},
-		&KeyModel{},
-		&Request{},
-		&ResponseBinding{},
-		&AffinityBinding{},
-		&LedgerEntry{},
-		&Payout{},
-		&Notification{},
-		&NotifyChannel{},
-		&TrustPool{},
-		&TrustPoolAudit{},
-		&TrustPoolApproval{},
-		&OpsMetric{},
-		&SellerChannel{},
-		&ChannelEndpoint{},
-		&ChannelKey{},
-		&SellerChannelModel{},
-		&MultiplierChange{},
-		&ListingAudit{},
-		&ListingCallerBlock{},
-		&ListingReview{},
-	); err != nil {
+	if err := db.AutoMigrate(marketplaceModels...); err != nil {
+		return fmt.Errorf("marketplace migrate: %w", err)
+	}
+	if err := dropStaleTextColumnDefaults(db, marketplaceModels); err != nil {
 		return fmt.Errorf("marketplace migrate: %w", err)
 	}
 	// The seed rows of the trust pool are part of the initial schema contract:
@@ -69,6 +76,46 @@ func Migrate(db *gorm.DB) error {
 	}
 	if err := MigrateKeyTypes(db); err != nil {
 		return fmt.Errorf("marketplace migrate key types: %w", err)
+	}
+	return nil
+}
+
+// dropStaleTextColumnDefaults removes a database default left on a TEXT column
+// whose model no longer declares one. MySQL cannot create such a default at
+// all, and SQLite drops it while AutoMigrate rebuilds the table, but
+// PostgreSQL's GORM migrator leaves the old DEFAULT ” in place. Without this
+// cleanup an upgraded PostgreSQL database would keep the default forever and
+// AutoMigrate would re-issue a no-op ALTER on every startup. Only PostgreSQL
+// needs it, so every other dialect is a no-op.
+func dropStaleTextColumnDefaults(db *gorm.DB, models []any) error {
+	if db.Dialector.Name() != "postgres" {
+		return nil
+	}
+	for _, model := range models {
+		columns, err := db.Migrator().ColumnTypes(model)
+		if err != nil {
+			return fmt.Errorf("inspect column defaults: %w", err)
+		}
+		stmt := &gorm.Statement{DB: db}
+		if err := stmt.Parse(model); err != nil {
+			return fmt.Errorf("parse model for default cleanup: %w", err)
+		}
+		for _, column := range columns {
+			field := stmt.Schema.FieldsByDBName[column.Name()]
+			if field == nil || field.PrimaryKey || field.HasDefaultValue || !field.NotNull {
+				continue
+			}
+			if _, hasDefault := column.DefaultValue(); !hasDefault {
+				continue
+			}
+			if !strings.HasPrefix(strings.ToLower(db.Migrator().FullDataTypeOf(field).SQL), "text") {
+				continue
+			}
+			if err := db.Exec("ALTER TABLE ? ALTER COLUMN ? DROP DEFAULT",
+				clause.Table{Name: stmt.Table}, clause.Column{Name: field.DBName}).Error; err != nil {
+				return fmt.Errorf("drop legacy default on %s.%s: %w", stmt.Table, field.DBName, err)
+			}
+		}
 	}
 	return nil
 }

@@ -98,9 +98,9 @@ type ModelPool struct {
 	Name          string `gorm:"size:128;not null;uniqueIndex" json:"name"`
 	OriginVendor  string `gorm:"size:64;not null;index" json:"origin_vendor"`
 	ContextLength int    `gorm:"not null;default:0" json:"context_length"`
-	Capabilities  string `gorm:"type:text;not null;default:''" json:"capabilities"`
-	Aliases       string `gorm:"type:text;not null;default:''" json:"aliases"`
-	VerifyPrompt  string `gorm:"type:text;not null;default:''" json:"verify_prompt"`
+	Capabilities  string `gorm:"type:text;not null" json:"capabilities"`
+	Aliases       string `gorm:"type:text;not null" json:"aliases"`
+	VerifyPrompt  string `gorm:"type:text;not null" json:"verify_prompt"`
 	Status        string `gorm:"size:32;not null;default:'active'" json:"status"` // active / retired
 	EnablePlaza   bool   `gorm:"not null;default:false" json:"enable_plaza"`
 	// PlazaMultiplierMilli is the plaza multiplier in thousandths (1000 =
@@ -152,16 +152,16 @@ type ChannelPool struct {
 	Slug                string     `gorm:"size:64;not null;uniqueIndex" json:"slug"`
 	Name                string     `gorm:"size:128;not null" json:"name"`
 	Kind                string     `gorm:"size:32;not null;index" json:"kind"` // official / plan / third_party
-	Protocols           string     `gorm:"type:text;not null;default:''" json:"protocols"`
+	Protocols           string     `gorm:"type:text;not null" json:"protocols"`
 	AllowHostPattern    string     `gorm:"size:256;not null;default:''" json:"allow_host_pattern"`
 	KeyPattern          string     `gorm:"size:256;not null;default:''" json:"key_pattern"`
-	DenyPaths           string     `gorm:"type:text;not null;default:''" json:"deny_paths"`
-	DenyKeyPrefixes     string     `gorm:"type:text;not null;default:''" json:"deny_key_prefixes"`
+	DenyPaths           string     `gorm:"type:text;not null" json:"deny_paths"`
+	DenyKeyPrefixes     string     `gorm:"type:text;not null" json:"deny_key_prefixes"`
 	Adaptor             string     `gorm:"size:32;not null;default:'openai'" json:"adaptor"`
 	StripV1Prefix       bool       `json:"strip_v1_prefix"`
 	PassthroughBody     bool       `json:"passthrough_body"`
-	QuotaWindow         string     `gorm:"type:text;not null;default:''" json:"quota_window"`
-	ExhaustionSignature string     `gorm:"type:text;not null;default:''" json:"exhaustion_signature"`
+	QuotaWindow         string     `gorm:"type:text;not null" json:"quota_window"`
+	ExhaustionSignature string     `gorm:"type:text;not null" json:"exhaustion_signature"`
 	TermsURL            string     `gorm:"size:512;not null;default:''" json:"terms_url"`
 	TermsCheckedAt      *time.Time `json:"terms_checked_at"`
 	Status              string     `gorm:"size:32;not null;default:'active'" json:"status"` // active / disabled
@@ -180,7 +180,7 @@ type ChannelModel struct {
 	UpstreamModel    string     `gorm:"size:128;not null;uniqueIndex:idx_mp_cm_channel_upstream" json:"upstream_model"`
 	Model            string     `gorm:"size:128;not null;uniqueIndex:idx_mp_cm_channel_model;index" json:"model"`
 	CoefficientMilli int64      `gorm:"not null;default:1000" json:"coefficient_milli"` // 1000 = 官方价 ×1.0
-	Differences      string     `gorm:"type:text;not null;default:''" json:"differences"`
+	Differences      string     `gorm:"type:text;not null" json:"differences"`
 	Verified         bool       `gorm:"not null;default:false;index" json:"verified"`
 	VerifiedAt       *time.Time `json:"verified_at"`
 	FingerprintRatio float64    `gorm:"not null;default:0" json:"fingerprint_ratio"`
@@ -232,13 +232,19 @@ var (
 	ErrChannelModelNotFound         = errors.New("channel model not found")
 )
 
+// modelChannelPoolModels are the pool tables MigrateModelChannelPool owns.
+var modelChannelPoolModels = []any{&ModelPool{}, &ChannelPool{}, &ChannelModel{}}
+
 // MigrateModelChannelPool creates or upgrades the three pool tables. It is
 // idempotent and safe to call on every startup.
 func MigrateModelChannelPool(db *gorm.DB) error {
 	if db == nil {
 		return errors.New("marketplace: migrate model channel pool: nil database")
 	}
-	if err := db.AutoMigrate(&ModelPool{}, &ChannelPool{}, &ChannelModel{}); err != nil {
+	if err := db.AutoMigrate(modelChannelPoolModels...); err != nil {
+		return fmt.Errorf("marketplace: migrate model channel pool: %w", err)
+	}
+	if err := dropStaleTextColumnDefaults(db, modelChannelPoolModels); err != nil {
 		return fmt.Errorf("marketplace: migrate model channel pool: %w", err)
 	}
 	return nil

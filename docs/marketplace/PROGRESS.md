@@ -1137,7 +1137,8 @@ T+7（已按 T+7 实现）；流式截断不收费（已实现）；改倍率不
   - `/square/models` 与详情新增 `rating_avg`（两位小数）/`rating_count`，detail 的 `channels[]` 同步；仅统计 visible。
 - 隐私：响应不含 buyer_user_id/邮箱；无 secret 时公开/卖家/admin 列表 500，不回落真实 id。
 - 测试：`api_reviews_test.go` 8 例（资格、校验、幂等、隐私、分页、聚合、admin、缺 secret）；SQLite 全量、PostgreSQL 目标集通过；新表在真实 MySQL 8.0.46 单独验证建表/唯一索引/upsert/聚合通过。
-- **遗留阻塞**：MySQL 全量 `Migrate` 因既有 31 个 `TEXT ... DEFAULT ''` 列（`models.go` 21、`modelpool.go` 9、`webhook.go` 1）报 `Error 1101 ... can't have a default value`；非本批引入，需单独修复后重跑三方言全量。
+- 评价表单发现接口：`GET /api/marketplace/reviews/eligible` 返回当前买家有成功请求的 listing（`listing_id/model/vendor/label/success_count/reviewed/review_status`），供前端提交评价时取得被广场隐藏的 listing_id。
+- 当时发现的既有阻塞：MySQL 全量 `Migrate` 因 31 个 `TEXT ... DEFAULT ''` 列报 `Error 1101`；已由下方 task-10 修复并在 MySQL 8.0.46 / PostgreSQL 16.16 目标矩阵复验。
 
 ### 运营后台订阅管理 + 拉黑 UI + LinuxDO 登录（task-8）
 - 新增 `/console/ops/subscriptions`（root）：套餐列表、创建/编辑（校验表单）、启停切换、查询用户订阅并绑定/失效/删除；导航加 root-only 入口。
@@ -1147,6 +1148,13 @@ T+7（已按 T+7 实现）；流式截断不收费（已实现）；改倍率不
 
 ### 其他
 - `/api/status` 补充 `email_domain_restriction_enabled`、`email_alias_restriction_enabled`、`email_domain_whitelist`（站点注册/登录策略消费准备）。
+
+### MySQL TEXT 默认值迁移修复（task-10）
+- 移除 31 个 TEXT 列上的 `default:''`（`models.go` 21、`modelpool.go` 9、`webhook.go` 1），保留 `type:text;not null`；varchar 列默认值、表结构与业务语义未改。MySQL 8 不再报 `Error 1101`。
+- 写入路径复核：受影响表无 raw INSERT / OnConflict 省略这些列的路径；GORM `Create`/`Save`、种子、迁移回填与测试夹具均写入显式空串而不是依赖数据库默认值。
+- `migrate.go` 抽出 `marketplaceModels`；`Migrate` 与 `MigrateModelChannelPool` 在 AutoMigrate 后清理 PostgreSQL 升级库遗留的 `DEFAULT ''`（SQLite 由 AutoMigrate 重建表移除、MySQL 本就不能创建；其余方言 no-op），使升级库与全新库一致并避免每次启动重复无操作 ALTER。
+- 新增迁移测试：`TestMigrateTextColumnsHaveNoDefault`（31 列无默认值且 NOT NULL、raw INSERT 省略列失败）、`TestMigrateRerunPreservesTextRowsAndUniqueIndexes`（已有行/唯一索引保留）、`TestMigrateUpgradeFromLegacyTextDefaults`（SQLite 全量旧 DDL 模拟 31 列默认值、PostgreSQL 全量 `SET DEFAULT ''` 模拟；MySQL 无法创建旧默认故跳过升级模拟）。
+- 验证：SQLite 本地 `go test ./marketplace/... -count=1` ✅；MySQL 8.0.46 与 PostgreSQL 16.16 临时容器经 `MP_TEST_MYSQL_DSN` / `MP_TEST_POSTGRES_DSN` 运行迁移/种子/评价/池与写入路径目标集 ✅；`go build ./...`、`go vet ./marketplace/...` ✅。
 
 ### 第三批门禁
 - `go build ./...` ✅；`go vet ./marketplace/... ./router/... ./middleware/... ./controller/...` ✅。

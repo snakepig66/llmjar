@@ -41,7 +41,7 @@ type NotifyChannel struct {
 	UserID          int64  `gorm:"not null;uniqueIndex"` // one channel per user (v1)
 	Kind            string `gorm:"size:16;not null"`     // webhook / telegram
 	TargetEncrypted string `gorm:"type:text;not null"`
-	Events          string `gorm:"type:text;not null;default:''"`
+	Events          string `gorm:"type:text;not null"`
 	Enabled         bool   `gorm:"not null"`
 	CreatedAt       time.Time
 	UpdatedAt       time.Time

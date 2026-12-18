@@ -163,7 +163,7 @@ type Listing struct {
 	// credit. CheckinAt/CheckinResult record the last run for the seller view.
 	AutoCheckin   bool `gorm:"not null;default:false"`
 	CheckinAt     *time.Time
-	CheckinResult string `gorm:"type:text;not null;default:''"`
+	CheckinResult string `gorm:"type:text;not null"`
 }
 
 func (Listing) TableName() string { return "mp_listings" }
@@ -223,9 +223,9 @@ type ListingModel struct {
 	// console so the seller knows what to fix.
 	AutoDisabled            bool   `gorm:"not null;default:false"`
 	DisabledReason          string `gorm:"size:64;not null;default:''"`
-	DisabledDetail          string `gorm:"type:text;not null;default:''"`
+	DisabledDetail          string `gorm:"type:text;not null"`
 	DisabledHTTPStatus      int    `gorm:"column:disabled_status_code;not null;default:0"`
-	DisabledUpstreamMessage string `gorm:"type:text;not null;default:''"`
+	DisabledUpstreamMessage string `gorm:"type:text;not null"`
 	DisabledAt              *time.Time
 	// A price increase is staged for one hour. Decreases apply immediately and
 	// clear the staged value. LastChangedDate (Asia/Shanghai) enforces one
@@ -275,7 +275,7 @@ type SellerChannel struct {
 	// carry the protocol-specific bases.
 	Base string `gorm:"size:512;not null;default:''"`
 	// HeaderPolicy is a JSON header policy for requests to this channel.
-	HeaderPolicy    string `gorm:"type:text;not null;default:''"`
+	HeaderPolicy    string `gorm:"type:text;not null"`
 	KeyStrategy     string `gorm:"size:32;not null;default:'weighted_round_robin'"`
 	AffinityEnabled bool   `gorm:"not null;default:false"`
 	// Channel-level limits. A key-level limit may not exceed these.
@@ -308,7 +308,7 @@ type ChannelEndpoint struct {
 	// [DONE] (OpenAI chat completions). Responses and Messages use their own
 	// terminal events.
 	StreamEndRule bool   `gorm:"not null;default:false"`
-	TimeoutConfig string `gorm:"type:text;not null;default:''"`
+	TimeoutConfig string `gorm:"type:text;not null"`
 	Verified      bool   `gorm:"not null;default:false"`
 	VerifiedAt    *time.Time
 	// NewAPIChannelID points at the placeholder model.Channel row that the
@@ -340,7 +340,7 @@ type ChannelKey struct {
 	Status           string `gorm:"size:16;not null;index"`
 	PauseReason      string `gorm:"size:64;not null;default:''"`
 	ResumeAt         *time.Time
-	QuotaWindow      string         `gorm:"type:text;not null;default:''"`
+	QuotaWindow      string         `gorm:"type:text;not null"`
 	DeletedAt        gorm.DeletedAt `gorm:"index"`
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
@@ -357,7 +357,7 @@ type SellerChannelModel struct {
 	ChannelID                 int64  `gorm:"not null;uniqueIndex:uk_mp_seller_channel_models,priority:1"`
 	Model                     string `gorm:"size:128;not null;uniqueIndex:uk_mp_seller_channel_models,priority:2"`
 	UpstreamModel             string `gorm:"size:128;not null;default:''"`
-	AllowedEndpoints          string `gorm:"type:text;not null;default:''"` // JSON array of protocol ids
+	AllowedEndpoints          string `gorm:"type:text;not null"` // JSON array of protocol ids
 	MultiplierMilli           int64  `gorm:"not null"`
 	Enabled                   bool   `gorm:"not null"`
 	VerifiedOpenAIChat        bool   `gorm:"not null;default:false"`
@@ -378,7 +378,7 @@ type MultiplierChange struct {
 	OldMultiplierMilli int64  `gorm:"not null"`
 	NewMultiplierMilli int64  `gorm:"not null"`
 	ActorID            int64  `gorm:"not null;default:0"`
-	Notes              string `gorm:"type:text;not null;default:''"`
+	Notes              string `gorm:"type:text;not null"`
 	CreatedAt          time.Time
 }
 
@@ -408,7 +408,7 @@ type ListingAudit struct {
 	ListingID int64     `gorm:"not null;index"`
 	ActorID   int64     `gorm:"not null;default:0;index"`
 	Action    string    `gorm:"size:32;not null;index"`
-	Detail    string    `gorm:"type:text;not null;default:''"`
+	Detail    string    `gorm:"type:text;not null"`
 	CreatedAt time.Time `gorm:"index"`
 }
 
@@ -712,28 +712,28 @@ type TrustPool struct {
 	Trust string `gorm:"size:16;not null;default:'watch';index" json:"trust"`
 	// Endpoints is a JSON array of the endpoint kinds this address serves
 	// (openai_chat / openai_responses / anthropic_messages).
-	Endpoints string `gorm:"type:text;not null;default:''" json:"endpoints"`
+	Endpoints string `gorm:"type:text;not null" json:"endpoints"`
 	// AllowedModels is a JSON array (or object mapping) of the platform models
 	// the operator explicitly allows on this address.
-	AllowedModels string `gorm:"type:text;not null;default:''" json:"allowed_models"`
+	AllowedModels string `gorm:"type:text;not null" json:"allowed_models"`
 	// OfficialPriceBookID points at the official reference price book row.
 	OfficialPriceBookID int64 `gorm:"not null;default:0" json:"official_price_book_id"`
 	// QuotaWindowTemplate is a JSON quota-window template (plan channels).
-	QuotaWindowTemplate string `gorm:"type:text;not null;default:''" json:"quota_window_template"`
+	QuotaWindowTemplate string `gorm:"type:text;not null" json:"quota_window_template"`
 	// DenyKeyPrefixes / DenyPaths are JSON arrays of hard refusal rules.
-	DenyKeyPrefixes string `gorm:"type:text;not null;default:''" json:"deny_key_prefixes"`
-	DenyPaths       string `gorm:"type:text;not null;default:''" json:"deny_paths"`
+	DenyKeyPrefixes string `gorm:"type:text;not null" json:"deny_key_prefixes"`
+	DenyPaths       string `gorm:"type:text;not null" json:"deny_paths"`
 	// ErrorCodeTable is a JSON object classifying the vendor's error codes into
 	// auth / balance / ratelimit / content.
-	ErrorCodeTable string `gorm:"type:text;not null;default:''" json:"error_code_table"`
+	ErrorCodeTable string `gorm:"type:text;not null" json:"error_code_table"`
 	// DefaultHeaders is the JSON header policy for requests to this address.
-	DefaultHeaders string `gorm:"type:text;not null;default:''" json:"default_headers"`
+	DefaultHeaders string `gorm:"type:text;not null" json:"default_headers"`
 	// AccountFingerprintRules is a JSON description of the upstream account
 	// fingerprint rules used to spot shared/resold plan accounts.
-	AccountFingerprintRules string `gorm:"type:text;not null;default:''" json:"account_fingerprint_rules"`
+	AccountFingerprintRules string `gorm:"type:text;not null" json:"account_fingerprint_rules"`
 	// Source records where the row came from: seed / manual / probe.
 	Source string `gorm:"size:16;not null;default:'manual'" json:"source"`
-	Notes  string `gorm:"type:text;not null;default:''" json:"notes"`
+	Notes  string `gorm:"type:text;not null" json:"notes"`
 	// ExpiresAt bounds a trusted row's validity. A nil value means no expiry is
 	// set; P5 governance owns enforcing required expiries for official rows.
 	ExpiresAt *time.Time `gorm:"index" json:"expires_at,omitempty"`
@@ -793,11 +793,11 @@ type TrustPoolApproval struct {
 	ID          int64      `gorm:"primaryKey" json:"id"`
 	TrustPoolID int64      `gorm:"not null;index" json:"trust_pool_id"`
 	Action      string     `gorm:"size:16;not null;index" json:"action"`
-	Payload     string     `gorm:"type:text;not null;default:''" json:"payload"`
+	Payload     string     `gorm:"type:text;not null" json:"payload"`
 	SubmitterID int64      `gorm:"not null;index" json:"submitter_id"`
 	ApproverID  int64      `gorm:"not null;default:0" json:"approver_id"`
 	Status      string     `gorm:"size:16;not null;index" json:"status"`
-	Notes       string     `gorm:"type:text;not null;default:''" json:"notes"`
+	Notes       string     `gorm:"type:text;not null" json:"notes"`
 	CreatedAt   time.Time  `gorm:"index" json:"created_at"`
 	ApprovedAt  *time.Time `gorm:"index" json:"approved_at,omitempty"`
 }
@@ -828,7 +828,7 @@ type OpsMetric struct {
 	ID          int64     `gorm:"primaryKey" json:"id"`
 	MetricName  string    `gorm:"size:64;not null;index" json:"metric_name"`
 	MetricValue float64   `gorm:"not null" json:"metric_value"`
-	Dimensions  string    `gorm:"type:text;not null;default:''" json:"dimensions"`
+	Dimensions  string    `gorm:"type:text;not null" json:"dimensions"`
 	BucketTime  time.Time `gorm:"not null;index" json:"bucket_time"`
 	CreatedAt   time.Time `json:"created_at"`
 }
