@@ -1,10 +1,16 @@
 /**
  * 挂单向导的价格预览。
  *
- * 这里只做「预估展示」：买家价 = ceil(基准输入价 × 渠道系数 × 倍率 / 1e6)，
+ * 这里只做「预估展示」：买家价 = ceil(基准单价 × 渠道系数 × 倍率 / 1e6)，
  * 预计实收 = 买家价 − 平台费（7%，四舍五入到分）。最终扣费与结算完全以后端
  * Quote / SplitPlatformFee 为准。为保证与后端一致，全部使用整数 / BigInt
  * 运算，不引入浮点误差。
+ *
+ * 基准单价既可以是 token 模型的「每百万 tokens 输入价」，也可以是按次图片
+ * 模型的「每张图单价」：后端 quoteImagePerCall 对 n=1 的公式与 token 计价
+ * 的 buyer 计算完全一致，只是单位不同，所以两者共用 previewMultiplier。
+ * 已有后端返回的买家价时（编辑抽屉的 buyer_per_call_price_micro），用
+ * previewFromBuyerPrice 直接沿用该买家价，只补算平台费与预计实收。
  *
  * 这是全站唯一允许对 *_micro 做乘法的地方（预览），调用方只渲染结果。
  */
@@ -76,6 +82,28 @@ export function previewMultiplier(
   const sellerMicro = buyerMicro - feeMicro
 
   return { buyerMicro, feeMicro, sellerMicro, multiplierMilli, coefficientMilli: coefficient, feePercent }
+}
+
+/** Fee split for a buyer price the backend already quoted (integer micros). */
+export function previewFromBuyerPrice(
+  buyerMicro: MicroAmount,
+  multiplierMilli: number,
+  feePercent: number = DEFAULT_FEE_PERCENT,
+  coefficientMilli: number = DEFAULT_COEFFICIENT_MILLI,
+): PricePreview | null {
+  if (!Number.isInteger(multiplierMilli) || multiplierMilli < 1 || multiplierMilli > 1000) {
+    return null
+  }
+  if (!Number.isInteger(feePercent) || feePercent < 0 || feePercent > 100) return null
+  const buyer = toBigInt(buyerMicro)
+  if (buyer === null) return null
+  const coefficient =
+    Number.isInteger(coefficientMilli) && coefficientMilli > 0
+      ? coefficientMilli
+      : DEFAULT_COEFFICIENT_MILLI
+  const feeMicro = (buyer * BigInt(feePercent) + 50n) / 100n
+  const sellerMicro = buyer - feeMicro
+  return { buyerMicro: buyer, feeMicro, sellerMicro, multiplierMilli, coefficientMilli: coefficient, feePercent }
 }
 
 export type MultiplierComparison = 'higher' | 'lower' | 'same'

@@ -75,6 +75,11 @@ import { CallerBlocksPanel } from '@/features/seller/CallerBlocksPanel'
 import { MultiplierSlider } from '@/features/seller/MultiplierSlider'
 import { AsyncError, Field, Skeleton, notify } from '@/features/seller/components'
 import { probeFailReasonLabel, sellerErrorMessage } from '@/features/seller/errors'
+import {
+  previewFromBuyerPrice,
+  previewMultiplier,
+  type PricePreview,
+} from '@/features/seller/preview'
 import { historyProbeLatencyMs, probeTypeLabel } from '@/features/seller/probe'
 import {
   isListingKeyReplaceable,
@@ -311,8 +316,8 @@ const PRICE_DIMENSIONS: {
 }[] = [
   { key: 'input_micro_per_mtok', label: page.models.dimensions.input },
   { key: 'output_micro_per_mtok', label: page.models.dimensions.output },
-  { key: 'cache_read_micro_per_mtok', label: '缓存命中' },
-  { key: 'cache_write_micro_per_mtok', label: '缓存写入' },
+  { key: 'cache_read_micro_per_mtok', label: page.models.dimensions.cache_read },
+  { key: 'cache_write_micro_per_mtok', label: page.models.dimensions.cache_write },
 ]
 
 function ModelPriceTable({
@@ -326,11 +331,30 @@ function ModelPriceTable({
 }) {
   const officialPrices = row.official_prices.flat
   const buyerPrices = row.buyer_prices.flat
-  if (officialPrices === undefined && buyerPrices === undefined) {
+  const perCallMicro = row.per_call_price_micro ?? 0
+  const perCall = perCallMicro > 0
+  if (!perCall && officialPrices === undefined && buyerPrices === undefined) {
     return <p className="mt-3 text-meta text-ink-3">{page.models.noPrices}</p>
   }
 
   const effectiveMilli = multiplierMilli ?? row.multiplier_milli
+  const coefficientMilli = row.coefficient_milli > 0 ? row.coefficient_milli : 1000
+  // Per-call rows prefer the buyer price the backend quoted at this row's
+  // multiplier; only an edited multiplier falls back to the shared preview
+  // formula, so the display cannot drift from image settlement.
+  let perCallPreview: PricePreview | null = null
+  if (perCall) {
+    if (effectiveMilli === row.multiplier_milli && (row.buyer_per_call_price_micro ?? 0) > 0) {
+      perCallPreview = previewFromBuyerPrice(
+        row.buyer_per_call_price_micro ?? 0,
+        effectiveMilli,
+        feePercent,
+        coefficientMilli,
+      )
+    } else {
+      perCallPreview = previewMultiplier(perCallMicro, effectiveMilli, feePercent, coefficientMilli)
+    }
+  }
 
   const activeDimensions = PRICE_DIMENSIONS.filter((dim) => {
     if (dim.key === 'cache_read_micro_per_mtok') {
@@ -351,38 +375,57 @@ function ModelPriceTable({
         <div className="text-right text-ink">{page.models.priceColumns.net}</div>
       </div>
       <div className="divide-y divide-line/30 text-meta">
-        {activeDimensions.map((dimension) => {
-          const official = officialPrices?.[dimension.key]
-          const buyer =
-            official !== undefined && effectiveMilli > 0
-              ? Math.round((official * effectiveMilli) / 1000)
-              : buyerPrices?.[dimension.key]
-          // 预计实收 = 买家价 × (1 - 平台费)。整数微元上取整，仅用于展示。
-          const net =
-            buyer !== undefined ? Math.round((buyer * (100 - feePercent)) / 100) : undefined
-
-          return (
-            <div
-              key={dimension.key}
-              className="grid grid-cols-4 items-center px-3.5 py-2 hover:bg-bg-subtle/30 transition-colors"
-            >
-              <div className="font-medium text-ink">{dimension.label}</div>
-              <div className="text-right font-mono text-ink-3">
-                {official === undefined ? '—' : formatYuan(official)}
-              </div>
-              <div className="text-right font-mono font-medium text-brand-ink">
-                {buyer === undefined ? '—' : formatYuan(buyer)}
-              </div>
-              <div className="text-right font-mono font-medium text-ink-2">
-                {net === undefined ? '—' : formatYuan(net)}
-              </div>
+        {perCall ? (
+          <div className="grid grid-cols-4 items-center px-3.5 py-2 hover:bg-bg-subtle/30 transition-colors">
+            <div className="font-medium text-ink">{page.models.dimensions.perCall}</div>
+            <div className="text-right font-mono text-ink-3">{formatYuan(perCallMicro)}</div>
+            <div className="text-right font-mono font-medium text-brand-ink">
+              {perCallPreview ? formatYuan(perCallPreview.buyerMicro) : '—'}
             </div>
-          )
-        })}
+            <div className="text-right font-mono font-medium text-ink-2">
+              {perCallPreview ? formatYuan(perCallPreview.sellerMicro) : '—'}
+            </div>
+          </div>
+        ) : (
+          activeDimensions.map((dimension) => {
+            const official = officialPrices?.[dimension.key]
+            const buyer =
+              official !== undefined && effectiveMilli > 0
+                ? Math.round((official * effectiveMilli) / 1000)
+                : buyerPrices?.[dimension.key]
+            // 预计实收 = 买家价 × (1 - 平台费)。整数微元上取整，仅用于展示。
+            const net =
+              buyer !== undefined ? Math.round((buyer * (100 - feePercent)) / 100) : undefined
+
+            return (
+              <div
+                key={dimension.key}
+                className="grid grid-cols-4 items-center px-3.5 py-2 hover:bg-bg-subtle/30 transition-colors"
+              >
+                <div className="font-medium text-ink">{dimension.label}</div>
+                <div className="text-right font-mono text-ink-3">
+                  {official === undefined ? '—' : formatYuan(official)}
+                </div>
+                <div className="text-right font-mono font-medium text-brand-ink">
+                  {buyer === undefined ? '—' : formatYuan(buyer)}
+                </div>
+                <div className="text-right font-mono font-medium text-ink-2">
+                  {net === undefined ? '—' : formatYuan(net)}
+                </div>
+              </div>
+            )
+          })
+        )}
       </div>
       <div className="flex items-center justify-between border-t border-line/30 bg-bg-subtle/30 px-3.5 py-1.5 text-caption text-ink-3">
-        <span>价格单位：元 / 1M tokens</span>
-        <span>{feePercent > 0 ? `预计实收已扣除 ${feePercent}% 平台费` : '平台服务费 0%'}</span>
+        <span>
+          {page.models.priceUnitLabel(
+            perCall ? page.models.priceUnits.perCall : page.models.priceUnits.token,
+          )}
+        </span>
+        <span>
+          {feePercent > 0 ? page.models.feeDeducted(feePercent) : page.models.feeZero}
+        </span>
       </div>
     </div>
   )
@@ -1380,6 +1423,9 @@ export function ListingEditDrawer({
                               <span className="min-w-0 truncate font-mono text-meta font-medium text-ink">
                                 <ModelName model={row.model} vendor={listing.vendor} size="sm" />
                               </span>
+                              {(row.per_call_price_micro ?? 0) > 0 ? (
+                                <Tag>{page.models.perCallTag}</Tag>
+                              ) : null}
                               {row.auto_disabled ? (
                                 <Tag tone="danger" dot>
                                   {page.models.disabledTag}

@@ -286,6 +286,12 @@ export function DocsPage() {
     '<模型ID>'
   const rerankModel =
     models.data?.find((item) => item.capabilities?.includes('rerank'))?.model ?? '<模型ID>'
+  // Per-call image snippets only run for a model that is both tagged image and
+  // sold per call; otherwise keep an explicit placeholder.
+  const imageModel =
+    models.data?.find(
+      (item) => item.capabilities?.includes('image') && (item.per_call_price_micro ?? 0) > 0,
+    )?.model ?? '<模型ID>'
   const query = search.trim().toLowerCase()
 
   const keywords: Record<SectionId, string> = useMemo(
@@ -308,7 +314,13 @@ export function DocsPage() {
         docs.text.streamBody,
         docs.text.streamNote,
       ].join(' '),
-      images: [docs.sections.images, docs.images.body, docs.images.note].join(' '),
+      images: [
+        docs.sections.images,
+        docs.images.body,
+        docs.images.note,
+        docs.images.billingTitle,
+        docs.images.billingBody,
+      ].join(' '),
       embeddings: [docs.sections.embeddings, docs.embeddings.body, docs.embeddings.note].join(' '),
       rerank: [
         docs.sections.rerank,
@@ -572,12 +584,18 @@ export function DocsPage() {
               <p>{docs.images.body}</p>
               <CodeBlock
                 tabs={requestTabs(docs.codeTabs, {
-                  curl: docs.images.code.curl(baseUrl),
-                  python: docs.images.code.python(baseUrl),
-                  node: docs.images.code.node(baseUrl),
+                  curl: docs.images.code.curl(baseUrl, imageModel),
+                  python: docs.images.code.python(baseUrl, imageModel),
+                  node: docs.images.code.node(baseUrl, imageModel),
                 })}
               />
               <p className="text-meta leading-6 text-ink-3">{docs.images.note}</p>
+              <div className="glass-inset px-4 py-3">
+                <div className="text-body font-medium text-ink">
+                  {docs.images.billingTitle}
+                </div>
+                <p className="mt-1 text-meta leading-6 text-ink-2">{docs.images.billingBody}</p>
+              </div>
             </Section>
 
             <Section id="embeddings" title={docs.sections.embeddings}>

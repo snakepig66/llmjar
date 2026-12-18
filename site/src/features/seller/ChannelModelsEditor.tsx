@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 
+import { copy } from '@/copy'
 import { Button } from '@/ui/button'
 import { Dialog } from '@/ui/dialog'
 import { Input } from '@/ui/input'
@@ -9,6 +10,7 @@ import { formatYuan } from '@/lib/money'
 
 import type { PoolModelOption, PoolModelPrice, SellerModelConfig, UpstreamModelOption } from './api'
 import { MultiplierSlider } from './MultiplierSlider'
+import { previewMultiplier } from './preview'
 
 /**
  * ChannelModelsEditor — the ShareLLM-style model picker shared by the new
@@ -22,33 +24,7 @@ export const DEFAULT_MODEL_MULTIPLIER_MILLI = 1000
 const MIN_MULTIPLIER_MILLI = 1
 const MAX_MULTIPLIER_MILLI = 1000
 
-export const editorText = {
-  fetchUpstream: '从上游获取',
-  fetching: '获取中…',
-  pickPool: '从模型池选择',
-  selectAll: '全选',
-  clear: '清空',
-  upstreamTitle: '上游模型',
-  upstreamEmpty: '上游没有返回模型，可以从模型池选择。',
-  upstreamName: '上游名',
-  standardModel: '平台模型',
-  noPrice: '平台暂无此模型价格',
-  unmatched: '未匹配，请手动选择',
-  selectedTitle: (n: number) => `已选 ${n} 个模型`,
-  selectedEmpty: '还没有选择模型。',
-  official: '基准价',
-  multiplier: '倍率',
-  derived: '实际价格（元 / 1M tokens）',
-  remove: '移除',
-  poolTitle: '从模型池选择',
-  poolSearch: '搜索模型或厂商',
-  poolConfirm: (n: number) => `添加 ${n} 个`,
-  poolCancel: '取消',
-  multiplierError: '倍率需在 0.001–1 之间',
-  alreadyListed: '已在渠道中',
-  editNotice:
-    '新增模型验证通过后才接流量；移除的模型立即停止接新请求，进行中的请求不受影响；价格在请求开始时锁定。',
-}
+export const editorText = copy.pages.sellerCommon.channelModels
 
 /** Clamp-check a multiplier in milli (1 = 0.001×, 1000 = 1×). */
 export function validMultiplierMilli(milli: number | undefined): milli is number {
@@ -91,10 +67,18 @@ export function selectableUpstream(
   excluded: string[] = [],
 ): { upstream: string; model: string }[] {
   const poolIds = new Set(pool.map((p) => p.model))
+  const perCallIds = new Set(
+    pool.filter((p) => (p.per_call_price_micro ?? 0) > 0).map((p) => p.model),
+  )
   const out: { upstream: string; model: string }[] = []
   const seen = new Set<string>()
   for (const row of upstream) {
-    const model = overrides[row.upstream] ?? (row.priced ? row.suggested_model : null)
+    // A per-call model is sellable without a token price book row; the
+    // backend already sets priced=true for it, and this fallback keeps the
+    // row tickable if a payload omits the flag.
+    const sellable =
+      row.priced || (row.suggested_model !== null && perCallIds.has(row.suggested_model))
+    const model = overrides[row.upstream] ?? (sellable ? row.suggested_model : null)
     if (!model || !poolIds.has(model) || excluded.includes(model) || seen.has(model)) continue
     seen.add(model)
     out.push({ upstream: row.upstream, model })
@@ -107,6 +91,13 @@ function priceText(p: PoolModelPrice): string {
     return `${formatYuan(p.input_micro_per_mtok)} / ${formatYuan(p.output_micro_per_mtok)} (缓存命中 ${formatYuan(p.cache_read_micro_per_mtok)})`
   }
   return `${formatYuan(p.input_micro_per_mtok)} / ${formatYuan(p.output_micro_per_mtok)}`
+}
+
+/** Price label for a pool row: per-call unit for per-call models, tokens otherwise. */
+function poolPriceText(p: PoolModelOption): string {
+  const perCallMicro = p.per_call_price_micro ?? 0
+  if (perCallMicro > 0) return editorText.perCallPrice(formatYuan(perCallMicro))
+  return priceText(p.price)
 }
 
 export interface ChannelModelsEditorProps {
@@ -225,7 +216,10 @@ export function ChannelModelsEditor({
           <p className="text-meta font-medium text-ink">{editorText.upstreamTitle}</p>
           <ul className="max-h-72 divide-y divide-line overflow-auto glass-inset">
             {upstream.map((row) => {
-              const model = overrides[row.upstream] ?? (row.priced ? row.suggested_model : null) ?? ''
+              const suggestedPool = row.suggested_model ? poolById.get(row.suggested_model) : undefined
+              const sellable =
+                row.priced || (suggestedPool?.per_call_price_micro ?? 0) > 0
+              const model = overrides[row.upstream] ?? (sellable ? row.suggested_model : null) ?? ''
               const listed = model !== '' && excluded.includes(model)
               const usable = model !== '' && poolById.has(model) && !listed
               const checked = value.some((c) => c.upstream_model === row.upstream && c.model === model)
@@ -255,7 +249,7 @@ export function ChannelModelsEditor({
                   </select>
                   {listed ? (
                     <Tag>{editorText.alreadyListed}</Tag>
-                  ) : !row.priced && !overrides[row.upstream] ? (
+                  ) : !sellable && !overrides[row.upstream] ? (
                     <span className="text-caption text-ink-3">{editorText.noPrice}</span>
                   ) : null}
                 </li>
@@ -279,13 +273,32 @@ export function ChannelModelsEditor({
                 multiplierText[config.model] ?? (config.multiplier_milli / 1000).toString()
               const invalid = parseMultiplierText(text) === null
               const coefficient = coefficients?.[config.model] ?? 1000
-              const baseInputMicro = poolRow?.price?.input_micro_per_mtok
+              const perCallMicro = poolRow?.per_call_price_micro ?? 0
+              const perCall = perCallMicro > 0
+              const baseInputMicro = !perCall && poolRow?.price?.input_micro_per_mtok
                 ? Number(poolRow.price.input_micro_per_mtok) * (coefficient / 1000)
                 : undefined
+              let derivedValue = '—'
+              if (poolRow) {
+                if (perCall) {
+                  const preview = previewMultiplier(
+                    perCallMicro,
+                    config.multiplier_milli,
+                    undefined,
+                    coefficient,
+                  )
+                  if (preview) derivedValue = formatYuan(preview.buyerMicro)
+                } else {
+                  derivedValue = priceText(
+                    derivePrices(poolRow.price, config.multiplier_milli, coefficient),
+                  )
+                }
+              }
               return (
                 <li key={config.model} className="glass-inset p-3">
                   <div className="flex flex-wrap items-center gap-3">
                     <span className="font-mono text-meta text-ink"><ModelName model={config.model} vendor={poolRow?.vendor} size="sm" /></span>
+                    {perCall ? <Tag>{editorText.perCallTag}</Tag> : null}
                     {config.upstream_model && config.upstream_model !== config.model ? (
                       <span className="font-mono text-caption text-ink-3">← {config.upstream_model}</span>
                     ) : null}
@@ -312,13 +325,11 @@ export function ChannelModelsEditor({
                   {poolRow ? (
                     <div className="mt-2 space-y-0.5 text-caption leading-5 text-ink-3">
                       <p>
-                        {editorText.official}：{priceText(poolRow.price)}
+                        {editorText.official}：{poolPriceText(poolRow)}
                       </p>
                       <p data-testid={`derived-${config.model}`}>
-                        {editorText.derived}：
-                        <span className="text-ink-2">
-                          {priceText(derivePrices(poolRow.price, config.multiplier_milli, coefficient))}
-                        </span>
+                        {perCall ? editorText.derivedPerCall : editorText.derived}：
+                        <span className="text-ink-2">{derivedValue}</span>
                       </p>
                     </div>
                   ) : null}
@@ -425,7 +436,7 @@ function PoolPickerDialog({
                       }
                     />
                     <span className="font-mono text-meta"><ModelName model={p.model} vendor={p.vendor} size="sm" /></span>
-                    <span className="ml-auto text-caption text-ink-3">{priceText(p.price)}</span>
+                    <span className="ml-auto text-caption text-ink-3">{poolPriceText(p)}</span>
                   </li>
                 )
               })}

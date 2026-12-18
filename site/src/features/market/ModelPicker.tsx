@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 
 import { copy } from '@/copy'
 import { formatYuan } from '@/lib/money'
@@ -248,6 +248,7 @@ export function ModelPicker({
                     {group.models.map((model) => {
                       const checked = model.model in selection
                       const prices = currentPrices(model)
+                      const perCallMicro = model.per_call_price_micro ?? 0
                       const lowestMilli = model.multiplier_min_milli ?? 0
                       const capMilli = parseMultiplierToMilli(selection[model.model] ?? '')
                       const belowLowest =
@@ -256,6 +257,29 @@ export function ModelPicker({
                         capMilli !== null &&
                         capMilli > 0 &&
                         capMilli < lowestMilli
+                      let priceLine: ReactNode = null
+                      if (prices) {
+                        priceLine = (
+                          <span className="block text-caption tabular-nums text-ink-3">
+                            {pickerCopy.priceLabel} {formatYuan(prices.input_micro_per_mtok)}
+                            /M
+                          </span>
+                        )
+                      } else if (perCallMicro > 0) {
+                        priceLine = (
+                          <span className="block text-caption tabular-nums text-ink-3">
+                            {pickerCopy.perCallPrice(formatYuan(perCallMicro))}
+                          </span>
+                        )
+                      }
+                      let lowestText: string | null = null
+                      if (perCallMicro > 0) {
+                        lowestText = pickerCopy.lowestCapPerCall(formatYuan(perCallMicro))
+                      } else if (prices) {
+                        lowestText = pickerCopy.lowestCap(
+                          formatYuan(prices.input_micro_per_mtok),
+                        )
+                      }
                       return (
                         <li
                           key={model.model}
@@ -276,12 +300,7 @@ export function ModelPicker({
                               <span className="block truncate text-meta text-ink">
                                 <ModelName model={model.model} vendor={group.vendor} size="sm" />
                               </span>
-                              {prices ? (
-                                <span className="block text-caption tabular-nums text-ink-3">
-                                  {pickerCopy.priceLabel} {formatYuan(prices.input_micro_per_mtok)}
-                                  /M
-                                </span>
-                              ) : null}
+                              {priceLine}
                             </span>
                           </label>
                           <label className="flex shrink-0 items-center gap-1.5 text-caption text-ink-3">
@@ -297,10 +316,8 @@ export function ModelPicker({
                               onChange={(event) => setCap(model.model, event.target.value)}
                               className="h-8 w-20 rounded-sm border border-line-strong bg-surface/85 backdrop-blur-md px-2 tabular-nums text-meta text-ink disabled:bg-bg-subtle disabled:text-ink-3"
                             />
-                            {lowestMilli > 0 && prices ? (
-                              <span className="tabular-nums">
-                                {pickerCopy.lowestCap(formatYuan(prices.input_micro_per_mtok))}
-                              </span>
+                            {lowestMilli > 0 && lowestText ? (
+                              <span className="tabular-nums">{lowestText}</span>
                             ) : null}
                             {belowLowest ? (
                               <span role="alert" className="text-danger">

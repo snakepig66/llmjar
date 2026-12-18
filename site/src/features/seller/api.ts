@@ -266,6 +266,18 @@ export interface SellerModelRow {
   multiplier_max_milli: number
   official_prices: { flat?: SellerModelPrices }
   buyer_prices: { flat?: SellerModelPrices }
+  /**
+   * Official per-call unit (微元/次) when the model is sold per call (image
+   * generation); 0/absent for token-priced models. A per-call-only model has
+   * empty official_prices/buyer_prices.
+   */
+  per_call_price_micro?: number
+  /**
+   * One delivered call at this row's effective multiplier and channel
+   * coefficient, quoted by the backend per-call path (same formula as image
+   * settlement). 0/absent for token-priced models.
+   */
+  buyer_per_call_price_micro?: number
 }
 
 export interface SellerListingModelsResponse {
@@ -453,6 +465,12 @@ export interface PoolModelOption {
   display_name?: string
   context_length?: number
   price: PoolModelPrice
+  /**
+   * Official per-call unit (微元/次) for per-call models (image generation);
+   * absent/0 for token-priced models. Such a model may have no token price
+   * book row at all.
+   */
+  per_call_price_micro?: number
 }
 
 /** A seller-chosen model: standard id, upstream name, multiplier. */

@@ -78,6 +78,7 @@ describe('docs navigation and scroll behavior', () => {
     const navLinks = screen.getAllByRole('link', { name: '快速开始' })
     expect(navLinks.length).toBeGreaterThan(0)
     expect(screen.getAllByRole('link', { name: '计费说明' }).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('link', { name: '图像' }).length).toBeGreaterThan(0)
     expect(screen.getAllByRole('link', { name: '重排 / Rerank' }).length).toBeGreaterThan(0)
     expect(screen.getAllByRole('link', { name: 'Playground' }).length).toBeGreaterThan(0)
     expect(screen.getByRole('heading', { level: 2, name: '重排 / Rerank' })).toBeTruthy()
@@ -132,6 +133,7 @@ describe('docs navigation and scroll behavior', () => {
 
   it.each([
     ['快速开始', '#quickstart'],
+    ['图像', '#images'],
     ['重排 / Rerank', '#rerank'],
     ['Playground', '#playground'],
   ])('navigates to %s and updates the hash', async (name, hash) => {
@@ -246,5 +248,68 @@ describe('docs navigation and scroll behavior', () => {
           (element.textContent ?? '').includes('"model":"embed-on-sale"'),
       ),
     ).toBeTruthy()
+  })
+
+  it('uses an on-sale per-call image model in its code examples', async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          success: true,
+          data: [
+            {
+              model: 'image-on-sale',
+              capabilities: ['image'],
+              per_call_price_micro: 2_000_000,
+              prices: {},
+            },
+          ],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      ),
+    )
+    renderDocsPage()
+
+    await screen.findByRole('heading', { level: 1, name: '文档' })
+
+    expect(
+      await screen.findByText(
+        (_, element) =>
+          element?.tagName === 'CODE' &&
+          (element.textContent ?? '').includes('"model":"image-on-sale"') &&
+          (element.textContent ?? '').includes('"prompt"'),
+      ),
+    ).toBeTruthy()
+  })
+
+  it('documents per-call image models, their protocols and billing rules', async () => {
+    renderDocsPage()
+
+    await screen.findByRole('heading', { level: 1, name: '文档' })
+
+    expect(screen.getByText(/图像生成走 OpenAI 兼容的 \/images\/generations/)).toBeTruthy()
+    expect(screen.getByText(/图像编辑走 \/images\/edits/)).toBeTruthy()
+    expect(screen.getByText(/仅由 OpenAI 适配器的在售渠道提供服务/)).toBeTruthy()
+    expect(
+      screen.getByText(/实际出图数量 × 模型单价 × 渠道价格比例 × 倍率/),
+    ).toBeTruthy()
+    expect(screen.getByText(/上游失败、空响应或流式截断不扣费/)).toBeTruthy()
+    expect(screen.getByText(/流式响应中客户端中途断开按请求的出图数量计费/)).toBeTruthy()
+  })
+
+  it('filters docs to the images section from image endpoint search terms', async () => {
+    renderDocsPage()
+
+    await screen.findByRole('heading', { level: 1, name: '文档' })
+    const searchInput = screen.getByRole('searchbox')
+
+    fireEvent.change(searchInput, { target: { value: 'images/edits' } })
+    expect(screen.getAllByRole('link', { name: '图像' }).length).toBeGreaterThan(0)
+    expect(screen.queryByRole('link', { name: '快速开始' })).toBeNull()
+    expect(screen.queryByRole('link', { name: '重排 / Rerank' })).toBeNull()
+
+    fireEvent.change(searchInput, { target: { value: '出图数量' } })
+    expect(screen.getAllByRole('link', { name: '图像' }).length).toBeGreaterThan(0)
+    expect(screen.queryByRole('link', { name: '快速开始' })).toBeNull()
+    expect(screen.queryByRole('link', { name: '计费说明' })).toBeNull()
   })
 })

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { compareMultiplier, previewMultiplier } from './preview'
+import { compareMultiplier, previewFromBuyerPrice, previewMultiplier } from './preview'
 
 describe('previewMultiplier', () => {
   it('prices a 0.30x listing with the 7% platform fee', () => {
@@ -63,6 +63,34 @@ describe('previewMultiplier', () => {
     expect(previewMultiplier(2_000_000, 500.5)).toBeNull()
     expect(previewMultiplier('-1', 500)).toBeNull()
     expect(previewMultiplier('abc', 500)).toBeNull()
+  })
+
+  it('prices one per-call image unit with the same multiplier and channel coefficient', () => {
+    const preview = previewMultiplier(2_000_000, 300, 7, 500)
+    expect(preview?.buyerMicro).toBe(300_000n)
+    expect(preview?.feeMicro).toBe(21_000n)
+    expect(preview?.sellerMicro).toBe(279_000n)
+  })
+})
+
+describe('previewFromBuyerPrice', () => {
+  it('keeps a backend-quoted buyer price and adds the platform fee split', () => {
+    const preview = previewFromBuyerPrice(800_000, 500, 7, 800)
+    expect(preview?.buyerMicro).toBe(800_000n)
+    expect(preview?.feeMicro).toBe(56_000n)
+    expect(preview?.sellerMicro).toBe(744_000n)
+    expect(preview?.multiplierMilli).toBe(500)
+    expect(preview?.coefficientMilli).toBe(800)
+  })
+
+  it('rounds the platform fee half up and rejects invalid inputs', () => {
+    expect(previewFromBuyerPrice(1_000, 500, 7)?.feeMicro).toBe(70n)
+    expect(previewFromBuyerPrice(1_001, 500, 7)?.feeMicro).toBe(70n)
+    expect(previewFromBuyerPrice(50, 500, 7)?.feeMicro).toBe(4n)
+    expect(previewFromBuyerPrice(800_000, 0)).toBeNull()
+    expect(previewFromBuyerPrice(800_000, 500, 101)).toBeNull()
+    expect(previewFromBuyerPrice('-1', 500)).toBeNull()
+    expect(previewFromBuyerPrice('abc', 500)).toBeNull()
   })
 })
 
