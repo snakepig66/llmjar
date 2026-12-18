@@ -225,7 +225,7 @@ function SidebarChrome({
 }
 
 function ConsoleLayout() {
-  const { user, isAdmin, isLoggedIn } = useAuth()
+  const { user, isAdmin, isRoot, isLoggedIn } = useAuth()
   const navigate = useNavigate()
   const pathname = useRouterState({ select: (state) => state.location.pathname })
   const search = useRouterState({
@@ -258,8 +258,8 @@ function ConsoleLayout() {
     : false
 
   const allGroups = useMemo(
-    () => consoleGroups({ sellerActive, isAdmin, onboardingPending }),
-    [sellerActive, isAdmin, onboardingPending],
+    () => consoleGroups({ sellerActive, isAdmin, isRoot, onboardingPending }),
+    [sellerActive, isAdmin, isRoot, onboardingPending],
   )
   const visibleGroups = useMemo(() => scopeGroups(allGroups, roleScope), [allGroups, roleScope])
 
