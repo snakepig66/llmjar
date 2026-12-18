@@ -976,6 +976,7 @@ func (s *Selector) selectWithProbe(db *gorm.DB, in SelectInput) (Listing, bool, 
 	// (MODEL-CHANNEL-POOL §3.2/§4). Loaded once per selection.
 	verifiedChannels := loadVerifiedChannels(db, in.Model, in.EndpointKind)
 	coefficients := loadVerifiedCoefficients(db, in.Model)
+	callerBlocked := callerBlockedListingIDs(db, in, rows)
 	// P4 逐模型倍率: a model-specific multiplier overrides the listing-level one
 	// for both the price cap and the ranking, matching what Quote charges. A
 	// disabled row removes the listing from this model entirely; falling back to
@@ -1005,6 +1006,9 @@ func (s *Selector) selectWithProbe(db *gorm.DB, in SelectInput) (Listing, bool, 
 		// side-effecting limit so an excluded listing consumes no slot, RPM
 		// budget or probe.
 		if slices.Contains(in.BlockSellerIDs, l.SellerID) {
+			continue
+		}
+		if _, blocked := callerBlocked[l.ID]; blocked {
 			continue
 		}
 		if in.OnlySellerID > 0 && l.SellerID != in.OnlySellerID {

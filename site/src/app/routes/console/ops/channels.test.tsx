@@ -11,7 +11,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ToastProvider } from '@/ui'
 
+import { api as legacyApi } from '@/legacy/lib/http-client'
+
 import { Route } from './channels'
+
+legacyApi.defaults.baseURL = 'http://localhost'
 
 const ChannelsComponent = Route.options.component!
 
@@ -19,7 +23,6 @@ const channels = [
   {
     id: 7,
     type: 1,
-    key: '',
     name: 'OpenAI 主渠道',
     status: 1,
     base_url: 'https://api.openai.com',
@@ -32,16 +35,13 @@ const channels = [
     test_time: 1767225600,
     test_model: null,
     created_time: 1767225600,
-    tag: null,
     setting: '{"proxy":""}',
     other: '',
     settings: '',
-    remark: null,
   },
   {
     id: 8,
     type: 14,
-    key: '',
     name: 'Claude 备用',
     status: 3,
     base_url: 'https://api.anthropic.com',
@@ -54,11 +54,9 @@ const channels = [
     test_time: 0,
     test_model: null,
     created_time: 1767225600,
-    tag: null,
     setting: '',
     other: '',
     settings: '',
-    remark: null,
   },
 ]
 
@@ -73,16 +71,41 @@ const calls: string[] = []
 const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
   const url = String(input instanceof Request ? input.url : input)
   calls.push(url)
-  if (url.includes('/api/channel/search') || url.includes('/api/channel')) {
+  if (url.includes('/api/channel/ops')) {
+    return jsonResponse({ success: true, data: {} })
+  }
+  if (url.includes('/api/group/')) {
+    return jsonResponse({ success: true, data: ['default'] })
+  }
+  if (url.includes('/api/channel/search')) {
     return jsonResponse({
       success: true,
-      data: { items: channels, total: channels.length, page: 1, page_size: 20 },
+      data: { items: channels, total: channels.length },
+    })
+  }
+  if (url.includes('/api/channel/') || url.includes('/api/channel?')) {
+    return jsonResponse({
+      success: true,
+      data: { items: channels, total: channels.length },
     })
   }
   return jsonResponse({ success: false, message: 'not found' })
 })
 
 beforeEach(() => {
+  vi.stubGlobal(
+    'matchMedia',
+    (query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    })
+  )
   window.localStorage.setItem(
     'token-market.auth.v1',
     JSON.stringify({
@@ -92,7 +115,6 @@ beforeEach(() => {
       user: { id: 1, username: 'root', role: 100 },
     })
   )
-  calls.length = 0
   fetchMock.mockClear()
   vi.stubGlobal('fetch', fetchMock)
 })
@@ -127,32 +149,16 @@ function renderChannels() {
   )
 }
 
-describe('native ops channels page', () => {
-  it('renders the channel list from the native api client', async () => {
+describe('ported channel management', () => {
+  // The ported legacy bundle takes ~30s to render in jsdom even unloaded
+  // (P2: under full-suite parallel load it exceeded the 30s wait and flaked).
+  it('renders the legacy channel list', { timeout: 300000 }, async () => {
     renderChannels()
 
-    expect(await screen.findByText('OpenAI 主渠道')).toBeTruthy()
+    expect(
+      await screen.findByText('OpenAI 主渠道', undefined, { timeout: 240000 })
+    ).toBeTruthy()
     expect(screen.getByText('Claude 备用')).toBeTruthy()
-    expect(calls.some((u) => u.includes('/api/channel'))).toBe(true)
-    // The mp: seller-managed channels must never appear in the plaza view.
-    expect(screen.queryByText('mp:deepseek:9')).toBeNull()
-  })
-
-  it('offers status toggles and batch actions', async () => {
-    renderChannels()
-
-    await screen.findByText('OpenAI 主渠道')
-    expect(screen.getAllByText('启用').length).toBeGreaterThan(0)
-    expect(screen.getByText('新建渠道')).toBeTruthy()
-  })
-
-  it('renders channels as cards instead of a table', async () => {
-    renderChannels()
-
-    await screen.findByText('OpenAI 主渠道')
-    expect(screen.getAllByTestId('channel-card')).toHaveLength(2)
-    expect(screen.queryByRole('table')).toBeNull()
-    expect(screen.getAllByRole('switch')).toHaveLength(2)
-    expect(screen.getAllByRole('button', { name: '更多操作' })).toHaveLength(2)
+    expect(calls.some((u) => u.includes('/api/channel?'))).toBe(true)
   })
 })

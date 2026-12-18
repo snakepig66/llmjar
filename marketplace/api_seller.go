@@ -120,6 +120,11 @@ func registerSellerRoutes(g *gin.RouterGroup) {
 	// verified before it replaces the live policy; reads are masked.
 	g.GET("/seller/listings/:id/headers", getSellerListingHeaders)
 	g.PUT("/seller/listings/:id/headers", putSellerListingHeaders)
+	// Per-listing caller blocklist (ShareLLM caller-blocks): block one
+	// seller-scoped anonymous buyer code from this listing.
+	g.GET("/seller/listings/:id/caller-blocks", listListingCallerBlocks)
+	g.POST("/seller/listings/:id/caller-blocks", postListingCallerBlock)
+	g.DELETE("/seller/listings/:id/caller-blocks/:code", deleteListingCallerBlock)
 	// WorkBuddy browser sign-in (workbuddy.go): start returns the Tencent
 	// sign-in page; status performs one server-side token poll per call.
 	g.POST("/seller/wb-auth/start", postSellerWBAuthStart)
