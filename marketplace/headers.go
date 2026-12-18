@@ -461,64 +461,70 @@ func verifyPendingHeaders(db *gorm.DB, listingID int64, version int) {
 
 	plain, err := DecryptProtectedBlob(listing.PendingHeadersCiphertext)
 	if err != nil {
-		rejectPendingHeaders(db, listingID, version, "header policy cannot be decrypted", 0, "")
+		rejectPendingHeaders(db, listingID, version, "header policy cannot be decrypted", 0, "", "")
 		return
 	}
 	var candidate map[string]string
 	if err := common.Unmarshal(plain, &candidate); err != nil {
-		rejectPendingHeaders(db, listingID, version, "header policy is malformed", 0, "")
+		rejectPendingHeaders(db, listingID, version, "header policy is malformed", 0, "", "")
 		return
 	}
 	normalized, err := validateSellerHeaders(candidate)
 	if err != nil || len(normalized) == 0 {
-		rejectPendingHeaders(db, listingID, version, "header policy is not valid", 0, "")
+		rejectPendingHeaders(db, listingID, version, "header policy is not valid", 0, "", "")
 		return
 	}
 	apiKey, err := decryptListingKeyForUse(db, &listing)
 	if err != nil {
-		rejectPendingHeaders(db, listingID, version, "listing key cannot be decrypted", 0, "")
+		rejectPendingHeaders(db, listingID, version, "listing key cannot be decrypted", 0, "", "")
 		return
 	}
 	vendor, ok := lookupVendorForDB(db, listing.Vendor)
 	if !ok {
-		rejectPendingHeaders(db, listingID, version, "channel is not available", 0, "")
+		rejectPendingHeaders(db, listingID, version, "channel is not available", 0, "", "")
 		return
 	}
 	sellerVerifyMu.RLock()
 	client, limiter := sellerVerifyClient, sellerVerifyLimiter
 	sellerVerifyMu.RUnlock()
 	if client == nil || limiter == nil {
-		rejectPendingHeaders(db, listingID, version, "verification is not configured", 0, "")
+		rejectPendingHeaders(db, listingID, version, "verification is not configured", 0, "", "")
 		return
 	}
 
 	models := enabledListingModels(db, listing)
 	if len(models) == 0 {
-		rejectPendingHeaders(db, listingID, version, "channel has no enabled model to verify", 0, "")
+		rejectPendingHeaders(db, listingID, version, "channel has no enabled model to verify", 0, "", "")
 		return
 	}
 	base := VendorOpenAIBase(vendor)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	if err := limiter.Acquire(ctx); err != nil {
-		rejectPendingHeaders(db, listingID, version, "verification is busy; try again later", 0, "")
+		rejectPendingHeaders(db, listingID, version, "verification is busy; try again later", 0, "", "")
 		return
 	}
 	defer limiter.Release()
 
 	status, message := modelsRespondWithHeaders(ctx, client, base, apiKey, normalized)
 	if status != http.StatusOK {
-		rejectPendingHeaders(db, listingID, version, "the channel rejected the new headers", status, message)
+		rejectPendingHeaders(db, listingID, version, "the channel rejected the new headers", status, message, "")
 		return
 	}
 	for _, model := range models {
 		upstreamModel := ListingUpstreamModel(db, listing.ID, listing.Vendor, model)
-		out := probeModelCallOutcomeWithHeaders(ctx, client, base, upstreamModel, apiKey, normalized)
+		// Reuse the capability-aware probe (chat / embedding / rerank / image)
+		// and carry the candidate headers on every upstream request. An unknown
+		// capability fails closed before any guessed chat call is sent.
+		out, _ := probeModelByCapabilityWithHeaders(ctx, client, db, &listing, base, model, upstreamModel, apiKey, normalized)
 		if out.OK {
 			continue
 		}
-		rejectPendingHeaders(db, listingID, version,
-			"model "+model+" failed with the new headers", out.StatusCode, out.UpstreamMessage)
+		reason := "model " + model + " failed with the new headers"
+		if out.FailReason != "" {
+			reason += "：" + out.FailReason
+		}
+		rejectPendingHeaders(db, listingID, version, reason, out.StatusCode, out.UpstreamMessage, out.FailReason)
 		return
 	}
 	applyPendingHeaders(db, listing, version, normalized)
@@ -568,8 +574,10 @@ func modelsRespondWithHeaders(ctx context.Context, client *http.Client, base, ap
 
 // rejectPendingHeaders records a failed candidate, keeps the live policy and
 // notifies the seller. Values are never logged or stored; the sanitized
-// upstream message is the only evidence.
-func rejectPendingHeaders(db *gorm.DB, listingID int64, version int, reason string, status int, upstreamMessage string) {
+// upstream message is the only upstream-body evidence. probeFailReason is the
+// sanitized, key-free failure reason produced by the capability probe (empty
+// for policy/lookup failures that never reached a model call).
+func rejectPendingHeaders(db *gorm.DB, listingID int64, version int, reason string, status int, upstreamMessage, probeFailReason string) {
 	res := db.Model(&Listing{}).Where("id = ? AND pending_headers_version = ?", listingID, version).
 		Updates(map[string]any{
 			"pending_headers_ciphertext": nil,
@@ -583,17 +591,21 @@ func rejectPendingHeaders(db *gorm.DB, listingID int64, version int, reason stri
 	if res.RowsAffected == 0 {
 		return // a newer submission superseded this one
 	}
+	detail := map[string]any{
+		"ok":               false,
+		"reason":           reason,
+		"status_code":      status,
+		"upstream_message": upstreamMessage,
+		"trigger":          "headers",
+	}
+	if probeFailReason != "" {
+		detail["fail_reason"] = probeFailReason
+	}
 	_ = db.Create(&Probe{
 		ListingID: listingID,
 		Type:      ProbeTypeHeadersCheck,
 		OK:        false,
-		Detail: mustMarshal(map[string]any{
-			"ok":               false,
-			"reason":           reason,
-			"status_code":      status,
-			"upstream_message": upstreamMessage,
-			"trigger":          "headers",
-		}),
+		Detail:    mustMarshal(detail),
 	}).Error
 	writeListingAuditLogged(db, listingID, 0, ListingAuditHeadersReject, map[string]any{
 		"reason":      reason,
@@ -614,7 +626,7 @@ func rejectPendingHeaders(db *gorm.DB, listingID int64, version int, reason stri
 func applyPendingHeaders(db *gorm.DB, listing Listing, version int, headers map[string]string) {
 	blob, err := common.Marshal(headers)
 	if err != nil {
-		rejectPendingHeaders(db, listing.ID, version, "header policy cannot be encoded", 0, "")
+		rejectPendingHeaders(db, listing.ID, version, "header policy cannot be encoded", 0, "", "")
 		return
 	}
 	applied := false

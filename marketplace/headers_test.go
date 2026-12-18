@@ -1,16 +1,20 @@
 package marketplace
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
+
+	"github.com/QuantumNous/new-api/common"
 )
 
 func TestValidateSellerHeaders(t *testing.T) {
@@ -259,4 +263,451 @@ func TestSubmitHeadersRejectsTrustedChannel(t *testing.T) {
 		"X-Route": "blue",
 	}, time.Now())
 	assert.ErrorIs(t, err, ErrHeadersUnsupported)
+}
+
+const (
+	headerRouteName  = "X-Route"
+	headerRouteValue = "blue-route-1234"
+)
+
+// headerChatProbeResp is the minimal chat answer the header-verification
+// upstream returns when the candidate headers are accepted.
+const headerChatProbeResp = `{"model":"chat-hdr","choices":[{"message":{"content":"pong"}}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`
+
+// headerCapabilityMock is a seller-defined upstream for header-policy
+// verification. When requireRoute is set it rejects every request that does
+// not carry the candidate X-Route header, so a probe that drops the candidate
+// headers fails. It answers the capability endpoint the listing's model needs
+// and records the route header, Authorization and request body per path so
+// tests can prove the candidate headers and the reused minimal probe body
+// reached the real upstream shape.
+type headerCapabilityMock struct {
+	models       []string
+	requireRoute string
+
+	embeddingStatus int
+	embeddingResp   string
+	rerankStatus    int
+	rerankResp      string
+	imageStatus     int
+	imageResp       string
+	chatStatus      int
+	chatResp        string
+
+	mu     sync.Mutex
+	calls  map[string]int
+	routes map[string]string
+	auths  map[string]string
+	bodies map[string]map[string]any
+}
+
+func (h *headerCapabilityMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	h.mu.Lock()
+	if h.calls == nil {
+		h.calls = map[string]int{}
+		h.routes = map[string]string{}
+		h.auths = map[string]string{}
+		h.bodies = map[string]map[string]any{}
+	}
+	h.calls[r.URL.Path]++
+	h.routes[r.URL.Path] = r.Header.Get(headerRouteName)
+	h.auths[r.URL.Path] = r.Header.Get("Authorization")
+	h.mu.Unlock()
+
+	w.Header().Set("Content-Type", "application/json")
+	if h.requireRoute != "" && r.Header.Get(headerRouteName) != h.requireRoute {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":{"message":"missing or wrong route header"}}`))
+		return
+	}
+	if r.Method == http.MethodPost {
+		body := decodeCapabilityMockBody(r)
+		h.mu.Lock()
+		h.bodies[r.URL.Path] = body
+		h.mu.Unlock()
+	}
+	switch r.URL.Path {
+	case "/models":
+		data := make([]map[string]string, 0, len(h.models))
+		for _, m := range h.models {
+			data = append(data, map[string]string{"id": m})
+		}
+		raw, _ := common.Marshal(map[string]any{"object": "list", "data": data})
+		_, _ = w.Write(raw)
+	case "/chat/completions":
+		h.writeConfigured(w, h.chatStatus, h.chatResp, headerChatProbeResp)
+	case "/v1/embeddings":
+		h.writeConfigured(w, h.embeddingStatus, h.embeddingResp, defaultEmbeddingProbeResp)
+	case "/v1/rerank":
+		h.writeConfigured(w, h.rerankStatus, h.rerankResp, defaultRerankProbeResp)
+	case "/v1/images/generations":
+		h.writeConfigured(w, h.imageStatus, h.imageResp, defaultImageProbeResp)
+	default:
+		w.WriteHeader(http.StatusNotFound)
+	}
+}
+
+func (h *headerCapabilityMock) writeConfigured(w http.ResponseWriter, status int, body, fallback string) {
+	if status == 0 {
+		status = http.StatusOK
+	}
+	if body == "" {
+		body = fallback
+	}
+	w.WriteHeader(status)
+	_, _ = w.Write([]byte(body))
+}
+
+// snapshot returns one path's call count, observed route header, Authorization
+// and decoded request body.
+func (h *headerCapabilityMock) snapshot(path string) (int, string, string, map[string]any) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.calls[path], h.routes[path], h.auths[path], h.bodies[path]
+}
+
+func useHeaderCapabilityServer(t *testing.T, h *headerCapabilityMock) {
+	t.Helper()
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	target, err := url.Parse(srv.URL)
+	require.NoError(t, err)
+	restore := setSellerVerifyClientForTest(&http.Client{Transport: rewriteTransport{target: target}})
+	t.Cleanup(restore)
+}
+
+// newCustomHeaderModelListing provisions a seller-defined channel with one
+// operator-defined model so header-policy verification can exercise one
+// capability protocol. A positive perCallUnit seeds a per-call image model
+// with no token price book row; otherwise a flat-priced token model is seeded.
+func newCustomHeaderModelListing(t *testing.T, key, model, capabilities string, perCallUnit int64) (*gorm.DB, Listing) {
+	t.Helper()
+	db := newListingTestDB(t)
+	if perCallUnit > 0 {
+		seedPerCallImageModel(t, db, model, SeedVendorDeepSeek, perCallUnit)
+	} else {
+		seedCapabilityModel(t, db, model, SeedVendorDeepSeek, capabilities)
+	}
+	listing, err := CreateListing(db, CreateListingInput{
+		SellerID:        10023,
+		CustomBaseURL:   "https://api.example.com",
+		APIKey:          key,
+		Models:          []string{model},
+		MultiplierMilli: 300,
+	})
+	require.NoError(t, err)
+	require.True(t, isCustomChannelSlug(listing.Vendor))
+	require.NoError(t, db.Model(&Listing{}).Where("id = ?", listing.ID).
+		Update("status", ListingLive).Error)
+	return db, listing
+}
+
+// TestVerifyHeadersCapabilityProbesApplyOnSuccess proves header-policy
+// verification reuses the capability-aware probe for chat, embedding, rerank
+// and per-call image models: the channel receives the candidate X-Route header
+// on /models and on the model's own endpoint, the minimal request body matches
+// the shared probe (never a chat guess for an input-only/image model), and the
+// candidate only becomes live after the probe passes.
+func TestVerifyHeadersCapabilityProbesApplyOnSuccess(t *testing.T) {
+	cases := []struct {
+		name         string
+		key          string
+		model        string
+		capabilities string
+		perCallUnit  int64
+		setup        func(*headerCapabilityMock)
+		probePath    string
+		wantBody     map[string]any
+	}{
+		{
+			name: "chat", key: "sk-header-chat-ok-1234", model: "chat-hdr", capabilities: `["text"]`,
+			probePath: "/chat/completions",
+			wantBody: map[string]any{
+				"model": "chat-hdr", "max_tokens": 1,
+				"messages": []map[string]string{{"role": "user", "content": "ping"}},
+			},
+		},
+		{
+			name: "embedding", key: "sk-header-embed-ok-1234", model: "embed-hdr", capabilities: `["embedding"]`,
+			probePath: "/v1/embeddings",
+			wantBody:  map[string]any{"model": "embed-hdr", "input": embeddingProbeInput},
+		},
+		{
+			name: "rerank", key: "sk-header-rerank-ok-1234", model: "rerank-hdr", capabilities: `["rerank"]`,
+			probePath: "/v1/rerank",
+			wantBody: map[string]any{
+				"model": "rerank-hdr", "query": rerankProbeQuery,
+				"documents": rerankProbeDocuments, "top_n": 1,
+			},
+		},
+		{
+			name: "per-call image", key: "sk-header-image-ok-1234", model: "image-hdr",
+			perCallUnit: 2_000_000, probePath: "/v1/images/generations",
+			wantBody: map[string]any{"model": "image-hdr", "prompt": imageProbePrompt, "n": 1},
+		},
+		{
+			name: "per-call image 201 created", key: "sk-header-image-201-ok-1234", model: "image-201",
+			perCallUnit: 2_000_000, probePath: "/v1/images/generations",
+			setup:    func(h *headerCapabilityMock) { h.imageStatus = http.StatusCreated },
+			wantBody: map[string]any{"model": "image-201", "prompt": imageProbePrompt, "n": 1},
+		},
+	}
+	allPaths := []string{"/models", "/chat/completions", "/v1/embeddings", "/v1/rerank", "/v1/images/generations"}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := &headerCapabilityMock{models: []string{tc.model}, requireRoute: headerRouteValue}
+			if tc.setup != nil {
+				tc.setup(h)
+			}
+			useHeaderCapabilityServer(t, h)
+			db, listing := newCustomHeaderModelListing(t, tc.key, tc.model, tc.capabilities, tc.perCallUnit)
+
+			result, err := SubmitListingHeaders(db, listing.ID, listing.SellerID, map[string]string{
+				headerRouteName: headerRouteValue,
+			}, time.Now())
+			require.NoError(t, err)
+			verifyPendingHeaders(db, listing.ID, result.Version)
+
+			var raw *string
+			require.NoError(t, db.Table("channels").Select("header_override").
+				Where("id = ?", listing.ChannelID).Scan(&raw).Error)
+			require.NotNil(t, raw)
+			assert.JSONEq(t, `{"x-route":"blue-route-1234"}`, *raw, "the verified candidate becomes the live policy")
+
+			var stored Listing
+			require.NoError(t, db.Where("id = ?", listing.ID).Take(&stored).Error)
+			assert.Empty(t, stored.PendingHeadersCiphertext)
+			assert.Greater(t, stored.PendingHeadersVersion, result.Version)
+
+			for _, path := range allPaths {
+				n, route, auth, body := h.snapshot(path)
+				if n == 0 {
+					continue
+				}
+				assert.Equal(t, headerRouteValue, route, "candidate header must ride on %s", path)
+				assert.Equal(t, "Bearer "+tc.key, auth, "the platform key must still authorize %s", path)
+				if path == "/models" {
+					assert.Equal(t, 1, n, "the model list is checked once")
+					continue
+				}
+				assert.Equal(t, tc.probePath, path, "only the capability probe endpoint may be called")
+				assert.Equal(t, 1, n, "the model must be probed exactly once on its capability endpoint")
+				require.NotNil(t, body)
+				want, err := common.Marshal(tc.wantBody)
+				require.NoError(t, err)
+				got, err := common.Marshal(body)
+				require.NoError(t, err)
+				assert.JSONEq(t, string(want), string(got), "the capability probe must reuse the shared minimal request body")
+			}
+			modelsCalls, _, _, _ := h.snapshot("/models")
+			assert.Equal(t, 1, modelsCalls, "/models must be called exactly once")
+
+			var probes []Probe
+			require.NoError(t, db.Where("listing_id = ? AND type = ?", listing.ID, ProbeTypeHeadersCheck).
+				Find(&probes).Error)
+			require.Len(t, probes, 1)
+			assert.True(t, probes[0].OK)
+			assert.NotContains(t, probes[0].Detail, tc.key, "§2.3: probe detail carries no key")
+			assert.NotContains(t, probes[0].Detail, headerRouteValue, "header values never reach a probe")
+		})
+	}
+}
+
+// TestVerifyHeadersCapabilityProbesFailClosed proves header-policy verification
+// fails closed for every capability: a failing upstream, an invalid 2xx
+// payload, a failing chat model and an unknown/missing capability all discard
+// the candidate and keep the live policy. The failed probe keeps only the
+// sanitized capability reason, never the key, candidate value or raw upstream
+// body, and an unclassifiable model never falls back to a guessed chat call.
+func TestVerifyHeadersCapabilityProbesFailClosed(t *testing.T) {
+	const (
+		key           = "sk-header-fail-key-1234"
+		rawBodyMarker = "raw-upstream-body-marker"
+	)
+	cases := []struct {
+		name         string
+		model        string
+		capabilities string
+		perCallUnit  int64
+		setup        func(*headerCapabilityMock)
+		wantPath     string
+		wantStatus   int
+		wantFail     string
+	}{
+		{
+			name:  "embedding upstream failure echoes key and raw body",
+			model: "embed-fail", capabilities: `["embedding"]`,
+			setup: func(h *headerCapabilityMock) {
+				h.embeddingStatus = http.StatusInternalServerError
+				h.embeddingResp = `{"error":{"message":"upstream rejected key ` + key + `"},"debug":"` + rawBodyMarker + `"}`
+			},
+			wantPath: "/v1/embeddings", wantStatus: http.StatusInternalServerError, wantFail: "HTTP 500",
+		},
+		{
+			name:  "rerank empty results on 200",
+			model: "rerank-fail", capabilities: `["rerank"]`,
+			setup: func(h *headerCapabilityMock) {
+				h.rerankResp = `{"results":[],"usage":{"total_tokens":3}}`
+			},
+			wantPath: "/v1/rerank", wantStatus: http.StatusOK, wantFail: "rerank 结果",
+		},
+		{
+			name:  "image missing data on 200",
+			model: "image-fail", perCallUnit: 2_000_000,
+			setup: func(h *headerCapabilityMock) {
+				h.imageResp = `{"data":[],"usage":{"input_tokens":4}}`
+			},
+			wantPath: "/v1/images/generations", wantStatus: http.StatusOK, wantFail: "缺少图像数据",
+		},
+		{
+			name:  "chat model probe failure echoes key and raw body",
+			model: "chat-fail", capabilities: `["text"]`,
+			setup: func(h *headerCapabilityMock) {
+				h.chatStatus = http.StatusBadRequest
+				h.chatResp = `{"error":{"message":"chat rejected key ` + key + `"},"debug":"` + rawBodyMarker + `"}`
+			},
+			wantPath: "/chat/completions", wantStatus: http.StatusBadRequest, wantFail: "HTTP 400",
+		},
+		{
+			name:  "unknown capability fails closed without a chat guess",
+			model: "video-fail", capabilities: `["video"]`,
+			wantPath: "", wantStatus: 0, wantFail: "暂无对应的验真探针",
+		},
+		{
+			name:  "missing capability fails closed without a chat guess",
+			model: "empty-fail", capabilities: `[]`,
+			wantPath: "", wantStatus: 0, wantFail: "能力标签",
+		},
+	}
+	capabilityPaths := []string{"/chat/completions", "/v1/embeddings", "/v1/rerank", "/v1/images/generations"}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := &headerCapabilityMock{models: []string{tc.model}, requireRoute: headerRouteValue}
+			if tc.setup != nil {
+				tc.setup(h)
+			}
+			useHeaderCapabilityServer(t, h)
+			db, listing := newCustomHeaderModelListing(t, key, tc.model, tc.capabilities, tc.perCallUnit)
+			require.NoError(t, db.Table("channels").Where("id = ?", listing.ChannelID).
+				Update("header_override", `{"x-old":"keep"}`).Error)
+
+			result, err := SubmitListingHeaders(db, listing.ID, listing.SellerID, map[string]string{
+				headerRouteName: headerRouteValue,
+			}, time.Now())
+			require.NoError(t, err)
+			verifyPendingHeaders(db, listing.ID, result.Version)
+
+			var raw *string
+			require.NoError(t, db.Table("channels").Select("header_override").
+				Where("id = ?", listing.ChannelID).Scan(&raw).Error)
+			require.NotNil(t, raw)
+			assert.JSONEq(t, `{"x-old":"keep"}`, *raw, "a failed candidate never replaces the live policy")
+
+			var stored Listing
+			require.NoError(t, db.Where("id = ?", listing.ID).Take(&stored).Error)
+			assert.Empty(t, stored.PendingHeadersCiphertext, "a failed candidate is discarded")
+			assert.Greater(t, stored.PendingHeadersVersion, result.Version)
+
+			modelsCalls, modelsRoute, modelsAuth, _ := h.snapshot("/models")
+			assert.Equal(t, 1, modelsCalls)
+			assert.Equal(t, headerRouteValue, modelsRoute, "the /models check must carry the candidate headers")
+			assert.Equal(t, "Bearer "+key, modelsAuth)
+			for _, path := range capabilityPaths {
+				n, route, auth, _ := h.snapshot(path)
+				if path != tc.wantPath {
+					assert.Zero(t, n, "a rejected candidate must not probe %s", path)
+					continue
+				}
+				assert.Equal(t, 1, n, "the failing capability endpoint must be probed once")
+				assert.Equal(t, headerRouteValue, route, "the failing probe must still carry the candidate header")
+				assert.Equal(t, "Bearer "+key, auth)
+			}
+
+			var probes []Probe
+			require.NoError(t, db.Where("listing_id = ? AND type = ?", listing.ID, ProbeTypeHeadersCheck).
+				Find(&probes).Error)
+			require.Len(t, probes, 1)
+			assert.False(t, probes[0].OK)
+			assert.NotContains(t, probes[0].Detail, key, "§2.3: probe detail carries no key")
+			assert.NotContains(t, probes[0].Detail, rawBodyMarker, "the raw upstream body is never stored")
+			assert.NotContains(t, probes[0].Detail, headerRouteValue, "candidate header values never reach a probe")
+
+			var detail struct {
+				OK              bool   `json:"ok"`
+				Reason          string `json:"reason"`
+				StatusCode      int    `json:"status_code"`
+				UpstreamMessage string `json:"upstream_message"`
+				FailReason      string `json:"fail_reason"`
+			}
+			require.NoError(t, common.Unmarshal([]byte(probes[0].Detail), &detail))
+			assert.False(t, detail.OK)
+			assert.Equal(t, tc.wantStatus, detail.StatusCode)
+			assert.Contains(t, detail.Reason, "model "+tc.model+" failed with the new headers")
+			assert.Contains(t, detail.FailReason, tc.wantFail, "the sanitized capability reason must be recorded")
+			for _, text := range []string{detail.Reason, detail.FailReason, detail.UpstreamMessage} {
+				assert.NotContains(t, text, key)
+				assert.NotContains(t, text, rawBodyMarker)
+				assert.NotContains(t, text, headerRouteValue)
+			}
+
+			var rejected int64
+			require.NoError(t, db.Model(&ListingAudit{}).
+				Where("listing_id = ? AND action = ?", listing.ID, ListingAuditHeadersReject).
+				Count(&rejected).Error)
+			assert.EqualValues(t, 1, rejected)
+
+			var notifications []Notification
+			require.NoError(t, db.Where("user_id = ?", listing.SellerID).Find(&notifications).Error)
+			require.NotEmpty(t, notifications)
+			for _, n := range notifications {
+				assert.NotContains(t, n.Body, key)
+				assert.NotContains(t, n.Body, rawBodyMarker)
+				assert.NotContains(t, n.Body, headerRouteValue)
+			}
+		})
+	}
+}
+
+// TestCapabilityProbesWithoutCandidateHeadersDoNotInjectHeaders pins the
+// default (no header policy) verification path: the same capability
+// classification and minimal request bodies run and succeed, but no candidate
+// header is attached to any upstream request.
+func TestCapabilityProbesWithoutCandidateHeadersDoNotInjectHeaders(t *testing.T) {
+	cases := []struct {
+		name     string
+		model    string
+		caps     string
+		wantKind modelProbeKind
+		path     string
+	}{
+		{"chat", "chat-default", `["text"]`, modelProbeKindChat, "/chat/completions"},
+		{"embedding", "embed-default", `["embedding"]`, modelProbeKindEmbedding, "/v1/embeddings"},
+		{"rerank", "rerank-default", `["rerank"]`, modelProbeKindRerank, "/v1/rerank"},
+		{"image", "image-default", `["image"]`, modelProbeKindImage, "/v1/images/generations"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := &headerCapabilityMock{models: []string{tc.model}}
+			db, listing, client := newCapabilityVerifyFixture(t, h, tc.model, tc.caps)
+			vendor, ok := lookupVendorForDB(db, SeedVendorDeepSeek)
+			require.True(t, ok)
+
+			out, kind := probeModelByCapability(context.Background(), client, db, &listing,
+				VendorOpenAIBase(vendor), tc.model, tc.model, verifyTestKey)
+			assert.True(t, out.OK, "fail reason: %s", out.FailReason)
+			assert.Empty(t, out.FailReason)
+			assert.Equal(t, tc.wantKind, kind)
+
+			for _, path := range []string{"/chat/completions", "/v1/embeddings", "/v1/rerank", "/v1/images/generations"} {
+				n, route, auth, _ := h.snapshot(path)
+				if path != tc.path {
+					assert.Zero(t, n, "the default %s probe must not call %s", tc.wantKind, path)
+					continue
+				}
+				assert.Equal(t, 1, n)
+				assert.Empty(t, route, "the default probe must not attach a candidate header")
+				assert.Equal(t, "Bearer "+verifyTestKey, auth)
+			}
+		})
+	}
 }

@@ -660,6 +660,24 @@ func capabilityProbeEndpoint(baseURL string, kind modelProbeKind) string {
 	}
 }
 
+// capabilityProbeStatusOK treats any 2xx response as HTTP success. The probe
+// still requires a valid, non-empty payload before it reports OK; a 2xx with a
+// malformed or empty body fails closed. The concrete status is kept on the
+// outcome as evidence.
+func capabilityProbeStatusOK(code int) bool {
+	return code >= http.StatusOK && code < http.StatusMultipleChoices
+}
+
+// applyProbeHeaders attaches a header policy's candidate headers to a
+// platform-owned probe request. Callers set Authorization and Content-Type
+// first; validateSellerHeaders refuses to let a seller override either, so a
+// candidate can only add its own headers.
+func applyProbeHeaders(req *http.Request, headers map[string]string) {
+	for name, value := range headers {
+		req.Header.Set(name, value)
+	}
+}
+
 // probeModelByCapability runs the minimal callability probe selected by the
 // platform model's capability tags. listing may be nil for a dry-run probe; a
 // WorkBuddy listing keeps its streamed chat probe, while embedding/rerank/image
@@ -667,26 +685,47 @@ func capabilityProbeEndpoint(baseURL string, kind modelProbeKind) string {
 // model could not be classified. Failures never echo the key or upstream body.
 func probeModelByCapability(ctx context.Context, client *http.Client, db *gorm.DB, listing *Listing,
 	baseURL, platformModel, upstreamModel, apiKey string) (modelProbeOutcome, modelProbeKind) {
+	return probeModelByCapabilityWithHeaders(ctx, client, db, listing, baseURL, platformModel, upstreamModel, apiKey, nil)
+}
+
+// probeModelByCapabilityWithHeaders is the header-policy verification variant:
+// it selects the probe by the same capability classification and sends the
+// same minimal request body, then attaches the candidate headers to that
+// request. A nil/empty headers map leaves the default verification path
+// unchanged (no extra headers). Header-policy verification routes every model
+// through this function so a candidate is exercised on the real upstream shape
+// instead of a guessed chat call. Failures never echo the key or upstream body.
+func probeModelByCapabilityWithHeaders(ctx context.Context, client *http.Client, db *gorm.DB, listing *Listing,
+	baseURL, platformModel, upstreamModel, apiKey string, headers map[string]string) (modelProbeOutcome, modelProbeKind) {
 	kind, _, fail := resolveListingProbeKind(db, platformModel)
 	if fail != "" {
 		return modelProbeOutcome{FailReason: fail}, ""
 	}
-	if kind != modelProbeKindChat && wbCredentialOf(listing) != nil {
-		return modelProbeOutcome{FailReason: "WorkBuddy 渠道暂不支持该模型能力类型的验真探针"}, kind
+	if wbCredentialOf(listing) != nil {
+		// WorkBuddy's plugin API has no seller-defined channels, so a header
+		// policy can never target it; keep its probes fail-closed instead of
+		// silently dropping candidate headers or using a non-streamed call.
+		if kind != modelProbeKindChat {
+			return modelProbeOutcome{FailReason: "WorkBuddy 渠道暂不支持该模型能力类型的验真探针"}, kind
+		}
+		if len(headers) > 0 {
+			return modelProbeOutcome{FailReason: "WorkBuddy 渠道不支持自定义请求头验真"}, kind
+		}
+		return listingModelProbe(ctx, client, listing, baseURL, upstreamModel, apiKey), kind
 	}
 	switch kind {
 	case modelProbeKindEmbedding:
-		return probeEmbeddingModelCall(ctx, client, baseURL, upstreamModel, apiKey), kind
+		return probeEmbeddingModelCall(ctx, client, baseURL, upstreamModel, apiKey, headers), kind
 	case modelProbeKindRerank:
-		return probeRerankModelCall(ctx, client, baseURL, upstreamModel, apiKey), kind
+		return probeRerankModelCall(ctx, client, baseURL, upstreamModel, apiKey, headers), kind
 	case modelProbeKindImage:
-		return probeImageModelCall(ctx, client, baseURL, upstreamModel, apiKey), kind
+		return probeImageModelCall(ctx, client, baseURL, upstreamModel, apiKey, headers), kind
 	default:
-		return listingModelProbe(ctx, client, listing, baseURL, upstreamModel, apiKey), kind
+		return probeModelCallOutcomeWithHeaders(ctx, client, baseURL, upstreamModel, apiKey, headers), kind
 	}
 }
 
-// capabilityProbeHTTPFailure maps a non-200 probe response to the same
+// capabilityProbeHTTPFailure maps a non-2xx probe response to the same
 // seller-facing reasons probeModelCallOutcome uses. The upstream body is read
 // only to derive the sanitized auto-disable evidence on modelProbeOutcome; it
 // is never copied into FailReason or ModelVerifyResult.
@@ -710,7 +749,7 @@ func capabilityProbeHTTPFailure(resp *http.Response, apiKey string, out modelPro
 // probeEmbeddingModelCall sends one minimal /v1/embeddings request and checks
 // the model really answers with a non-empty embedding and readable usage. It
 // mirrors probeModelCallOutcome's failure reasons and latency evidence.
-func probeEmbeddingModelCall(ctx context.Context, client *http.Client, baseURL, model, apiKey string) modelProbeOutcome {
+func probeEmbeddingModelCall(ctx context.Context, client *http.Client, baseURL, model, apiKey string, headers map[string]string) modelProbeOutcome {
 	var out modelProbeOutcome
 	body, err := common.Marshal(map[string]any{
 		"model": model,
@@ -728,6 +767,7 @@ func probeEmbeddingModelCall(ctx context.Context, client *http.Client, baseURL, 
 	}
 	req.Header.Set("Authorization", "Bearer "+apiKey)
 	req.Header.Set("Content-Type", "application/json")
+	applyProbeHeaders(req, headers)
 	start := time.Now()
 	resp, err := client.Do(req)
 	out.LatencyMs = time.Since(start).Milliseconds()
@@ -740,7 +780,8 @@ func probeEmbeddingModelCall(ctx context.Context, client *http.Client, baseURL, 
 		return out
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
+	out.StatusCode = resp.StatusCode
+	if !capabilityProbeStatusOK(resp.StatusCode) {
 		return capabilityProbeHTTPFailure(resp, apiKey, out)
 	}
 	var payload struct {
@@ -774,7 +815,7 @@ func probeEmbeddingModelCall(ctx context.Context, client *http.Client, baseURL, 
 // probeRerankModelCall sends one minimal /v1/rerank request (two short
 // documents, top_n=1) and checks the model returns non-empty results and
 // readable usage. The upstream body is never surfaced.
-func probeRerankModelCall(ctx context.Context, client *http.Client, baseURL, model, apiKey string) modelProbeOutcome {
+func probeRerankModelCall(ctx context.Context, client *http.Client, baseURL, model, apiKey string, headers map[string]string) modelProbeOutcome {
 	var out modelProbeOutcome
 	body, err := common.Marshal(map[string]any{
 		"model":     model,
@@ -794,6 +835,7 @@ func probeRerankModelCall(ctx context.Context, client *http.Client, baseURL, mod
 	}
 	req.Header.Set("Authorization", "Bearer "+apiKey)
 	req.Header.Set("Content-Type", "application/json")
+	applyProbeHeaders(req, headers)
 	start := time.Now()
 	resp, err := client.Do(req)
 	out.LatencyMs = time.Since(start).Milliseconds()
@@ -806,7 +848,8 @@ func probeRerankModelCall(ctx context.Context, client *http.Client, baseURL, mod
 		return out
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
+	out.StatusCode = resp.StatusCode
+	if !capabilityProbeStatusOK(resp.StatusCode) {
 		return capabilityProbeHTTPFailure(resp, apiKey, out)
 	}
 	var payload struct {
@@ -854,7 +897,7 @@ func imageVerifyFailReason(fail string) string {
 // the drawing fingerprint compares it only when both sides report it. The
 // request omits size/quality/response_format so an image model that does not
 // accept optional parameters is not failed for a parameter it never promised.
-func probeImageModelCall(ctx context.Context, client *http.Client, baseURL, model, apiKey string) modelProbeOutcome {
+func probeImageModelCall(ctx context.Context, client *http.Client, baseURL, model, apiKey string, headers map[string]string) modelProbeOutcome {
 	var out modelProbeOutcome
 	body, err := common.Marshal(map[string]any{
 		"model":  model,
@@ -873,6 +916,7 @@ func probeImageModelCall(ctx context.Context, client *http.Client, baseURL, mode
 	}
 	req.Header.Set("Authorization", "Bearer "+apiKey)
 	req.Header.Set("Content-Type", "application/json")
+	applyProbeHeaders(req, headers)
 	start := time.Now()
 	resp, err := client.Do(req)
 	out.LatencyMs = time.Since(start).Milliseconds()
@@ -885,7 +929,8 @@ func probeImageModelCall(ctx context.Context, client *http.Client, baseURL, mode
 		return out
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
+	out.StatusCode = resp.StatusCode
+	if !capabilityProbeStatusOK(resp.StatusCode) {
 		return capabilityProbeHTTPFailure(resp, apiKey, out)
 	}
 	var payload struct {
