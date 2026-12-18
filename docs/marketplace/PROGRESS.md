@@ -1306,3 +1306,21 @@ T+7（已按 T+7 实现）；流式截断不收费（已实现）；改倍率不
 ### 第十批门禁
 - `go build ./...` ✅；`go vet ./marketplace/...` ✅；`go test ./marketplace/... -count=1` ✅。
 - `cd site && bun run typecheck && bun run test && bun run build` ✅（755 tests）。
+
+---
+
+## ShareLLM 全量对齐 · 第十一批（2026-12-19）
+
+### 广场模型列表支持按次计费模型（task-25）
+- `/api/plaza/models` 对 `PerCallPriceMicro>0` 的模型不再要求 token 价目，仍要求 `enable_plaza=true` 且 served（平台渠道启用+ability enabled，排除 `mp:` 卖家渠道）；返回 `per_call_price_micro = ceil(单价 × plaza 倍率 / 1000)`（经 `Quote` per-call 路径，与 ratio 同步 `plazaPerCallPrice` 同口径）；`prices` 为零对象、`base_prices` 省略；token 模型行为不变。
+- 新增测试：按次模型展示/取整、未上架/未服务/仅卖家渠道/retired/无价排除、token 回归、`plazaRatiosFor` 一致；`go test ./marketplace/... -count=1`（121.5s）通过。
+- 备注：广场展示按微元向上取整而 new-api `ModelPrice` 为 float 元，极端非整千倍率时实际扣费可能少 <1 微元（与 token 广场同类）；`ClientConnectPanel` 的 Key 模型选择目前会列出广场按次模型，必要时前端后续过滤。
+
+### Playground 流式回复与 Key 批量操作（task-24）
+- Playground 默认流式：浏览器 fetch `/pg/chat/completions`（credentials + Bearer 会话令牌，401 刷新一次重试），解析 SSE `choices[0].delta.content`/错误事件/`[DONE]`，支持跨 chunk 拆行、非流式 JSON 回退、停止生成（AbortController）、清空/新会话取消在途请求；保留非流式开关；错误/停止时保留用户消息与已收部分回复。
+- Key 列表新增多选/全选、批量删除（`POST /api/token/batch {ids}`，确认弹窗、错误在弹窗内展示、保留选择）与批量复制（`POST /api/token/batch/keys`，仅展示所选 id 的完整 key，只存组件 state，关闭即丢弃；不写日志/URL/本地存储）；单行操作保留。
+- 更新文档 Playground note 为“默认流式、可切换非流式”；新增 30 例测试；site 全量 121 文件 / 774 测试通过；typecheck/build 通过。
+
+### 第十一批门禁
+- `go build ./...` ✅；`go vet ./marketplace/...` ✅；`go test ./marketplace/... -count=1` ✅。
+- `cd site && bun run typecheck && bun run test && bun run build` ✅（774 tests）。
