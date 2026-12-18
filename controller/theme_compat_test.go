@@ -44,4 +44,7 @@ func TestGetStatusAdvertisesDefaultDashboard(t *testing.T) {
 	require.NoError(t, common.Unmarshal(response.Body.Bytes(), &payload))
 	assert.True(t, payload.Success)
 	assert.Equal(t, "default", payload.Data["theme"])
+	assert.Contains(t, payload.Data, "email_domain_restriction_enabled")
+	assert.Contains(t, payload.Data, "email_alias_restriction_enabled")
+	assert.IsType(t, []any{}, payload.Data["email_domain_whitelist"])
 }
