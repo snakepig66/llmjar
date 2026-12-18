@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
   changePasswordByEmail,
@@ -14,6 +14,11 @@ import { Route } from '@/app/routes/console/account'
 const AccountComponent = Route.options.component as React.ComponentType
 
 vi.mock('@/lib/session', () => ({
+  applyAuthBundle: vi.fn(),
+  canRefresh: () => false,
+  clearSession: vi.fn(),
+  getSession: () => null,
+  refreshAccessToken: async () => false,
   useSession: () => ({
     user: { id: 1, username: 'tester', display_name: 'Test User' },
   }),
@@ -44,7 +49,29 @@ vi.mock('@/features/auth/api', () => ({
   }),
 }))
 
-afterEach(cleanup)
+const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+  const url = String(input)
+  if (url === '/api/user/2fa/status') {
+    return new Response(
+      JSON.stringify({ success: true, data: { enabled: false, locked: false } }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    )
+  }
+  return new Response(JSON.stringify({ success: false, message: 'not found' }), {
+    status: 404,
+    headers: { 'content-type': 'application/json' },
+  })
+})
+
+beforeEach(() => {
+  fetchMock.mockClear()
+  vi.stubGlobal('fetch', fetchMock)
+})
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
 
 function renderAccount() {
   const queryClient = new QueryClient({
@@ -86,6 +113,10 @@ describe('Console Account page', () => {
     expect(await screen.findByText('GitHub')).toBeTruthy()
     expect(await screen.findByText('Google')).toBeTruthy()
     expect(screen.getAllByRole('button', { name: '绑定' })).toHaveLength(2)
+
+    // The 2FA card reads its status from /user/2fa/status.
+    expect(await screen.findByText('两步验证（2FA）')).toBeTruthy()
+    expect(await screen.findByRole('button', { name: '开启两步验证' })).toBeTruthy()
 
     // Default mode is password: shows current password field
     expect(screen.getByLabelText('当前密码')).toBeTruthy()

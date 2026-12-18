@@ -17,6 +17,7 @@ import {
 import { ErrorBlock, Section, Skeleton } from '@/features/console/components/DataState'
 import { Notice } from '@/features/console/components/form'
 import { OAuthBindings } from '@/features/console/components/OAuthBindings'
+import { TwoFactorCard } from '@/features/auth/TwoFactorCard'
 import { ApiError, api } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { useSession } from '@/lib/session'
@@ -142,6 +143,8 @@ function AccountPage() {
           <EmailPasswordForm email={profile.data.email} />
         )}
       </section>
+
+      <TwoFactorCard />
 
       <NotifyChannelCard />
     </>

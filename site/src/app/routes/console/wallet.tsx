@@ -45,6 +45,7 @@ import {
   Skeleton,
   StatSkeleton,
 } from '@/features/console/components/DataState'
+import { SubscriptionSection } from '@/features/console/components/SubscriptionSection'
 import { Notice } from '@/features/console/components/form'
 import { redeemCodeSchema } from '@/features/console/schemas'
 import { walletKindLabel, walletStatusMeta } from '@/features/console/wallet-labels'
@@ -269,6 +270,8 @@ export function WalletPage() {
         <RechargePanel />
         <RedeemPanel />
       </div>
+
+      <SubscriptionSection />
 
       <Section className="mt-9" title={tx.title} hint={tx.hint}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
