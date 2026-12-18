@@ -1180,3 +1180,28 @@ T+7（已按 T+7 实现）；流式截断不收费（已实现）；改倍率不
 ### 第四批门禁
 - `go build ./...` ✅；`go test ./marketplace/ -run 'TestEligibleReviewListings|TestReview|TestMigrate' -count=1` ✅；全量 SQLite 与三方言目标矩阵由 task-10 复验。
 - `cd site && bun run typecheck && bun run test && bun run build` ✅（588 tests）。
+
+---
+
+## ShareLLM 全量对齐 · 第五批（2026-12-19）
+
+### 市场网关支持 Gemini generateContent（task-12）
+- 新增 `EndpointGeminiGenerateContent`；识别 `POST /v1beta/models/{model}:generateContent` 与 `:streamGenerateContent`（含 `/v1/models/{model}:...` 兼容路径），通过现有 OpenAI 适配器的 Gemini→chat 转换服务；仅 `adaptor=openai` 且非 WorkBuddy 的渠道参与 Gemini 选路，DeepSeek/WorkBuddy 等不支持的适配器被排除（503），未伪造直连。
+- `relay/gemini_handler.go`：市场请求强制走适配器转换，禁止把 Gemini body 直通到 chat 端点；OpenAI 官方渠道转换后补 `store:false`。`middleware/distributor.go` 将 pool alias 归一后的标准模型名写入 `original_model`，使渠道 `model_mapping` 按标准名映射上游模型。
+- 计费：预冻结用现有 token 估算与 `generationConfig.maxOutputTokens` 回写；按上游实际 usage 输入/输出/缓存 token 计费，输出为 0/usage 缺失按失败退款；Gemini hosted tools（googleSearch/execution）不转发且不计 Search/Fetch；inline batch `requests` 在冻结前 400 拒绝。
+- 测试：非流式/流式成功、官方渠道强制转换与 store:false、模型别名→上游映射、500 换家、失败退款、零输出失败、非 OpenAI adaptor 拒绝、batch 400、账本三方对平、key 不回显；`go test ./marketplace/... ./relay/... ./middleware/... ./controller/... -count=1` 全通过，`make fmt-check lint`、`make verify` 通过。
+- 遗留：响应侧无法从 Gemini DTO 观察上游模型名（`upstream_model` 通常为空）；Gemini 错误仍按市场统一 OpenAI envelope；仅支持转换型渠道。
+
+### 钱包多支付网关（task-14）
+- 钱包充值页按 `topup/info` 的 `pay_methods` + enable 字段动态支持：支付宝直连、epay 类、Stripe、Creem、Waffo、Waffo Pancake；保留原支付宝/epay 流程。
+- 各网关请求/响应已按后端源码接入：Stripe（`/stripe/amount` + `/stripe/pay` → `data.pay_link`，无 trade_no）、Creem（`creem_products` 选择 + `/creem/pay` → `data.checkout_url`/`order_id`）、Waffo（`/waffo/amount` + `/waffo/pay`、渠道选择 → `data.payment_url`/`order_id`）、Waffo Pancake（`/waffo-pancake/amount` + `/waffo-pancake/pay` → `data.checkout_url`/`order_id`）。
+- 拆分 `RechargePanel` / `TopupReturnWatcher` / `topup.ts`；新增 `/wallet` 兼容回跳路由与 `/usage-logs` 回跳标记；跳转 URL 仅允许 http(s)，统一错误本地化与各网关最小金额/Stripe 上限校验；`mp:last-topup` 回跳轮询复用。
+- 新增 66 例测试；site 全量 109 文件 / 660 测试通过，typecheck/build 通过。
+
+### 文档（task-13）
+- `/docs` 新增 `rerank`、`playground` 章节，TOC 与搜索索引同步；`embeddings` 更新为市场已支持、按输入 token 计费；quickstart/text 补充多协议卡片（Chat/Responses/Messages/Embeddings/Rerank）；docs 测试 9/9。
+- 当时 Gemini 尚未落盘未写入文档，留待后续补齐。
+
+### 第五批门禁
+- `go build ./...` ✅；`go vet ./marketplace/... ./relay/... ./middleware/... ./controller/...` ✅；`go test ./marketplace/... ./relay/... ./middleware/... ./controller/... -count=1` ✅；`make fmt-check lint`、`make verify` ✅。
+- `cd site && bun run typecheck && bun run test && bun run build` ✅（660 tests）。
