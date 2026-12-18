@@ -1095,3 +1095,30 @@ T+7（已按 T+7 实现）；流式截断不收费（已实现）；改倍率不
 - `go build ./...` ✅；`go vet ./marketplace/... ./model/... ./controller/... ./router/... ./middleware/... ./common/...` ✅。
 - `go test ./marketplace/... -count=1` ✅（92.9s）；`go test ./model ...` / `controller` 邀请专项 / `router` 路由规则 / `middleware` 路由规则 ✅。
 - `cd site && bun run typecheck && bun run test && bun run build` ✅（464 tests）。
+
+---
+
+## ShareLLM 全量对齐 · 第二批（2026-12-19）
+
+### 市场网关支持 Embeddings 与 Rerank（task-7）
+- `relay/constant` 新增 `EndpointOpenAIEmbeddings` / `EndpointOpenAIRerank` 与固定路径 `/v1/embeddings`、`/v1/rerank`；`ChannelEndpointBases` 新增可选 `openai_embeddings`/`openai_rerank` 字段并回退到 OpenAI chat base；能力枚举与种子未动。
+- `marketplace/relayhook.go`：接收 `/v1/embeddings`、`/v1/rerank` 选路；input-only 端点预冻结仅估输入（输出 0、无工具 cap、不注入 max_tokens/stream/store 字段）；响应 ID 扫描仅保留 Responses/Messages。
+- `marketplace/record.go`：embeddings 取 `prompt_tokens → total_tokens → input_tokens` 仅按输入计费；rerank 取 `total_tokens → prompt_tokens → input_tokens`；`usage==nil` 或输入估算为 0 仍判失败退款；`zeroOutputFails` 对 input-only 端点不再因 0 输出误杀。
+- `relay/channel/openai/adaptor.go` 固定路径 MP-HOOK；`relay/channel/openai/relay-openai.go` embeddings 无 usage 时沿用估算并标记 `BillingUsage.Estimated`；`relay/common_handler/rerank.go` 修复 `PromptTokens = TotalTokens` 覆盖真实 prompt_tokens 的问题（仅在 TotalTokens>0 且 PromptTokens==0 回填），并仅对 marketplace 无 usage 响应估算回填。
+- 集成测试（mock 上游 + 真实中间链 + 资金对平）：`TestRelayIT_EmbeddingsNonStream`、`TestRelayIT_EmbeddingsMissingUsageEstimated`、`TestRelayIT_EmbeddingsSwitchListingOn500`、`TestRelayIT_RerankNonStream`、`TestRelayIT_RerankPromptTokensOnly`、`TestRelayIT_RerankNoUsageEstimated`、`TestRelayIT_RerankFailureRefunds`。
+- 限制：DeepSeek 适配器不提供 embeddings/rerank，仅 OpenAI 适配器渠道或自定义渠道可用；未新增官方模型价目（由运营后台配置）。
+
+### 前端第二批（task-6）
+- `/playground`：登录保护、官方在售模型选择（排除仅 embedding/rerank 模型）、多轮对话（非流式 `/pg/chat/completions`）、清空/新会话、错误与空态、余额计费说明；顶部导航/命令面板/控制台侧栏入口。
+- `/console/referrals`：接入 `/user/aff/invitees` 与 `/user/aff/bonus`，展示返利比例、待领取/累计、邀请列表（脱敏 alias）与返利记录分页；保留链接/复制/划转。
+- 能力标签：11 个 canonical 标签的中文映射与筛选；服务端 `capabilities` 优先，缺失时回退启发式；模型卡片/表格/详情/对比使用真实标签。
+- USDT 收款 UI：提现页收款账户支持 微信/支付宝/USDT（网络下拉、地址本地校验、脱敏展示）；提现弹窗与运营审批页显示 USDT 网络；`admin/api.ts` 映射 `payout_network`。
+- 新增 26 例测试；site 全量 91 文件 / 506 测试通过。
+
+### 风控关联修正
+- `marketplace/risk.go`：提现风控的同收款账户关联改为按收款目的地（渠道 + 网络 + 账号；微信按账号或收款码）比较，忽略姓名/二维码等展示字段；旧明文支付宝与结构化支付宝 JSON 可互相匹配，同一 USDT 地址不同姓名仍关联；新增测试覆盖。
+
+### 第二批门禁
+- `go build ./...` ✅；`go vet ./marketplace/... ./relay/constant/... ./relay/channel/openai/... ./relay/common_handler/...` ✅。
+- `go test ./marketplace/... -count=1` ✅（94.4s）；`go test ./relay/... -count=1` ✅。
+- `cd site && bun run typecheck && bun run test && bun run build` ✅（506 tests）。
