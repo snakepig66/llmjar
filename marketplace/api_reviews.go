@@ -26,6 +26,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -59,6 +60,7 @@ func RegisterReviewRoutes(g *gin.RouterGroup) { registerReviewRoutes(g) }
 func registerReviewRoutes(g *gin.RouterGroup) {
 	g.POST("/reviews", postReview)
 	g.GET("/reviews/mine", listMyReviews)
+	g.GET("/reviews/eligible", listEligibleReviewListings)
 	g.GET("/seller/listings/:id/reviews", listSellerListingReviews)
 }
 
@@ -387,6 +389,96 @@ func listMyReviews(c *gin.Context) {
 	pageInfo.SetTotal(int(total))
 	pageInfo.SetItems(items)
 	common.ApiSuccess(c, pageInfo)
+}
+
+// eligibleReviewListing is one listing the caller has successfully used and
+// may review or edit a review for. Public label fields come from the listing
+// itself (no seller key material or private channel details).
+type eligibleReviewListing struct {
+	ListingID    int64  `json:"listing_id"`
+	Model        string `json:"model"`
+	Vendor       string `json:"vendor,omitempty"`
+	Label        string `json:"label,omitempty"`
+	SuccessCount int64  `json:"success_count"`
+	Reviewed     bool   `json:"reviewed"`
+	ReviewStatus string `json:"review_status,omitempty"`
+}
+
+// listEligibleReviewListings serves GET /reviews/eligible — the listings the
+// signed-in buyer has at least one successful request on, plus whether the
+// buyer already reviewed that listing. This is the discovery surface for the
+// review form: the public square deliberately hides listing ids.
+func listEligibleReviewListings(c *gin.Context) {
+	buyerID, ok := sellerUserID(c)
+	if !ok {
+		return
+	}
+	db := sellerDB(c)
+	if db == nil {
+		return
+	}
+	var rows []struct {
+		ListingID    int64
+		Model        string
+		SuccessCount int64
+	}
+	if err := db.Model(&Request{}).
+		Select("listing_id, model, COUNT(*) AS success_count").
+		Where("buyer_user_id = ? AND status = ? AND listing_id > 0", buyerID, RequestSuccess).
+		Group("listing_id, model").
+		Order("MAX(created_at) DESC").
+		Find(&rows).Error; err != nil {
+		common.ApiErrorStatus(c, http.StatusInternalServerError, errors.New("failed to query eligible listings"))
+		return
+	}
+	listingIDs := make([]int64, 0, len(rows))
+	for i := range rows {
+		if !slices.Contains(listingIDs, rows[i].ListingID) {
+			listingIDs = append(listingIDs, rows[i].ListingID)
+		}
+	}
+	labels := make(map[int64]Listing, len(listingIDs))
+	if len(listingIDs) > 0 {
+		var listings []Listing
+		if err := db.Select("id, seller_id, vendor, label, status").
+			Where("id IN ? AND status <> ?", listingIDs, ListingDeleted).
+			Find(&listings).Error; err == nil {
+			for i := range listings {
+				labels[listings[i].ID] = listings[i]
+			}
+		}
+	}
+	reviews := make(map[int64]ListingReview)
+	if len(listingIDs) > 0 {
+		var own []ListingReview
+		if err := db.Select("id, listing_id, status").
+			Where("buyer_user_id = ? AND listing_id IN ?", buyerID, listingIDs).
+			Find(&own).Error; err == nil {
+			for i := range own {
+				reviews[own[i].ListingID] = own[i]
+			}
+		}
+	}
+	items := make([]eligibleReviewListing, 0, len(rows))
+	for i := range rows {
+		listing, active := labels[rows[i].ListingID]
+		if !active {
+			continue
+		}
+		item := eligibleReviewListing{
+			ListingID:    rows[i].ListingID,
+			Model:        rows[i].Model,
+			Vendor:       listing.Vendor,
+			Label:        listing.Label,
+			SuccessCount: rows[i].SuccessCount,
+		}
+		if review, ok := reviews[rows[i].ListingID]; ok {
+			item.Reviewed = true
+			item.ReviewStatus = review.Status
+		}
+		items = append(items, item)
+	}
+	common.ApiSuccess(c, gin.H{"items": items})
 }
 
 // listSellerListingReviews serves

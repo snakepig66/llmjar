@@ -310,6 +310,43 @@ func TestReviewEligibilityAndValidation(t *testing.T) {
 	assert.EqualValues(t, 1, count)
 }
 
+func TestEligibleReviewListings(t *testing.T) {
+	f := newReviewFixture(t)
+	listing := f.addListing(t, f.sellerA, SeedVendorDeepSeek, []string{"deepseek-flash"}, ListingLive)
+	other := f.addListing(t, f.sellerA, SeedVendorDeepSeek, []string{"deepseek-flash"}, ListingLive)
+	f.seedRequest(t, f.buyerA, listing, RequestSuccess)
+	f.seedRequest(t, f.buyerA, other, "failed")
+
+	w := f.do(t, http.MethodGet, "/api/marketplace/reviews/eligible", f.buyerA, 0, nil)
+	require.Equal(t, http.StatusOK, w.Code, "body: %s", w.Body.String())
+	data := apiData(t, decodeAPIBody(t, w))
+	items, ok := data["items"].([]any)
+	require.True(t, ok)
+	require.Len(t, items, 1)
+	first, ok := items[0].(map[string]any)
+	require.True(t, ok)
+	assert.Equal(t, float64(listing.ID), first["listing_id"])
+	assert.Equal(t, "deepseek-flash", first["model"])
+	assert.Equal(t, false, first["reviewed"])
+	assert.Equal(t, float64(1), first["success_count"])
+
+	f.submitReview(t, f.buyerA, listing, "deepseek-flash", 5, "很好用")
+	w = f.do(t, http.MethodGet, "/api/marketplace/reviews/eligible", f.buyerA, 0, nil)
+	require.Equal(t, http.StatusOK, w.Code)
+	data = apiData(t, decodeAPIBody(t, w))
+	items = data["items"].([]any)
+	require.Len(t, items, 1)
+	first = items[0].(map[string]any)
+	assert.Equal(t, true, first["reviewed"])
+	assert.Equal(t, ReviewStatusVisible, first["review_status"])
+
+	// A buyer with no successful request gets an empty list, not an error.
+	w = f.do(t, http.MethodGet, "/api/marketplace/reviews/eligible", f.buyerB, 0, nil)
+	require.Equal(t, http.StatusOK, w.Code)
+	data = apiData(t, decodeAPIBody(t, w))
+	assert.Empty(t, data["items"])
+}
+
 // ---------------------------------------------------------------------------
 // 2. one review per (listing, buyer): repeat POST updates it idempotently and
 //    never un-hides an operator-hidden review
