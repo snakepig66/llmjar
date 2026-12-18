@@ -1053,3 +1053,45 @@ T+7（已按 T+7 实现）；流式截断不收费（已实现）；改倍率不
 - P5 风控图谱为简化版（IP + 收款账户关联）：设备/手机号关联需要新数据源。
 - 组级限制/槽位/亲和等进程内状态多节点需迁移到 Redis。
 - 排行榜防刷的「互不关联」简化为按 buyer_id 去重，真正的关联图谱剔除需要风控图谱数据。
+
+---
+
+## ShareLLM 全量对齐 · 第一批（2026-12-19，分支 feature/sharellm-parity）
+
+分支从 `881beceef` 创建，未部署生产。参照 2026-12-18 ShareLLM 公开站点/公开 API 盘点后，先交付以下批次：
+
+### 渠道管理恢复大改前版本
+- `/console/ops/channels` 恢复为 `9d655ede9` 大改前的 legacy 桥接页（`site/src/app/routes/console/ops/channels.tsx`），重新挂载 `site/src/legacy/features/channels` 的完整渠道管理（多 Key、Codex 用量/重置、批量标签/启停、复制、抓取模型、余额查询、上游更新检测、高级参数编辑等），保留旧测试。
+- 恢复 `styles.css` 中三份 legacy 样式导入，使 shadcn 变体与表格变量生效；typecheck、渠道页测试与整站 build 均通过。
+
+### 模型能力标签（task-1）
+- `capabilities` 统一封闭枚举：`text/reasoning/vision/video/audio/tools/search/image/embedding/rerank/cache`；兼容旧别名（chat/function_calling/web_search/caching/embeddings）并规范化去重。
+- 管理端模型池保存严格校验，非法值 400；公开 `/marketplace/square/models`、模型详情、`/marketplace/plaza/models` 与养端模型池均返回 `[]string`（缺省 `[]`）。
+- 20 个种子模型按厂商公开文档补齐能力；启动时仅将仍等于旧种子集合的行升级，管理员改过的行保持不动（幂等）。
+- 测试：`TestModelPoolCapabilitiesSeedAndLegacyUpgrade`、`TestAdminPoolModelCapabilitiesValidation`、`TestApiSquareReturnsModelCapabilities` 等。
+
+### 邀请人终身 3% 充值返利（task-2）
+- 新表 `aff_rebates`（`trade_no` 唯一索引）记录每笔到账订单；7 条真实充值到账事务（Epay/Alipay/Stripe/Creem/Waffo/Waffo Pancake/管理员补 pending 单）在 `creditTopUpQuota` 成功后、同一事务内返利；兑换码、赠送、订阅、手动调额不返利。
+- 默认 `InviteRebatePercent=3`（0 关闭，支付合规未确认时按 0 处理），返利 `floor(baseQuota × percent / 100)` 记入邀请人 `aff_quota` 与 `aff_history`；重复/并发回调由订单锁 + 唯一索引幂等；审计日志不含敏感信息。
+- 新接口 `GET /api/user/aff/invitees`（脱敏 alias/注册时间/状态/充值统计，分页 `p`/`page_size`）与 `GET /api/user/aff/bonus`（返利比例/汇总/记录），挂 UserAuth + `wallet:read` scope。
+- 三方言已验证：SQLite、MySQL 8.0.46、PostgreSQL 16.16 专项测试与迁移幂等均通过（容器已清理）。
+
+### 订阅套餐与 2FA 前端（task-3）
+- 钱包页新增订阅区：读取 `/api/subscription/plans|self`，展示当前订阅/额度进度/计费偏好，支持余额购买（`POST /api/subscription/balance/pay`）与偏好保存（`PUT /api/subscription/self/preference`），完整加载/失败/空态。
+- 账号页新增 2FA 卡片：`/api/user/2fa/status`、密码 proof 后 `setup/enable`、动态码或备份码 `disable`、`backup_codes` 重新生成，应用轮换后的 access bundle；敏感值仅留在弹窗内存。
+- 新增依赖 `uqr`（自绘内联 SVG 二维码，无 `dangerouslySetInnerHTML`）；新增 30 例测试，site 全量 85 文件 / 464 测试通过。
+
+### USDT 提现收款账户（task-5）
+- 分享者收款账户支持 `payout_channel="usdt"` + `payout_network`（`trc20`/`erc20`）+ 地址格式校验与归一化（TRC20 Base58 34 位 T 开头，ERC20 `0x`+40 hex 小写）；旧 alipay/wechat JSON 与旧明文 alipay 兼容。
+- 加密存储 JSON 增加 `network`，普通接口仅返回 `payout_channel`/`payout_network`/`payout_account_masked`；管理员提现列表返回完整账户与 `payout_network`。不改金额门槛与审批流程。
+- 测试：`TestSellerOnboardingUSDT`、`TestPayoutAccountLegacyAndUSDTCompatibility`。
+
+### 分享者调用方拉黑（task-4）
+- 新表 `mp_listing_caller_blocks`（listing_id+seller_id+buyer_code，唯一 listing_id+buyer_code），卖家 API：`GET/POST /api/marketplace/seller/listings/:id/caller-blocks`、`DELETE .../:code`，校验 8 位十六进制匿名代号；非本人挂单 404，写操作要求 active seller。
+- 选路时按 `AnonBuyerCode(sellerID, buyerID)` 匹配并跳过被拉黑挂单；换家/重试同样生效；无 buyer 身份或未配置 secret 时禁用过滤。
+- 测试：`TestSellerCallerBlocksAPI`、`TestSelectSkipsCallerBlockedListing`。
+
+### 第一批门禁
+- `go build ./...` ✅；`go vet ./marketplace/... ./model/... ./controller/... ./router/... ./middleware/... ./common/...` ✅。
+- `go test ./marketplace/... -count=1` ✅（92.9s）；`go test ./model ...` / `controller` 邀请专项 / `router` 路由规则 / `middleware` 路由规则 ✅。
+- `cd site && bun run typecheck && bun run test && bun run build` ✅（464 tests）。
