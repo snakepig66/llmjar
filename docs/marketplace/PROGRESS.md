@@ -1324,3 +1324,27 @@ T+7（已按 T+7 实现）；流式截断不收费（已实现）；改倍率不
 ### 第十一批门禁
 - `go build ./...` ✅；`go vet ./marketplace/...` ✅；`go test ./marketplace/... -count=1` ✅。
 - `cd site && bun run typecheck && bun run test && bun run build` ✅（774 tests）。
+
+---
+
+## ShareLLM 全量对齐 · 第十二批（2026-12-19）
+
+### 系统公告/置顶公告模块（task-26 + task-27）
+- 新增 GORM 表：`system_notices`（content `text NOT NULL` 无默认值、is_pinned `not null` 无 DB 默认、created_at/updated_at bigint、updated_at 索引）与 `system_notice_reads`（user_id+notice_id 唯一索引、read_updated_at）；注册 AutoMigrate。
+- 公开/用户 API：
+  - `GET /api/notices`（匿名）：`{id,content,is_pinned,updated_at}`，置顶优先、updated_at/id 倒序；legacy `/api/notice` 不变。
+  - `GET /api/notices/unread-pinned`（UserAuth）：当前用户未读置顶公告（无记录或 read_updated_at < notice.updated_at）。
+  - `POST /api/notices/:id/pinned-read`（UserAuth）：以服务端公告当前 updated_at 为准 upsert，忽略客户端值（防伪造未来/旧值仍标记当前版）；并发重放不倒退；不存在 404。
+- 管理端（RootAuth，admin 也 403）：`GET/POST /api/option/system-notices`、`PUT /:id`（省略 is_pinned 保留；每次更新 bump updated_at 使已读失效）、`PATCH /:id/pinned`（`is_pinned` 必填，状态真实变化才 bump）、`DELETE /:id`（清理已读）；内容 TrimSpace 后 1..5000 Unicode 字符；错误英文 message 供前端翻译；写操作走既有 RootAuth 审计、不记录正文。
+- access token 路由规则补齐（unread-pinned/pinned-read → profile:read/write；管理 → option:read/write；匿名豁免清单加入 GET /api/notices）。
+- 三方言实测：SQLite 3.50.4、MySQL 8.0.46、PostgreSQL 16.16（临时 Docker，测完清理）；fresh + upgrade（旧库迁移两次、旧用户保留、唯一约束违例、跨重启公告/已读保留、更新后重新未读），API 矩阵在 403/CRUD/已读/更新/删除一致通过；`go test ./controller/ -count=1` 143.7s、model/router/middleware 全通过；build/vet/lint/staticcheck 通过。
+- 前端：
+  - `/notices` 公开公告页（纯文本安全渲染、置顶优先、加载/空态/错误重试）；AppShell 顶部/移动菜单/页脚/⌘K 入口。
+  - 登录后未读置顶横幅：显示最新未读+剩余条数；知道了/关闭均调 pinned-read 并刷新；失败保留横条可重试；未登录不请求鉴权接口；公告更新后重新提醒；刷新不重复。
+  - `/console/ops/notices` root-only 管理页：列表、新建/编辑抽屉（5000 code point 计数）、置顶开关、删除确认、错误中文映射、保存脏检查；导航入口与测试同步。
+  - 新增 22 例公告测试；site 全量 125 文件 / 798 测试通过；typecheck/build 通过。
+- 备注：`updated_at` 为 int64 Unix 秒；写范围外必要改动仅 `middleware/access_token_routes.go` 与 `router/access_token_scope_test.go` 匿名豁免；未做浏览器视觉走查。
+
+### 第十二批门禁
+- `go build ./...` ✅；`go vet ./...` ✅；`go test ./controller/ ./model/... ./router/... ./middleware/... -count=1` ✅；三方言矩阵 ✅。
+- `cd site && bun run typecheck && bun run test && bun run build` ✅（798 tests）。
