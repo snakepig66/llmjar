@@ -160,6 +160,14 @@ func Distribute() func(c *gin.Context) {
 								return
 							}
 							channel = mpChannel
+							// MP-HOOK: BeginDistribute normalizes a pool alias to
+							// its standard model id for selection, pricing and
+							// records. Use that same id in the selected-channel
+							// context (original_model) so the channel's upstream
+							// model mapping resolves on the standard key.
+							if standard, ok := marketplace.ModelPoolResolveAlias(model.DB, modelRequest.Model); ok {
+								modelRequest.Model = standard
+							}
 						} else {
 							// 共享密钥不得回退到原生自营渠道
 							abortWithOpenAiMessage(c, http.StatusServiceUnavailable, "暂无可用供应商")

@@ -196,6 +196,14 @@ func newMPHarness(t *testing.T, buyerQuota int) *mpHarness {
 	v1.POST("/rerank", func(c *gin.Context) {
 		controller.Relay(c, types.RelayFormatRerank)
 	})
+	// Gemini native protocol: the model lives in the URL. The production router
+	// registers the same POST wildcard under /v1beta (router/relay-router.go).
+	v1beta := engine.Group("/v1beta")
+	v1beta.Use(middleware.TokenAuth())
+	v1beta.Use(middleware.Distribute())
+	v1beta.POST("/models/*path", func(c *gin.Context) {
+		controller.Relay(c, types.RelayFormatGemini)
+	})
 	server := httptest.NewServer(engine)
 	t.Cleanup(server.Close)
 
@@ -263,6 +271,15 @@ func (h *mpHarness) addListing(mockBaseURL, sellerKey string, multiplierMilli in
 // official channel whose requests must carry store=false).
 func (h *mpHarness) addListingAs(vendor, modelName, mockBaseURL, sellerKey string, multiplierMilli int64) marketplace.Listing {
 	h.t.Helper()
+	return h.addListingWithMapping(vendor, modelName, mockBaseURL, sellerKey, multiplierMilli, nil)
+}
+
+// addListingWithMapping is addListingAs with the channel's model mapping
+// installed as CreateListing would install it (standard model -> upstream
+// name). Protocol-converted requests (Gemini, for example) resolve their
+// upstream model id through this mapping.
+func (h *mpHarness) addListingWithMapping(vendor, modelName, mockBaseURL, sellerKey string, multiplierMilli int64, mapping map[string]string) marketplace.Listing {
+	h.t.Helper()
 	h.userSeq++
 	suffix := fmt.Sprintf("%d-%d", time.Now().UnixNano(), h.userSeq)
 	seller := model.User{
@@ -283,6 +300,12 @@ func (h *mpHarness) addListingAs(vendor, modelName, mockBaseURL, sellerKey strin
 		Status:  common.ChannelStatusManuallyDisabled, // traffic is gated by the listing, never the channel
 		Models:  modelName,
 		Group:   "default",
+	}
+	if len(mapping) > 0 {
+		mappingJSON, merr := common.Marshal(mapping)
+		require.NoError(h.t, merr)
+		mappingText := string(mappingJSON)
+		channel.ModelMapping = &mappingText
 	}
 	require.NoError(h.t, h.db.Create(&channel).Error)
 	fingerprint, err := marketplace.ListingKeyFingerprint(sellerKey)
@@ -662,6 +685,18 @@ func (h *mpHarness) doRerank(body string) chatResult {
 	return h.doRelayURL(h.server.URL+"/v1/rerank", body, nil)
 }
 
+// doGemini posts one native Gemini generateContent request; stream selects the
+// :streamGenerateContent URL action (the Gemini protocol carries streaming in
+// the URL, not in the body).
+func (h *mpHarness) doGemini(modelName string, stream bool, body string) chatResult {
+	h.t.Helper()
+	action := ":generateContent"
+	if stream {
+		action = ":streamGenerateContent"
+	}
+	return h.doRelayURL(h.server.URL+"/v1beta/models/"+modelName+action, body, nil)
+}
+
 // doRelayURL posts payload with the buyer token and reads the response to the
 // end (for streams: until the server closes the body, after settlement ran).
 func (h *mpHarness) doRelayURL(url, payload string, extra http.Header) chatResult {
@@ -962,6 +997,14 @@ func responsesBody(stream bool, maxOutputTokens int) string {
 		itModel, maxOutputTokens, stream)
 }
 
+// geminiBody builds a native Gemini generateContent request. The model is
+// carried by the URL path, so the body has no model field; streaming is chosen
+// by the URL action, so the body carries neither stream nor stream_options.
+func geminiBody(maxOutputTokens int) string {
+	return fmt.Sprintf(`{"contents":[{"role":"user","parts":[{"text":"hi"}]}],`+
+		`"generationConfig":{"maxOutputTokens":%d}}`, maxOutputTokens)
+}
+
 // embeddingBody builds a /v1/embeddings request carrying a long input so the
 // pre-freeze input estimate comfortably covers the mock's reported usage.
 func embeddingBody(input string) string {
@@ -1008,6 +1051,28 @@ func (h *mpHarness) addOpenAIOfficialChannel() {
 		ChannelSlug: "openai", UpstreamModel: "gpt-5.2-mini", Model: itModel,
 		CoefficientMilli: 1000, Verified: true, FingerprintRatio: 1.0, Status: marketplace.PoolStatusActive,
 	}).Error)
+}
+
+// addMoonshotQualification registers the standard model on the seeded
+// OpenAI-adaptor moonshot channel (the pool row is part of marketplace.Init's
+// seed). Listing channels created by CreateListing for an openai-adaptor vendor
+// are ChannelTypeOpenAI; the harness's manual channel rows use that same type.
+func (h *mpHarness) addMoonshotQualification(upstreamModel string) {
+	h.t.Helper()
+	require.NoError(h.t, h.db.Create(&marketplace.ChannelModel{
+		ChannelSlug: "moonshot", UpstreamModel: upstreamModel, Model: itModel,
+		CoefficientMilli: 1000, Verified: true, FingerprintRatio: 1.0,
+		Status: marketplace.PoolStatusActive,
+	}).Error)
+}
+
+// addGeminiListing creates a live listing on the OpenAI-adaptor moonshot
+// channel whose channel model mapping rewrites the standard model to
+// upstreamModel (the same mapping CreateListing installs).
+func (h *mpHarness) addGeminiListing(mockBaseURL, sellerKey string, multiplierMilli int64, upstreamModel string) marketplace.Listing {
+	h.t.Helper()
+	return h.addListingWithMapping("moonshot", itModel, mockBaseURL, sellerKey, multiplierMilli,
+		map[string]string{itModel: upstreamModel})
 }
 
 // ---------------------------------------------------------------------------
@@ -1963,4 +2028,240 @@ func TestRelayIT_RerankFailureRefunds(t *testing.T) {
 	assert.Equal(t, string(relayconstant.EndpointOpenAIRerank), rec.Endpoint)
 	assert.Contains(t, hopEvents(hopsOf(t, rec)), marketplace.HopEventInPlaceRetry)
 	assert.NotContains(t, hopEvents(hopsOf(t, rec)), marketplace.HopEventSwitch)
+}
+
+// ---------------------------------------------------------------------------
+// Gemini native generateContent (relayed through the OpenAI chat conversion)
+// ---------------------------------------------------------------------------
+
+// Non-streaming Gemini generateContent: the buyer speaks native Gemini, the
+// marketplace converts the request to OpenAI chat and hits the channel's fixed
+// /v1/chat/completions endpoint with the seller's real key, then converts the
+// upstream response (and its usage) back to Gemini. Billing uses the reported
+// prompt/completion tokens, not the input-only embeddings rules.
+func TestRelayIT_GeminiNonStream(t *testing.T) {
+	h := newMPHarness(t, itBuyerQuota)
+	h.addMoonshotQualification(itModel)
+	usage := chatUsageJSON{PromptTokens: 1000, CompletionTokens: 500}
+	upstream := newMockUpstream(t, writeChatSuccess("gemini answer", usage))
+	sellerKey := "sk-seller-gemini"
+	listing := h.addGeminiListing(upstream.url(), sellerKey, 1000, itModel)
+
+	res := h.doGemini(itModel, false, geminiBody(1000))
+	require.Equal(t, http.StatusOK, res.status, string(res.body))
+	require.Equal(t, 1, upstream.callCount())
+	assert.Equal(t, "/v1/chat/completions", upstream.path(0))
+	assert.Equal(t, "Bearer "+sellerKey, upstream.auth(0))
+	assert.Contains(t, upstream.body(0), `"model":"`+itModel+`"`)
+	assert.Contains(t, upstream.body(0), `"messages"`, "the Gemini request must be converted to chat")
+	assert.NotContains(t, upstream.body(0), `"generationConfig"`)
+
+	bodyStr := string(res.body)
+	assert.Contains(t, bodyStr, `"candidates"`, "the buyer must receive the Gemini response shape")
+	assert.Contains(t, bodyStr, `"parts"`)
+	assert.Contains(t, bodyStr, "gemini answer")
+	assert.Contains(t, bodyStr, `"usageMetadata"`)
+	assert.NotContains(t, bodyStr, `"contents"`)
+	assert.NotContains(t, bodyStr, sellerKey, "the seller key must never be echoed to the buyer")
+	assert.NotContains(t, bodyStr, h.tokenKey)
+
+	h.reconcileSuccessUsage(res.requestID, listing, expectedUsage{input: 1000, output: 500})
+	rec := h.recordOf(res.requestID)
+	assert.Equal(t, string(relayconstant.EndpointGeminiGenerateContent), rec.Endpoint)
+}
+
+// A vendor configured with raw pass-through (OpenAI's own channel) must still
+// receive a converted OpenAI chat request for Gemini generateContent, and the
+// converted request carries the same store=false privacy guard as a raw
+// pass-through chat request.
+func TestRelayIT_GeminiOnOpenAIOfficialVendor(t *testing.T) {
+	h := newMPHarness(t, itBuyerQuota)
+	h.addOpenAIOfficialChannel()
+	usage := chatUsageJSON{PromptTokens: 1000, CompletionTokens: 500}
+	upstream := newMockUpstream(t, writeChatSuccessFor("gpt-5.2-mini", "official gemini answer", usage))
+	listing := h.addListingWithMapping("openai", itModel, upstream.url(), "sk-openai-gemini", 1000,
+		map[string]string{itModel: "gpt-5.2-mini"})
+
+	res := h.doGemini(itModel, false, geminiBody(1000))
+	require.Equal(t, http.StatusOK, res.status, string(res.body))
+	require.Equal(t, 1, upstream.callCount())
+	assert.Equal(t, "/v1/chat/completions", upstream.path(0))
+	upstreamBody := upstream.body(0)
+	assert.Contains(t, upstreamBody, `"model":"gpt-5.2-mini"`)
+	assert.Contains(t, upstreamBody, `"messages"`, "the Gemini body must be converted even on a passthrough vendor")
+	assert.Contains(t, upstreamBody, `"store":false`, "converted requests keep the OpenAI store privacy guard")
+	assert.NotContains(t, upstreamBody, `"generationConfig"`)
+	assert.Contains(t, string(res.body), "official gemini answer")
+	assert.Contains(t, string(res.body), `"usageMetadata"`)
+
+	h.reconcileSuccessUsage(res.requestID, listing, expectedUsage{input: 1000, output: 500})
+}
+
+// Streaming Gemini (:streamGenerateContent): the URL action sets the stream
+// mode; the converted chat request asks for the usage frame and each upstream
+// chunk is rendered as a Gemini SSE frame. Usage from the final frame settles
+// the request like the non-stream case.
+func TestRelayIT_GeminiStream(t *testing.T) {
+	h := newMPHarness(t, itBuyerQuota)
+	h.addMoonshotQualification(itModel)
+	usage := chatUsageJSON{PromptTokens: 1000, CompletionTokens: 500}
+	upstream := newMockUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+		writeSSE(w, streamSuccessFrames("gemini stream", usage), true)
+	})
+	listing := h.addGeminiListing(upstream.url(), "sk-seller-gemini-stream", 1000, itModel)
+
+	res := h.doGemini(itModel, true, geminiBody(1000))
+	require.Equal(t, http.StatusOK, res.status, string(res.body))
+	require.Equal(t, 1, upstream.callCount())
+	assert.Equal(t, "/v1/chat/completions", upstream.path(0))
+	assert.Contains(t, upstream.body(0), `"stream":true`)
+	assert.Contains(t, upstream.body(0), `"include_usage":true`)
+
+	bodyStr := string(res.body)
+	assert.Contains(t, bodyStr, `"candidates"`)
+	assert.Contains(t, bodyStr, "gemini stream")
+	assert.Contains(t, bodyStr, `"usageMetadata"`)
+	assert.NotContains(t, bodyStr, "[DONE]", "the Gemini stream carries no OpenAI [DONE] terminator")
+	assert.NotContains(t, bodyStr, "sk-seller-gemini-stream")
+
+	h.reconcileSuccessUsage(res.requestID, listing, expectedUsage{input: 1000, output: 500})
+	rec := h.recordOf(res.requestID)
+	assert.Equal(t, string(relayconstant.EndpointGeminiGenerateContent), rec.Endpoint)
+}
+
+// A transient 500 on the first supplier triggers a listing switch; the retry
+// chain folds into one mp_requests row whose endpoint stays Gemini.
+func TestRelayIT_GeminiSwitchListingOn500(t *testing.T) {
+	h := newMPHarness(t, itBuyerQuota)
+	h.addMoonshotQualification(itModel)
+	first := newMockUpstream(t, writeUpstreamError(http.StatusInternalServerError, "gemini upstream exploded", "server_error"))
+	second := newMockUpstream(t, writeChatSuccess("gemini retry", chatUsageJSON{PromptTokens: 1000, CompletionTokens: 500}))
+	listingA := h.addGeminiListing(first.url(), "sk-gemini-a", 500, itModel)
+	listingB := h.addGeminiListing(second.url(), "sk-gemini-b", 1000, itModel)
+
+	res := h.doGemini(itModel, false, geminiBody(1000))
+	require.Equal(t, http.StatusOK, res.status, string(res.body))
+	assert.Equal(t, 1, first.callCount())
+	assert.Equal(t, 1, second.callCount())
+	assert.Equal(t, "/v1/chat/completions", first.path(0))
+	assert.Equal(t, "/v1/chat/completions", second.path(0))
+	assert.Contains(t, string(res.body), "gemini retry")
+
+	h.reconcileSuccessUsage(res.requestID, listingB, expectedUsage{input: 1000, output: 500})
+	rec := h.recordOf(res.requestID)
+	assert.NotEqual(t, listingA.ID, rec.ListingID)
+	assert.Equal(t, string(relayconstant.EndpointGeminiGenerateContent), rec.Endpoint)
+	assert.Equal(t, []string{
+		marketplace.HopEventSelect,
+		marketplace.HopEventError,
+		marketplace.HopEventSwitch,
+	}, hopEvents(hopsOf(t, rec)))
+}
+
+// All Gemini attempts fail (one listing, transient 500 twice): the buyer sees
+// the converged 503 OpenAI-format error, never the seller key, and the
+// pre-freeze is refunded in full with one failed record carrying the retry
+// chain and the Gemini endpoint.
+func TestRelayIT_GeminiFailureRefunds(t *testing.T) {
+	h := newMPHarness(t, itBuyerQuota)
+	h.addMoonshotQualification(itModel)
+	upstream := newMockUpstream(t, writeUpstreamError(http.StatusInternalServerError, "gemini broken", "server_error"))
+	listing := h.addGeminiListing(upstream.url(), "sk-seller-gemini-fail", 1000, itModel)
+
+	res := h.doGemini(itModel, false, geminiBody(1000))
+	assert.Equal(t, http.StatusServiceUnavailable, res.status, string(res.body))
+	assert.Equal(t, 2, upstream.callCount(), "one initial attempt + one in-place retry (§3.7)")
+	assert.Equal(t, "/v1/chat/completions", upstream.path(0))
+	assert.Equal(t, "/v1/chat/completions", upstream.path(1))
+	assert.Contains(t, string(res.body), `"error"`)
+	assert.NotContains(t, string(res.body), "sk-seller-gemini-fail")
+
+	rec := h.reconcileFailed(res.requestID)
+	assert.Equal(t, listing.ID, rec.ListingID)
+	assert.Equal(t, string(relayconstant.EndpointGeminiGenerateContent), rec.Endpoint)
+	assert.Contains(t, hopEvents(hopsOf(t, rec)), marketplace.HopEventInPlaceRetry)
+	assert.NotContains(t, hopEvents(hopsOf(t, rec)), marketplace.HopEventSwitch)
+}
+
+// Gemini reports usage normally but zero output tokens: the request is a
+// failure for billing (§3.7 0 输出 token 判失败), so it settles 0 and refunds
+// the pre-freeze even though the buyer received a well-formed Gemini envelope.
+func TestRelayIT_GeminiZeroOutputFails(t *testing.T) {
+	h := newMPHarness(t, itBuyerQuota)
+	h.addMoonshotQualification(itModel)
+	upstream := newMockUpstream(t, writeChatSuccess("", chatUsageJSON{PromptTokens: 800, CompletionTokens: 0}))
+	h.addGeminiListing(upstream.url(), "sk-seller-gemini-zero", 1000, itModel)
+
+	res := h.doGemini(itModel, false, geminiBody(1000))
+	require.Equal(t, http.StatusOK, res.status, string(res.body))
+	require.Equal(t, 1, upstream.callCount())
+
+	rec := h.reconcileFailed(res.requestID)
+	assert.Equal(t, string(relayconstant.EndpointGeminiGenerateContent), rec.Endpoint)
+	assert.Contains(t, hopEvents(hopsOf(t, rec)), marketplace.HopEventZeroOutput)
+}
+
+// The model lives in the URL, so a pool alias in the URL resolves to the
+// standard model for selection, pricing and records, while the channel model
+// mapping rewrites the upstream id to the vendor's name. The converted Gemini
+// response never leaks the upstream id to the buyer.
+func TestRelayIT_GeminiModelAliasAndUpstreamMapping(t *testing.T) {
+	h := newMPHarness(t, itBuyerQuota)
+	h.addMoonshotQualification("kimi-upstream")
+	usage := chatUsageJSON{PromptTokens: 1000, CompletionTokens: 500}
+	upstream := newMockUpstream(t, writeChatSuccessFor("kimi-upstream", "aliased gemini", usage))
+	listing := h.addGeminiListing(upstream.url(), "sk-seller-gemini-alias", 1000, "kimi-upstream")
+
+	res := h.doGemini("DeepSeek-Flash", false, geminiBody(1000))
+	require.Equal(t, http.StatusOK, res.status, string(res.body))
+	require.Equal(t, 1, upstream.callCount())
+	upstreamBody := upstream.body(0)
+	assert.Contains(t, upstreamBody, `"model":"kimi-upstream"`, "the upstream must receive the mapped model id")
+	assert.NotContains(t, upstreamBody, "DeepSeek-Flash")
+	assert.NotContains(t, upstreamBody, `"model":"`+itModel+`"`)
+	assert.Contains(t, string(res.body), "aliased gemini")
+	assert.NotContains(t, string(res.body), "kimi-upstream")
+
+	rec := h.recordOf(res.requestID)
+	assert.Equal(t, itModel, rec.Model, "records and prices must name the standard model")
+	assert.Equal(t, string(relayconstant.EndpointGeminiGenerateContent), rec.Endpoint)
+	h.reconcileSuccessUsage(res.requestID, listing, expectedUsage{input: 1000, output: 500})
+}
+
+// The DeepSeek adaptor does not implement Gemini→chat conversion, so a listing
+// on that adaptor is not selectable for the Gemini endpoint: the buyer gets a
+// clean 503 before anything reaches the upstream, instead of a converted
+// request that would fail at the vendor.
+func TestRelayIT_GeminiRejectsNonOpenAIAdaptor(t *testing.T) {
+	h := newMPHarness(t, itBuyerQuota)
+	// The default fixture vendor is "deepseek" (adaptor=deepseek, passthrough).
+	upstream := newMockUpstream(t, writeChatSuccess("never reached", chatUsageJSON{PromptTokens: 1, CompletionTokens: 1}))
+	h.addListing(upstream.url(), "sk-seller-gemini-deepseek", 1000)
+
+	res := h.doGemini(itModel, false, geminiBody(1000))
+	assert.Equal(t, http.StatusServiceUnavailable, res.status, string(res.body))
+	assert.Equal(t, 0, upstream.callCount(), "nothing may reach an adaptor that cannot convert Gemini")
+	assert.Contains(t, string(res.body), "no supplier available")
+	assert.NotContains(t, string(res.body), "sk-seller-gemini-deepseek")
+}
+
+// Only the single generateContent `contents` shape is supported. The inline
+// batch `requests` shape has no OpenAI chat conversion and its prompt would
+// not be priced, so it is rejected with 400 before any freeze or upstream call.
+func TestRelayIT_GeminiBatchRequestsRejected(t *testing.T) {
+	h := newMPHarness(t, itBuyerQuota)
+	h.addMoonshotQualification(itModel)
+	upstream := newMockUpstream(t, writeChatSuccess("never reached", chatUsageJSON{PromptTokens: 1, CompletionTokens: 1}))
+	listing := h.addGeminiListing(upstream.url(), "sk-seller-gemini-batch", 1000, itModel)
+
+	batchBody := `{"requests":[{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}]}`
+	res := h.doGemini(itModel, false, batchBody)
+	assert.Equal(t, http.StatusBadRequest, res.status, string(res.body))
+	assert.Equal(t, 0, upstream.callCount())
+	assert.Contains(t, string(res.body), `"error"`)
+
+	rec := h.reconcileFailed(res.requestID)
+	assert.Equal(t, listing.ID, rec.ListingID)
+	assert.Equal(t, string(relayconstant.EndpointGeminiGenerateContent), rec.Endpoint)
+	assert.Zero(t, marketplace.DefaultSelector().Slots.InFlight(listing.ID))
 }

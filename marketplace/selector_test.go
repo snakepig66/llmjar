@@ -752,6 +752,66 @@ func TestSelectEndpointKind(t *testing.T) {
 	})
 }
 
+// Gemini generateContent uses the OpenAI-compatible adaptor's Gemini→chat
+// conversion. A chat base alone is not enough: DeepSeek's adaptor does not
+// implement the conversion and the WorkBuddy OAuth channel only aggregates
+// streamed chat, so cheaper listings on either channel must be skipped in
+// favour of an OpenAI-adaptor channel.
+func TestSelectEndpointKindGeminiRequiresOpenAIAdaptor(t *testing.T) {
+	loc := shanghaiLocation(t)
+	now := time.Date(2026, 10, 23, 12, 0, 0, 0, loc)
+	db := newTestDB(t)
+	migrateAll(t, db)
+
+	addGeminiChannel := func(slug, adaptor string) {
+		t.Helper()
+		if slug != VendorWorkBuddy {
+			// WorkBuddy is part of the seeded channel pool; the other two are
+			// test-local channels with an explicit adaptor.
+			require.NoError(t, db.Create(&ChannelPool{
+				Slug: slug, Name: slug, Kind: ChannelKindOfficial,
+				Protocols: `{"openai":"https://api.example.com/v1"}`, Adaptor: adaptor,
+				Status: PoolStatusActive,
+			}).Error)
+		}
+		require.NoError(t, db.Create(&ChannelModel{
+			ChannelSlug: slug, UpstreamModel: "deepseek-flash", Model: "deepseek-flash",
+			CoefficientMilli: 1000, Verified: true, Status: PoolStatusActive,
+		}).Error)
+	}
+	addGeminiChannel("gemini-openai", VendorAdaptorOpenAI)
+	addGeminiChannel("gemini-deepseek", VendorAdaptorDeepSeek)
+	addGeminiChannel(VendorWorkBuddy, VendorAdaptorOpenAI)
+
+	deepseekListing := addSelectorListing(t, db, "fp-gemini-deepseek", func(l *Listing) {
+		l.Vendor = "gemini-deepseek"
+		l.MultiplierMilli = 100 // cheapest, but the adaptor cannot convert Gemini
+	})
+	workbuddyListing := addSelectorListing(t, db, "fp-gemini-workbuddy", func(l *Listing) {
+		l.Vendor = VendorWorkBuddy
+		l.MultiplierMilli = 200
+	})
+	openaiListing := addSelectorListing(t, db, "fp-gemini-openai", func(l *Listing) {
+		l.Vendor = "gemini-openai"
+		l.MultiplierMilli = 800
+	})
+
+	// A plain chat request may still use the cheaper DeepSeek-adaptor channel.
+	chat, err := NewSelector().Select(db, SelectInput{
+		Model: "deepseek-flash", Now: now, EndpointKind: relayconstant.EndpointOpenAIChat,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, deepseekListing.ID, chat.ID)
+
+	got, err := NewSelector().Select(db, SelectInput{
+		Model: "deepseek-flash", Now: now, EndpointKind: relayconstant.EndpointGeminiGenerateContent,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, openaiListing.ID, got.ID)
+	assert.NotEqual(t, deepseekListing.ID, got.ID)
+	assert.NotEqual(t, workbuddyListing.ID, got.ID)
+}
+
 func TestHasLiveListingForEndpoint(t *testing.T) {
 	db := newTestDB(t)
 	migrateAll(t, db)

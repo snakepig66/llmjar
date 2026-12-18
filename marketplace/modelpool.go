@@ -1086,6 +1086,10 @@ func (b ChannelEndpointBases) ServesEndpoint(kind relayconstant.EndpointKind) bo
 		return strings.TrimSpace(b.RerankBase()) != ""
 	case relayconstant.EndpointAnthropicMessages:
 		return strings.TrimSpace(b.MessagesBase()) != ""
+	case relayconstant.EndpointGeminiGenerateContent:
+		// MP-HOOK: Gemini generateContent is converted to the channel's
+		// OpenAI-compatible chat endpoint, so it falls back to the chat base.
+		return strings.TrimSpace(b.ChatBase()) != ""
 	default:
 		return true
 	}

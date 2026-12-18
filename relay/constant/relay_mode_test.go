@@ -48,6 +48,8 @@ func TestBuildEndpointURL(t *testing.T) {
 		{"rerank v1 base is not doubled", "https://api.siliconflow.cn/v1", EndpointOpenAIRerank, "https://api.siliconflow.cn/v1/rerank"},
 		{"anthropic base", "https://api.deepseek.com/anthropic", EndpointAnthropicMessages, "https://api.deepseek.com/anthropic/v1/messages"},
 		{"anthropic v1 base", "https://api.anthropic.com/v1", EndpointAnthropicMessages, "https://api.anthropic.com/v1/messages"},
+		{"gemini bare base uses the converted chat path", "https://api.deepseek.com", EndpointGeminiGenerateContent, "https://api.deepseek.com/v1/chat/completions"},
+		{"gemini v1 base is not doubled", "https://api.moonshot.cn/v1", EndpointGeminiGenerateContent, "https://api.moonshot.cn/v1/chat/completions"},
 		{"empty base", "", EndpointOpenAIChat, ""},
 	}
 	for _, tt := range tests {
@@ -60,6 +62,12 @@ func TestBuildEndpointURL(t *testing.T) {
 func TestEndpointPathInputOnlyEndpoints(t *testing.T) {
 	assert.Equal(t, "/v1/embeddings", EndpointPath(EndpointOpenAIEmbeddings))
 	assert.Equal(t, "/v1/rerank", EndpointPath(EndpointOpenAIRerank))
+}
+
+func TestEndpointPathGeminiGenerateContent(t *testing.T) {
+	// Gemini generateContent is relayed upstream through the OpenAI-compatible
+	// chat endpoint after the adaptor converts the request and response.
+	assert.Equal(t, "/v1/chat/completions", EndpointPath(EndpointGeminiGenerateContent))
 }
 
 func TestFilterAnthropicBetaValues(t *testing.T) {

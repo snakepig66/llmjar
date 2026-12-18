@@ -524,14 +524,27 @@ var ErrModelNotAddedToKey = errors.New("model is not added to this key; add it t
 
 // isMarketplaceRelayPath reports whether the path is one of the protocols
 // marketplace v1 serves (§3.10: chat / responses / messages / embeddings /
-// rerank).
+// rerank / Gemini generateContent).
 func isMarketplaceRelayPath(path string) bool {
 	switch path {
 	case "/v1/chat/completions", "/v1/completions", "/v1/responses", "/v1/messages",
 		"/v1/embeddings", "/v1/rerank":
 		return true
 	}
-	return false
+	return isGeminiGenerateContentPath(path)
+}
+
+// isGeminiGenerateContentPath reports whether path is the native Gemini
+// generateContent route. The model is carried by the URL
+// (/v1beta/models/{model}:generateContent) and never by the body, so only the
+// generation actions are marketplace requests; embedContent, batchEmbedContents
+// and countTokens keep their existing non-marketplace behavior. The legacy /v1
+// alias route is accepted as well because the relay already serves both.
+func isGeminiGenerateContentPath(path string) bool {
+	if !strings.HasPrefix(path, "/v1beta/models/") && !strings.HasPrefix(path, "/v1/models/") {
+		return false
+	}
+	return strings.HasSuffix(path, ":generateContent") || strings.HasSuffix(path, ":streamGenerateContent")
 }
 
 // endpointKindForPath maps a buyer path to the upstream endpoint the relay will
@@ -549,6 +562,9 @@ func endpointKindForPath(path string) relayconstant.EndpointKind {
 		return relayconstant.EndpointOpenAIRerank
 	case "/v1/messages":
 		return relayconstant.EndpointAnthropicMessages
+	}
+	if isGeminiGenerateContentPath(path) {
+		return relayconstant.EndpointGeminiGenerateContent
 	}
 	return ""
 }
@@ -946,7 +962,7 @@ func ApplyRelayChannelKey(c *gin.Context) {
 		return
 	}
 	s.mu.Lock()
-	key, listing := s.realKey, s.listing
+	key, listing, endpointKind := s.realKey, s.listing, s.endpointKind
 	s.mu.Unlock()
 	common.SetContextKey(c, constant.ContextKeyChannelKey, key)
 
@@ -972,6 +988,13 @@ func ApplyRelayChannelKey(c *gin.Context) {
 	// Every listed model resolves to an upstream name (alias, mapping or its
 	// own id), so pass-through no longer needs an admin mapping row.
 	settings.PassThroughBodyEnabled = passthrough
+	// MP-HOOK: Gemini generateContent is converted by the adaptor and relayed
+	// to the channel's OpenAI-compatible chat endpoint, so its raw Gemini body
+	// must never be forwarded even when the vendor normally passes bodies
+	// through.
+	if endpointKind == relayconstant.EndpointGeminiGenerateContent {
+		settings.PassThroughBodyEnabled = false
+	}
 	common.SetContextKey(c, constant.ContextKeyChannelSetting, settings)
 }
 
@@ -1496,6 +1519,14 @@ func PrepareBilling(c *gin.Context, info *relaycommon.RelayInfo, estimateFn func
 	if db == nil || cal == nil {
 		return types.NewError(errors.New("marketplace is not initialized"), types.ErrorCodeModelPriceError, types.ErrOptionWithStatusCode(http.StatusServiceUnavailable), types.ErrOptionWithSkipRetry())
 	}
+	// MP-HOOK: the OpenAI-compatible adaptor's Gemini→chat conversion handles
+	// the single generateContent `contents` shape. Inline batch `requests` have
+	// no converted chat equivalent and the token estimator does not count them,
+	// so reject them before any freeze instead of billing an empty prompt.
+	if geminiRequest, ok := info.Request.(*dto.GeminiChatRequest); ok && len(geminiRequest.Requests) > 0 {
+		return types.NewError(errors.New("batch Gemini generateContent is not supported"), types.ErrorCodeInvalidRequest,
+			types.ErrOptionWithStatusCode(http.StatusBadRequest), types.ErrOptionWithSkipRetry())
+	}
 
 	s.mu.Lock()
 	if s.freezeAt.IsZero() {
@@ -1556,8 +1587,13 @@ func PrepareBilling(c *gin.Context, info *relaycommon.RelayInfo, estimateFn func
 	// pre-freeze prices the estimated input alone (§3.7).
 	inputOnly := endpointKind == relayconstant.EndpointOpenAIEmbeddings ||
 		endpointKind == relayconstant.EndpointOpenAIRerank
+	// MP-HOOK: Gemini generateContent is converted to OpenAI chat and its
+	// hosted tools (googleSearch et al.) are not carried by that conversion,
+	// so the relay never sends a billable server tool upstream; reserving the
+	// Search/Fetch caps would freeze quota for tool calls that cannot happen.
+	supportsServerTools := !inputOnly && endpointKind != relayconstant.EndpointGeminiGenerateContent
 	searchCap, fetchCap := int64(0), int64(0)
-	if !inputOnly {
+	if supportsServerTools {
 		searchCap = toolCapIfPriced(db, listing.Vendor, ToolItemSearch, freezeAt)
 		fetchCap = toolCapIfPriced(db, listing.Vendor, ToolItemFetch, freezeAt)
 	}
@@ -1682,6 +1718,12 @@ func (s *RelaySession) applyMaxOutput(info *relaycommon.RelayInfo, maxOut int64)
 		return true
 	case *dto.ClaudeRequest:
 		req.MaxTokens = &n
+		return true
+	// MP-HOOK: Gemini generateContent states its output cap in
+	// generationConfig.maxOutputTokens; write the affordable cap back there
+	// so the converted upstream chat request carries max_tokens.
+	case *dto.GeminiChatRequest:
+		req.GenerationConfig.MaxOutputTokens = &n
 		return true
 	default:
 		return false
@@ -2612,6 +2654,12 @@ func (s *RelaySession) rewritePassthroughBody(c *gin.Context, info *relaycommon.
 	if s == nil || info == nil || c == nil || c.Request == nil {
 		return nil
 	}
+	// MP-HOOK: Gemini generateContent never forwards the raw buyer body: the
+	// adaptor converts it to OpenAI chat and builds the model field itself.
+	if s.EndpointKind() == relayconstant.EndpointGeminiGenerateContent ||
+		info.RelayFormat == types.RelayFormatGemini {
+		return nil
+	}
 	db, _ := relayState()
 	if db == nil {
 		return nil
@@ -2716,6 +2764,22 @@ func officialOpenAIChannel(db *gorm.DB, vendorSlug string) bool {
 		}
 	}
 	return false
+}
+
+// OfficialOpenAIChannel reports whether the request's current marketplace
+// listing points at OpenAI's own API. Raw pass-through chat requests get
+// store=false from rewritePassthroughJSON; converted requests (Gemini
+// generateContent) use this hook to apply the same privacy guard.
+func OfficialOpenAIChannel(c *gin.Context) bool {
+	s := CurrentRelaySession(c)
+	if s == nil {
+		return false
+	}
+	db, _ := relayState()
+	if db == nil {
+		return false
+	}
+	return officialOpenAIChannel(db, s.CurrentListing().Vendor)
 }
 
 // filterAnthropicBeta prunes unknown anthropic-beta values and drops the 1M

@@ -619,3 +619,23 @@ func TestChannelEndpointBasesInputOnlyEndpoints(t *testing.T) {
 		"rows written before the endpoint split stay unrestricted")
 	assert.True(t, legacyEmpty.ServesEndpoint(relayconstant.EndpointOpenAIRerank))
 }
+
+// Gemini generateContent is converted to the OpenAI-compatible chat endpoint,
+// so it is served only by channels that have a chat base. A messages-only
+// channel cannot serve it; a legacy row without endpoint data stays
+// unrestricted like it does for the other endpoints.
+func TestChannelEndpointBasesGeminiGenerateContent(t *testing.T) {
+	chat := ParseChannelEndpointBases(`{"openai":"https://api.example.com"}`)
+	assert.True(t, chat.ServesEndpoint(relayconstant.EndpointGeminiGenerateContent))
+
+	dedicated := ParseChannelEndpointBases(`{"openai_chat":"https://chat.example.com/v1"}`)
+	assert.True(t, dedicated.ServesEndpoint(relayconstant.EndpointGeminiGenerateContent),
+		"the chat endpoint base serves Gemini through conversion")
+
+	messagesOnly := ParseChannelEndpointBases(`{"anthropic":"https://api.example.com/anthropic"}`)
+	assert.False(t, messagesOnly.ServesEndpoint(relayconstant.EndpointGeminiGenerateContent))
+
+	legacyEmpty := ParseChannelEndpointBases(`{}`)
+	assert.True(t, legacyEmpty.ServesEndpoint(relayconstant.EndpointGeminiGenerateContent),
+		"rows written before the endpoint split stay unrestricted")
+}

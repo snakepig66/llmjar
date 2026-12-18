@@ -168,6 +168,21 @@ func newRerankInfo(modelName string) *relaycommon.RelayInfo {
 	}
 }
 
+// newGeminiInfo builds the relay info of a Gemini generateContent buyer
+// request; the model is carried by the URL, never by the body.
+func newGeminiInfo(modelName string, maxOutputTokens *uint) *relaycommon.RelayInfo {
+	return &relaycommon.RelayInfo{
+		OriginModelName: modelName,
+		RelayFormat:     types.RelayFormatGemini,
+		Request: &dto.GeminiChatRequest{
+			Contents: []dto.GeminiChatContent{{Role: "user", Parts: []dto.GeminiPart{{Text: "hi"}}}},
+			GenerationConfig: dto.GeminiChatGenerationConfig{
+				MaxOutputTokens: maxOutputTokens,
+			},
+		},
+	}
+}
+
 func stubEstimator(tokens int) func(*types.TokenCountMeta) (int, error) {
 	return func(*types.TokenCountMeta) (int, error) { return tokens, nil }
 }
@@ -185,7 +200,20 @@ func TestIsMarketplaceRelayPath(t *testing.T) {
 	assert.True(t, isMarketplaceRelayPath("/v1/messages"))
 	assert.True(t, isMarketplaceRelayPath("/v1/embeddings"))
 	assert.True(t, isMarketplaceRelayPath("/v1/rerank"))
+	assert.True(t, isMarketplaceRelayPath("/v1beta/models/gemini-2.0-flash:generateContent"))
+	assert.True(t, isMarketplaceRelayPath("/v1beta/models/gemini-2.0-flash:streamGenerateContent"))
+	assert.True(t, isMarketplaceRelayPath("/v1/models/gemini-2.0-flash:generateContent"))
 	assert.False(t, isMarketplaceRelayPath("/v1/images/generations"))
+	assert.False(t, isMarketplaceRelayPath("/v1beta/models/gemini-2.0-flash:embedContent"))
+	assert.False(t, isMarketplaceRelayPath("/v1beta/models/gemini-2.0-flash:countTokens"))
+	assert.False(t, isMarketplaceRelayPath("/v1beta/models"))
+
+	assert.Equal(t, relayconstant.EndpointGeminiGenerateContent,
+		endpointKindForPath("/v1beta/models/gemini-2.0-flash:generateContent"))
+	assert.Equal(t, relayconstant.EndpointGeminiGenerateContent,
+		endpointKindForPath("/v1beta/models/gemini-2.0-flash:streamGenerateContent"))
+	assert.Equal(t, relayconstant.EndpointKind(""),
+		endpointKindForPath("/v1beta/models/gemini-2.0-flash:embedContent"))
 }
 
 // --- key model caps --------------------------------------------------------
@@ -372,6 +400,90 @@ func TestBeginDistributeInputOnlyEndpoints(t *testing.T) {
 			assert.Equal(t, "deepseek-flash", gjson.GetBytes(raw, "model").String())
 		})
 	}
+}
+
+// Gemini generateContent is selected by the URL model + Gemini endpoint kind
+// (only OpenAI-adaptor channels are eligible) and pre-freezes estimated input
+// plus the output cap. It is a text endpoint: output is reserved, while the
+// Search/Fetch caps are not because the Gemini→chat conversion carries no
+// hosted search tools upstream.
+func TestBeginDistributeAndPrepareBillingGemini(t *testing.T) {
+	addGeminiListing := func(t *testing.T, f *relayFixture) Listing {
+		t.Helper()
+		listing, err := CreateListing(f.db, CreateListingInput{
+			SellerID:        f.sellerID,
+			VendorID:        "moonshot",
+			APIKey:          uniqueTestKey("sk-gemini-unit"),
+			Models:          []string{"kimi-k3"},
+			MultiplierMilli: 500,
+		})
+		require.NoError(t, err)
+		require.NoError(t, f.db.Model(&Listing{}).Where("id = ?", listing.ID).Update("status", ListingLive).Error)
+		listing.Status = ListingLive
+		f.addKeyModel(t, 77, "kimi-k3", 0)
+		return listing
+	}
+
+	t.Run("explicit maxOutputTokens is reserved", func(t *testing.T) {
+		f := newRelayFixture(t, 100_000_000)
+		l := addGeminiListing(t, f)
+		body := []byte(`{"contents":[{"role":"user","parts":[{"text":"hi"}]}],"generationConfig":{"maxOutputTokens":500}}`)
+		c := f.newRelayContextAt(t, "/v1beta/models/kimi-k3:generateContent", body)
+
+		ch, handled, status, err := BeginDistribute(c, "kimi-k3")
+		require.NoError(t, err)
+		require.True(t, handled)
+		assert.Zero(t, status)
+		require.NotNil(t, ch)
+		assert.Equal(t, int(l.ChannelID), ch.Id)
+		s := CurrentRelaySession(c)
+		require.NotNil(t, s)
+		assert.Equal(t, relayconstant.EndpointGeminiGenerateContent, s.EndpointKind())
+		defer s.releaseSlot()
+
+		maxOut := uint(500)
+		info := newGeminiInfo("kimi-k3", &maxOut)
+		require.Nil(t, PrepareBilling(c, info, stubEstimator(1000)))
+		require.NotNil(t, info.Billing)
+
+		expected, qerr := PreFreezeQuote(f.db, f.cal, l.Vendor, "kimi-k3", 500,
+			1000, 500, 0, 0, s.FreezeAt())
+		require.NoError(t, qerr)
+		assert.Equal(t, int(expected.TotalDebit), info.Billing.GetPreConsumedQuota())
+		assert.Equal(t, int64(500), s.maxOutputTokens)
+		assert.Zero(t, s.searchCap, "Gemini generateContent cannot call priced server tools")
+		assert.Zero(t, s.fetchCap)
+	})
+
+	t.Run("missing maxOutputTokens writes the affordable cap back", func(t *testing.T) {
+		f := newRelayFixture(t, 100_000_000)
+		l := addGeminiListing(t, f)
+		c := f.newRelayContextAt(t, "/v1beta/models/kimi-k3:generateContent",
+			[]byte(`{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`))
+
+		ch, handled, _, err := BeginDistribute(c, "kimi-k3")
+		require.NoError(t, err)
+		require.True(t, handled)
+		require.NotNil(t, ch)
+		s := CurrentRelaySession(c)
+		require.NotNil(t, s)
+		defer s.releaseSlot()
+
+		info := newGeminiInfo("kimi-k3", nil)
+		require.Nil(t, PrepareBilling(c, info, stubEstimator(1000)))
+		require.NotNil(t, info.Billing)
+
+		maxOut := s.maxOutputTokens
+		require.Greater(t, maxOut, int64(0), "the affordable output cap must be derived")
+		req := info.Request.(*dto.GeminiChatRequest)
+		require.NotNil(t, req.GenerationConfig.MaxOutputTokens, "the cap must be written into the Gemini request")
+		assert.Equal(t, uint(maxOut), *req.GenerationConfig.MaxOutputTokens)
+
+		expected, qerr := PreFreezeQuote(f.db, f.cal, l.Vendor, "kimi-k3", 500,
+			1000, maxOut, 0, 0, s.FreezeAt())
+		require.NoError(t, qerr)
+		assert.Equal(t, int(expected.TotalDebit), info.Billing.GetPreConsumedQuota())
+	})
 }
 
 func TestBeginDistributePriceCapFilters(t *testing.T) {

@@ -151,9 +151,12 @@ func Path2RelayModeMidjourney(path string) int {
 	return relayMode
 }
 
-// EndpointKind names one upstream protocol endpoint the marketplace relays.
-// The endpoint base is configured per channel; the path below is fixed, so a
+// EndpointKind names one protocol endpoint the marketplace relays. The
+// endpoint base is configured per channel; the path below is fixed, so a
 // buyer's original request path never decides where the upstream call goes.
+// Gemini generateContent is the one buyer protocol whose upstream is an
+// OpenAI-compatible chat endpoint: the channel adaptor converts the request
+// and response, so its endpoint base and fixed path are the chat ones.
 type EndpointKind string
 
 const (
@@ -165,6 +168,10 @@ const (
 	EndpointOpenAIEmbeddings  EndpointKind = "openai_embeddings"
 	EndpointOpenAIRerank      EndpointKind = "openai_rerank"
 	EndpointAnthropicMessages EndpointKind = "anthropic_messages"
+	// MP-HOOK: Gemini native generateContent (and streamGenerateContent) is
+	// converted by the OpenAI-compatible channel adaptor, so its upstream is
+	// the OpenAI chat endpoint while the buyer keeps the Gemini protocol.
+	EndpointGeminiGenerateContent EndpointKind = "gemini_generate_content"
 )
 
 // EndpointPath returns the fixed path of an endpoint.
@@ -178,6 +185,10 @@ func EndpointPath(kind EndpointKind) string {
 		return "/v1/rerank"
 	case EndpointAnthropicMessages:
 		return "/v1/messages"
+	case EndpointGeminiGenerateContent:
+		// MP-HOOK: Gemini generateContent is relayed through the
+		// OpenAI-compatible chat endpoint after protocol conversion.
+		return "/v1/chat/completions"
 	default:
 		return "/v1/chat/completions"
 	}

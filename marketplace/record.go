@@ -60,6 +60,12 @@ func extractMarketplaceUsage(info *relaycommon.RelayInfo, usage *dto.Usage, kind
 		return extractEmbeddingMarketplaceUsage(info, usage)
 	case relayconstant.EndpointOpenAIRerank:
 		return extractRerankMarketplaceUsage(info, usage)
+	// MP-HOOK: Gemini generateContent is relayed through the OpenAI-compatible
+	// chat endpoint, so the usage reaching settlement is canonical chat usage
+	// (prompt/completion totals with optional cache details); it bills the
+	// chat input/output dimensions, not the input-only embedding rules.
+	case relayconstant.EndpointGeminiGenerateContent:
+		return extractChatMarketplaceUsage(usage)
 	}
 	switch marketplaceUsageSemantic(info, usage, kind) {
 	case dto.BillingUsageSemanticAnthropic:
@@ -262,10 +268,11 @@ func usageOutputTokens(usage *dto.Usage) int64 {
 }
 
 // zeroOutputFails applies §3.7's free-failure rule to an endpoint. Every v1
-// text endpoint bills generated output: Chat and Messages report
-// completion_tokens/output_tokens, and Responses reports output_tokens (which
-// additionally includes reasoning and generated tool arguments). A zero output
-// therefore always means the buyer received nothing billable, for all three.
+// text endpoint bills generated output: Chat, Messages and Gemini (through its
+// OpenAI chat conversion) report completion_tokens/output_tokens, and Responses
+// reports output_tokens (which additionally includes reasoning and generated
+// tool arguments). A zero output therefore always means the buyer received
+// nothing billable, for all four.
 //
 // Embeddings and rerank are input-only: they never report output tokens, so a
 // zero output is normal and must not fail them. They fail when the upstream
@@ -279,7 +286,8 @@ func zeroOutputFails(kind relayconstant.EndpointKind, usage *dto.Usage, u market
 	switch kind {
 	case relayconstant.EndpointOpenAIChat,
 		relayconstant.EndpointOpenAIResponses,
-		relayconstant.EndpointAnthropicMessages:
+		relayconstant.EndpointAnthropicMessages,
+		relayconstant.EndpointGeminiGenerateContent:
 		return true
 	case relayconstant.EndpointOpenAIEmbeddings,
 		relayconstant.EndpointOpenAIRerank:
@@ -345,6 +353,8 @@ func SettleRelay(ctx *gin.Context, info *relaycommon.RelayInfo, usage *dto.Usage
 			kind = relayconstant.EndpointOpenAIEmbeddings
 		case types.RelayFormatRerank:
 			kind = relayconstant.EndpointOpenAIRerank
+		case types.RelayFormatGemini:
+			kind = relayconstant.EndpointGeminiGenerateContent
 		default:
 			kind = relayconstant.EndpointOpenAIChat
 		}
@@ -355,7 +365,10 @@ func SettleRelay(ctx *gin.Context, info *relaycommon.RelayInfo, usage *dto.Usage
 	// readable (读到才计, 读不到则 0); inbound stripping (hook G) keeps
 	// unpriceable tools out of the request in the first place.
 	var searchCount, fetchCount int64
-	if usage != nil {
+	// MP-HOOK: the Gemini generateContent conversion carries no hosted search
+	// tools to the OpenAI chat upstream, so no per-call server tool can be
+	// billed on this path even if a vendor reports server_tool_use.
+	if usage != nil && kind != relayconstant.EndpointGeminiGenerateContent {
 		if raw, err := common.Marshal(usage); err == nil {
 			searchCount, fetchCount, _ = ExtractServerToolCounts(raw)
 		}

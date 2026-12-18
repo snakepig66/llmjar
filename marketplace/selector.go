@@ -748,9 +748,10 @@ type SelectInput struct {
 	// (MODEL-CHANNEL-POOL §3.2: the buyer's "只用官方渠道" switch).
 	OfficialOnly bool
 	// EndpointKind is the upstream protocol the buyer's request maps to
-	// (openai_chat / openai_responses / anthropic_messages). Only channels
-	// configured to serve it are candidates. Empty means no restriction, which
-	// keeps callers that route outside the three v1 protocols unchanged.
+	// (openai_chat / openai_responses / anthropic_messages / ...). Only
+	// channels configured to serve it are candidates. Empty means no
+	// restriction, which keeps callers that route outside the v1 protocols
+	// unchanged.
 	EndpointKind relayconstant.EndpointKind
 	// PreferredListingID is the affinity binding's listing (P4-A). It is only a
 	// ranking preference: the listing must still pass every filter, and when its
@@ -800,6 +801,20 @@ func loadVerifiedChannels(db *gorm.DB, model string, endpointKind relayconstant.
 	for _, ch := range channels {
 		if !ParseChannelEndpointBases(ch.Protocols).ServesEndpoint(endpointKind) {
 			continue
+		}
+		// MP-HOOK: Gemini generateContent relies on the channel adaptor's
+		// Gemini→chat conversion. DeepSeek's adaptor does not implement it and
+		// the WorkBuddy OAuth channel only aggregates streamed chat, so neither
+		// may be selected for a Gemini request even though both have a chat
+		// base. A legacy row without an adaptor value defaults to openai.
+		if endpointKind == relayconstant.EndpointGeminiGenerateContent {
+			adaptor := strings.TrimSpace(ch.Adaptor)
+			if adaptor == "" {
+				adaptor = VendorAdaptorOpenAI
+			}
+			if adaptor != VendorAdaptorOpenAI || ch.Slug == VendorWorkBuddy {
+				continue
+			}
 		}
 		out[ch.Slug] = ch
 	}

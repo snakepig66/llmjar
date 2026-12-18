@@ -9,6 +9,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/logger"
+	"github.com/QuantumNous/new-api/marketplace"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/relaykit/dto"
@@ -89,7 +90,15 @@ func GeminiHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *typ
 	}
 
 	var requestBody io.Reader
-	if model_setting.GetGlobalSettings().PassThroughRequestEnabled || info.ChannelSetting.PassThroughBodyEnabled {
+	passThrough := model_setting.GetGlobalSettings().PassThroughRequestEnabled || info.ChannelSetting.PassThroughBodyEnabled
+	// MP-HOOK: a marketplace Gemini request always goes through the adaptor's
+	// Gemini→chat conversion. The marketplace upstream is an OpenAI-compatible
+	// chat endpoint, so forwarding the raw Gemini body (global pass-through or
+	// a pooled vendor flag) would send the wrong protocol to that endpoint.
+	if marketplace.IsRelayRequest(c) {
+		passThrough = false
+	}
+	if passThrough {
 		storage, err := common.GetBodyStorage(c)
 		if err != nil {
 			return types.NewErrorWithStatusCode(err, types.ErrorCodeReadRequestBodyFailed, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
@@ -100,6 +109,12 @@ func GeminiHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *typ
 		convertedRequest, err := adaptor.ConvertGeminiRequest(c, info, request)
 		if err != nil {
 			return newConvertRequestFailedError(c, info, err)
+		}
+		// MP-HOOK: a Gemini request converted to chat on OpenAI's own channel
+		// carries the same store=false guard as a raw pass-through chat request,
+		// so the seller's key cannot retain buyer conversation data.
+		if openAIRequest, ok := convertedRequest.(*dto.GeneralOpenAIRequest); ok && marketplace.OfficialOpenAIChannel(c) {
+			openAIRequest.Store = common.RawMessage("false")
 		}
 		relaycommon.AppendRequestConversionFromRequest(info, convertedRequest)
 		jsonData, err := common.Marshal(convertedRequest)
