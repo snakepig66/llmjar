@@ -1228,3 +1228,25 @@ T+7（已按 T+7 实现）；流式截断不收费（已实现）；改倍率不
 ### 第六批门禁
 - `go build ./...` ✅；`go vet ./marketplace/...` ✅；`go test ./marketplace/ -run 'TestVerify|TestPatrol|TestFingerprint|TestModelHealth|TestCustomChannel|TestSellerModel' -count=1` ✅（全量 marketplace 由 task-16 跑通 93.99s）。
 - `cd site && bun run typecheck && bun run test && bun run build` ✅（668 tests）。
+
+---
+
+## ShareLLM 全量对齐 · 第七批（2026-12-19）
+
+### 可售 Embedding 模型种子（task-17）
+- 模型池新增 `text-embedding-v4`、`text-embedding-v3`（origin_vendor=`aliyun-bailian`，context 8192，capabilities=`["embedding"]`，标准名上游映射，active）。
+- 价目表新增 `aliyun-bailian` 两条 TierFlat/Version 1：InputMicroPerMTok=500,000（¥0.5/百万输入 tokens），Output/CacheRead/CacheWrite=0，EffectiveAt 2026-10-01；来源：阿里云百炼 text-embedding 同步 API 价格页（每千输入 token ¥0.0005，单行 8192 token）。
+- `SeedModelChannelPool` 改为逐行“缺失则插入、已有则跳过”，已有库重启补齐新模型/渠道/资格（不覆盖管理员改动）；`poolChannelModelSeeds` 增加两条唯一资格行（Verified、系数 1000）。
+- 种子与价目幂等；新增测试覆盖已有库补齐、管理员改动不覆盖、embedding 报价（1M 输入=500,000 微元，输出/缓存为 0）；SQLite 全量 + MySQL 8.0.46 / PostgreSQL 16.16 目标集通过。
+- 备注：删除种子行后重启会补回（与既有 SeedPrices/SeedTrustPool 语义一致）；PROGRESS 历史“20 个模型”旧数字，实际种子 22。
+
+### 订阅套餐外部支付网关（task-18）
+- 钱包订阅套餐购买弹窗支持：余额支付、epay 类、Stripe、Creem、Waffo Pancake；网关按 `topup/info` enable 字段 + 套餐自身商品引用（`stripe_price_id`/`creem_product_id`/`waffo_pancake_product_id`）动态显示，未配置隐藏。
+- 按后端实际字段接入：epay `{plan_id,payment_method}` 原始返回 `{message,data,url}` 表单提交；Stripe `{plan_id}` → `data.pay_link`；Creem `{plan_id}` → `data.checkout_url`/`order_id`；Waffo Pancake `{plan_id}` → `data.checkout_url`/`order_id`；跳转 URL 仅允许 http(s)。
+- 新增 `mp:last-subscription` 标记与 `SubscriptionReturnWatcher`：epay/Creem/Waffo Pancake 按订单号轮询充值订单完成态，Stripe 按 `/subscription/self` 基线检测新订阅；与充值回跳标记互不干扰；回跳经 `/wallet?pay=` / `/wallet` 转 `topup=returning` 处理。
+- 新增 31 例测试；site 全量 112 文件 / 699 测试通过；typecheck、build 通过。
+- 限制：订阅外部支付可见性沿用充值网关全局 enable 字段（仅配订阅商品未配充值商品时入口隐藏）；epay 失败/取消统一轮询超时提示；裸 `/console/wallet` 回跳不会自动轮询。
+
+### 第七批门禁
+- `go build ./...` ✅；`go vet ./marketplace/...` ✅；`go test ./marketplace/... -count=1` ✅（99.4s，SQLite）+ MySQL/PostgreSQL 目标集 ✅。
+- `cd site && bun run typecheck && bun run test && bun run build` ✅（699 tests）。
