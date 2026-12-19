@@ -1368,3 +1368,23 @@ T+7（已按 T+7 实现）；流式截断不收费（已实现）；改倍率不
 ### 第十三批门禁
 - `go build ./...` ✅；`go vet ./...` ✅；`make test` 全量 ✅；`go test ./controller -run 'TestSiteLedger|TestSystemNotice'` ✅；三方言矩阵 ✅。
 - `cd site && bun run typecheck && bun run test && bun run build` ✅（829 tests）。
+
+---
+
+## ShareLLM 全量对齐 · 第十四批（2026-12-19）
+
+### 侧栏广告公开读取与保存校验（task-31）
+- 新增 `GET /api/sidebar-ads`（匿名、DisableCache）：读取 option `console_setting.sidebar_ads` 并规范化返回 `{images:[3],texts:[3],manual_expires:{},rentable:[]}`；缺失/非法 JSON 返回空默认不 500；过滤过期 manual_expires、丢弃不安全 URL（仅空/站内 `/...`/http(s)，拒绝 `//`、反斜杠、控制字符、javascript/data 等）、text 超 60 rune 整槽清空、rentable 合法 key 去重保序。
+- 新增 `PUT /api/sidebar-ads`（RootAuth、PAT `option:write`）：严格校验（结构/类型/槽数、URL 安全、text ≤60、manual_expires 未来 Unix 秒、rentable 合法 key），失败 400 英文 message 且不持久化；成功规范化后写 `model.UpdateOption("console_setting.sidebar_ads")` 并同步 OptionMap；审计仅记录 option key，不含广告内容；未知顶层字段忽略、`{}` 清空。
+- 测试：规范化/GET 空脏数据/过期/安全 URL/PUT 21 组非法/持久化/权限（匿名 401、普通用户/admin 403、root 200）/不泄露 option；`go build ./...`、`go vet ./...`、`go test ./controller -run TestSidebarAds`、router/middleware 目标测试通过。
+- 遗留：租位订单/指标与自动到期清空广告内容未做（manual_expires/rentable 仅过滤）；新英文错误暂未接入前端中文映射（待前端侧栏广告页）。
+
+### 兑换码与审计日志运营页（task-30）
+- `/console/ops/redemptions`（管理员可见，与 `/api/redemption` AdminAuth 一致）：搜索/分页（keyword/status）、状态映射（启用/禁用/已使用/过期推导）、额度按 `quota_per_unit` 折算 ¥；生成（name/quota/count/expired_time；返回 `string[]`；合规未确认错误映射；生成后弹窗展示完整 key 可复制，key 只存组件 state；部分失败保留已生成 key）；编辑/启停（status_only）/单删/批量删/清理失效；空/错/加载态。
+- `/console/ops/audit`（root-only，与 AuditRead 仅 root 一致）：`GET /api/audit` 筛选/分页（username/category/token_ref/exclude_token_ref/request_id/success/日期按 Asia/Shanghai 自然日转 Unix 秒）；token_ref 输入 64 hex 校验、展示脱敏；列表时间/用户/类别/动作/路由/方法/状态码/结果/request_id/IP/摘要；详情抽屉纯文本展示 JSON metadata；不展示明文凭据。
+- 新增 44 例前端测试；site 全量 132 文件 / 868 测试通过；typecheck/build 通过。
+- 备注：审计 action 与未知 failure_reason 保留原始代码，常见项已翻译；日期筛选为自然日粒度；admin 页与 root-only 差异按后端实际权限说明。
+
+### 第十四批门禁
+- `go build ./...` ✅；`go vet ./...` ✅；`go test ./controller -run TestSidebarAds`、`go test ./router/ ./middleware/ -count=1` ✅。
+- `cd site && bun run typecheck && bun run test && bun run build` ✅（868 tests）。
