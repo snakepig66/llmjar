@@ -138,6 +138,7 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	// operator configuration and declared under /api/growth below.
 	"GET /api/user/growth":                         accessTokenScopeRule("wallet:read"),
 	"GET /api/user/growth/history":                 accessTokenScopeRule("wallet:read"),
+	"GET /api/user/growth/adjustments":             accessTokenScopeRule("wallet:read"),
 	"GET /api/user/oauth/bindings":                 accessTokenScopeRule("account_security:read"),
 	"DELETE /api/user/oauth/bindings/:provider_id": accessTokenScopeRule("account_security:write"),
 
@@ -251,6 +252,7 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"PUT /api/growth/review-config":                      accessTokenScopeRule("option:write"),
 	"GET /api/growth/tiers":                              accessTokenScopeRule("wallet:read"),
 	"PUT /api/growth/tiers":                              accessTokenScopeRule("option:write"),
+	"POST /api/growth/adjust":                            accessTokenScopeRule("option:write"),
 	"GET /api/admin/direct-ip/config":                    accessTokenScopeRule("option:read"),
 	"PUT /api/admin/direct-ip/config":                    accessTokenScopeRule("option:write"),
 	"GET /api/admin/direct-ip/applications":              accessTokenScopeRule("option:read"),

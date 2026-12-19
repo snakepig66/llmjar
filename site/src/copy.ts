@@ -3425,7 +3425,7 @@ console.log(response.choices[0].message.content)
           '在钱包完成充值后回到本页查看最新成长值；计入成长值的充值会在下方成长记录中列出。',
         sourceTitle: '成长值来源说明',
         sourceNotice:
-          '每笔已完成的充值按每满 ¥1 计 1 成长值、单笔不足 ¥1 不计；未完成、失败或已退款的订单、兑换码与赠送额度不计入成长值。成长值由历史已完成充值累计得出，没有单独的有效期。',
+          '每笔已完成的充值按每满 ¥1 计 1 成长值、单笔不足 ¥1 不计；未完成、失败或已退款的订单、兑换码与赠送额度不计入成长值。成长值由历史已完成充值累计得出，运营手工调整会在此基础上加减；成长值没有单独的有效期。',
         scopeTitle: '当前版本范围',
         scopeNotice:
           '本页展示成长值、等级阶梯与权益说明；免费模型窗口、荣誉勋章与奖章商店暂未开放，等级不会自动发放额外权益或折扣。',
@@ -3457,11 +3457,29 @@ console.log(response.choices[0].message.content)
         emptyNext: '去钱包充值，成功后回到本页查看成长值。',
         paginationAria: '成长记录分页',
       },
+      adjustments: {
+        title: '调整记录',
+        hint: '运营手工调整成长值的记录，仅本人可见；正数为增加、负数为扣减，调整结果已计入上方的成长值。',
+        count: (total: number) => `共 ${total} 条记录`,
+        columns: {
+          delta: '调整值',
+          reason: '调整原因',
+          createdAt: '调整时间',
+        },
+        deltaPlus: (delta: number) => `+${delta}`,
+        deltaMinus: (delta: number) => `${delta}`,
+        noReason: '运营没有填写原因',
+        emptyTitle: '还没有调整记录',
+        emptyReason: '运营还没有对你的成长值做过手工调整。',
+        emptyNext: '正常充值仍会继续累积成长值；如有疑问请联系运营。',
+        paginationAria: '成长值调整记录分页',
+      },
       errors: {
         generic: '操作没有完成，请稍后重试。',
         loadStatus: '成长信息加载失败，请稍后重试。',
         loadTiers: '等级阶梯加载失败，请稍后重试。',
         loadHistory: '成长记录加载失败，请稍后重试。',
+        loadAdjustments: '成长值调整记录加载失败，请稍后重试。',
         userNotFound: '用户不存在或登录状态异常，请重新登录后重试。',
         invalidPage: '分页参数无效，请刷新后重试。',
       },
@@ -6925,7 +6943,7 @@ console.log(response.choices[0].message.content)
 
     adminGrowth: {
       title: '成长等级配置',
-      lead: '配置成长值与等级阶梯：等级按用户累计成长值自动匹配，保存后立即生效；权益说明仅用于展示，不会自动发放额外权益、折扣或额度。',
+      lead: '配置成长值与等级阶梯，并按用户手工调整成长值：等级按用户累计成长值自动匹配，保存后立即生效；权益说明仅用于展示，不会自动发放额外权益、折扣或额度。',
       noticeTitle: '等级仅用于匹配与展示',
       notice:
         '等级按用户累计成长值自动匹配，不会自动发放额外权益、折扣或额度；权益说明仅在「成长与权益」页展示，留空时显示“运营暂未配置权益说明”。',
@@ -6961,6 +6979,32 @@ console.log(response.choices[0].message.content)
       cancel: '重置',
       saved: '成长等级配置已保存',
       emptyRowLevel: '未填',
+      adjust: {
+        title: '成长值调整',
+        hint: '按用户 ID 手工增减成长值：正数为增加、负数为扣减；调整只改变成长值总量，不会修改用户的充值记录。',
+        userId: '用户 ID',
+        userIdPlaceholder: '要调整的用户 ID',
+        delta: '调整值',
+        deltaHint:
+          '−1000000000000 至 1000000000000 之间的非零整数；扣减后该用户的成长值不能为负。',
+        deltaPlaceholder: '例如 100 或 -50',
+        reason: '调整原因（可选）',
+        reasonHint: '最多 500 个字符，会写入审计日志，并出现在该用户自己的调整记录里。',
+        reasonPlaceholder: '例如：活动补发 / 误发回收',
+        submit: '提交调整',
+        submitting: '正在提交',
+        success: (growth: string) => `调整已完成，该用户当前成长值 ${growth}`,
+        validation: {
+          userId: '用户 ID 须为正整数。',
+          delta: '调整值须为 −1000000000000 至 1000000000000 之间的非零整数。',
+          reasonTooLong: '调整原因最多 500 个字符。',
+        },
+        errors: {
+          notFound: '没有找到对应的用户，请核对用户 ID。',
+          belowZero: '扣减后成长值会变成负数，请减少扣减数量。',
+          failed: '成长值调整没有完成，请稍后重试。',
+        },
+      },
       validation: {
         tierCount: '等级档位数量须为 1–20 个。',
         levelFormat: '等级须为 1–99 的整数。',

@@ -17,14 +17,21 @@
 import { copy } from '@/copy'
 import { api } from '@/lib/api'
 import { runeLength } from '@/features/direct-ip/validation'
-import { normalizeTierList } from '@/features/growth/api'
 import {
+  normalizeGrowthAdjustmentResult,
+  normalizeTierList,
+} from '@/features/growth/api'
+import {
+  GROWTH_MAX_ADJUSTMENT,
+  GROWTH_MAX_ADJUST_REASON_RUNES,
   GROWTH_MAX_BENEFITS_RUNES,
   GROWTH_MAX_LEVEL,
   GROWTH_MAX_MIN_GROWTH,
   GROWTH_MAX_NAME_RUNES,
   GROWTH_MAX_TIERS,
   GROWTH_MIN_LEVEL,
+  type GrowthAdjustmentPayload,
+  type GrowthAdjustmentResult,
   type GrowthTier,
   type GrowthTiersPayload,
 } from '@/features/growth/types'
@@ -206,4 +213,81 @@ export async function saveAdminGrowthTiers(
   payload: GrowthTiersPayload,
 ): Promise<GrowthTier[]> {
   return normalizeTierList(await api.put('/growth/tiers', payload))
+}
+
+const adjustCopy = copy.pages.adminGrowth.adjust
+const SIGNED_INTEGER_RE = /^-?\d+$/
+
+export interface GrowthAdjustForm {
+  userId: string
+  delta: string
+  reason: string
+}
+
+export type GrowthAdjustField = keyof GrowthAdjustForm
+
+export type GrowthAdjustErrors = Partial<Record<GrowthAdjustField, string>>
+
+export interface GrowthAdjustValidation {
+  payload: GrowthAdjustmentPayload | null
+  errors: GrowthAdjustErrors
+}
+
+/** 空表单：运营从零填写用户 ID、调整值与原因。 */
+export function emptyGrowthAdjustForm(): GrowthAdjustForm {
+  return { userId: '', delta: '', reason: '' }
+}
+
+/** 校验与后端一致：用户 ID 正整数、调整值非零且不超上限、原因 ≤500。 */
+export function validateGrowthAdjustForm(
+  form: GrowthAdjustForm,
+): GrowthAdjustValidation {
+  const errors: GrowthAdjustErrors = {}
+
+  const userIdText = form.userId.trim()
+  let userId: number | null = null
+  if (!INTEGER_RE.test(userIdText)) {
+    errors.userId = adjustCopy.validation.userId
+  } else {
+    const parsed = Number(userIdText)
+    if (!Number.isSafeInteger(parsed) || parsed < 1) {
+      errors.userId = adjustCopy.validation.userId
+    } else {
+      userId = parsed
+    }
+  }
+
+  const deltaText = form.delta.trim()
+  let delta: number | null = null
+  if (!SIGNED_INTEGER_RE.test(deltaText)) {
+    errors.delta = adjustCopy.validation.delta
+  } else {
+    const parsed = Number(deltaText)
+    if (
+      !Number.isSafeInteger(parsed) ||
+      parsed === 0 ||
+      Math.abs(parsed) > GROWTH_MAX_ADJUSTMENT
+    ) {
+      errors.delta = adjustCopy.validation.delta
+    } else {
+      delta = parsed
+    }
+  }
+
+  const reason = form.reason.trim()
+  if (runeLength(reason) > GROWTH_MAX_ADJUST_REASON_RUNES) {
+    errors.reason = adjustCopy.validation.reasonTooLong
+  }
+
+  if (userId === null || delta === null || Object.keys(errors).length > 0) {
+    return { payload: null, errors }
+  }
+  return { payload: { user_id: userId, delta, reason }, errors }
+}
+
+/** 提交调整：POST /api/growth/adjust，返回该用户调整后的成长值总量。 */
+export async function submitAdminGrowthAdjust(
+  payload: GrowthAdjustmentPayload,
+): Promise<GrowthAdjustmentResult> {
+  return normalizeGrowthAdjustmentResult(await api.post('/growth/adjust', payload))
 }

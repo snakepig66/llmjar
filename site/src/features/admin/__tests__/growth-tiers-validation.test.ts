@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 
 import { copy } from '@/copy'
 import {
+  GROWTH_MAX_ADJUSTMENT,
+  GROWTH_MAX_ADJUST_REASON_RUNES,
   GROWTH_MAX_MIN_GROWTH,
   GROWTH_MAX_TIERS,
   type GrowthTier,
@@ -11,7 +13,9 @@ import {
   growthTiersFormFromTiers,
   growthTiersSignature,
   newGrowthTierRow,
+  validateGrowthAdjustForm,
   validateGrowthTiersForm,
+  type GrowthAdjustForm,
   type GrowthTierRowForm,
 } from '../growth-api'
 
@@ -242,5 +246,73 @@ describe('growth tier form validation', () => {
       benefits: validation.benefitsTooLong,
     })
     expect(result.errors.rows[1]).toEqual({})
+  })
+})
+
+describe('growth adjustment form validation', () => {
+  const adjustCopy = copy.pages.adminGrowth.adjust
+
+  function form(overrides: Partial<GrowthAdjustForm> = {}): GrowthAdjustForm {
+    return { userId: '42', delta: '100', reason: '活动补发', ...overrides }
+  }
+
+  it('trims the fields and builds the adjustment payload', () => {
+    const result = validateGrowthAdjustForm(
+      form({ userId: ' 42 ', delta: ' -250 ', reason: '  误发回收  ' }),
+    )
+    expect(result.errors).toEqual({})
+    expect(result.payload).toEqual({
+      user_id: 42,
+      delta: -250,
+      reason: '误发回收',
+    })
+  })
+
+  it('accepts the bound deltas and an empty reason', () => {
+    expect(
+      validateGrowthAdjustForm(form({ delta: '1000000000000', reason: '' }))
+        .payload,
+    ).toEqual({ user_id: 42, delta: GROWTH_MAX_ADJUSTMENT, reason: '' })
+    expect(
+      validateGrowthAdjustForm(form({ delta: '-1000000000000' })).payload,
+    ).toEqual({ user_id: 42, delta: -GROWTH_MAX_ADJUSTMENT, reason: '活动补发' })
+  })
+
+  it('rejects a missing, non-integer or non-positive user id', () => {
+    for (const value of ['', '  ', 'abc', '1.5', '0', '-3']) {
+      const result = validateGrowthAdjustForm(form({ userId: value }))
+      expect(result.payload).toBeNull()
+      expect(result.errors.userId).toBe(adjustCopy.validation.userId)
+    }
+  })
+
+  it('rejects a zero, fractional or out-of-range delta', () => {
+    for (const value of ['', '0', '1.5', 'abc', '+5', '1000000000001', '-1000000000001']) {
+      const result = validateGrowthAdjustForm(form({ delta: value }))
+      expect(result.payload).toBeNull()
+      expect(result.errors.delta).toBe(adjustCopy.validation.delta)
+    }
+  })
+
+  it('rejects a reason longer than 500 code points after trimming', () => {
+    const result = validateGrowthAdjustForm(
+      form({ reason: `  ${'好'.repeat(GROWTH_MAX_ADJUST_REASON_RUNES + 1)}  ` }),
+    )
+    expect(result.payload).toBeNull()
+    expect(result.errors.reason).toBe(adjustCopy.validation.reasonTooLong)
+  })
+
+  it('reports every invalid field at once', () => {
+    const result = validateGrowthAdjustForm({
+      userId: 'x',
+      delta: '0',
+      reason: '好'.repeat(GROWTH_MAX_ADJUST_REASON_RUNES + 1),
+    })
+    expect(result.payload).toBeNull()
+    expect(result.errors).toEqual({
+      userId: adjustCopy.validation.userId,
+      delta: adjustCopy.validation.delta,
+      reason: adjustCopy.validation.reasonTooLong,
+    })
   })
 })

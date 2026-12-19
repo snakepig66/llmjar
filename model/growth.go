@@ -1,9 +1,11 @@
 package model
 
 import (
+	"errors"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
 
@@ -12,15 +14,24 @@ import (
 
 // Growth tiers and growth value.
 //
-// Growth value is derived from the user's successful top-up orders; there is no
-// separate growth ledger. Only TopUp rows with status "success" count, which
-// includes top-ups completed by an administrator because that path creates a
-// success TopUp as well. For each successful top-up the money (yuan) is read as
-// its decimal value, converted once to whole cents (round half away from zero)
-// and the earned growth is floor(money_cents / 100): one full yuan is one growth
-// point and the remainder of a single top-up never carries over. The user's
-// total growth is the sum of each top-up's earned growth (never a float sum and
-// never floor(total cents / 100), so two 0.99 top-ups earn zero points).
+// Growth value is derived from the user's successful top-up orders and from
+// manual operator adjustments, which are the only growth rows this package
+// writes. Only TopUp rows with status "success" count, which includes top-ups
+// completed by an administrator because that path creates a success TopUp as
+// well. For each successful top-up the money (yuan) is read as its decimal
+// value, converted once to whole cents (round half away from zero) and the
+// earned growth is floor(money_cents / 100): one full yuan is one growth point
+// and the remainder of a single top-up never carries over. The user's total
+// growth is the sum of each top-up's earned growth plus every adjustment delta.
+// Totals are never a float sum and never floor(total cents / 100), so two 0.99
+// top-ups earn zero points.
+//
+// Operator adjustments live in mp_growth_adjustments, one append-only row per
+// change carrying the delta, the reason, the operator and a random ref. An
+// adjustment may never pull a user below zero growth, and concurrent
+// adjustments of one user serialize on that user's row, so the guard cannot be
+// raced. Top-ups stay the only positive source the platform bills for; nothing
+// in this package grants tiers or benefits, it only counts.
 //
 // Tiers are operator-configured rows ordered by level. A user's tier is the
 // highest tier whose min_growth is <= the user's growth; progress compares the
@@ -40,8 +51,19 @@ const (
 	// GrowthMaxBenefitsRunes bounds the benefits description (varchar(500)).
 	GrowthMaxBenefitsRunes = 500
 
+	// GrowthMaxAdjustment bounds one manual operator adjustment (either sign).
+	GrowthMaxAdjustment int64 = 1_000_000_000_000
+	// GrowthMaxAdjustReasonRunes bounds an adjustment reason (varchar(500)).
+	GrowthMaxAdjustReasonRunes = 500
+
 	// growthCentsPerPoint is the number of cents in one growth point.
 	growthCentsPerPoint int64 = 100
+)
+
+// Growth adjustment errors the HTTP layer maps to its own status codes.
+var (
+	ErrGrowthUserNotFound = errors.New("growth user not found")
+	ErrGrowthBelowZero    = errors.New("growth adjustment would make the total negative")
 )
 
 // GrowthTier is one configured growth tier. Level is unique across the table;
@@ -128,6 +150,40 @@ type UserGrowthView struct {
 	Tier     *GrowthTierView `json:"tier"`
 	NextTier *GrowthTierView `json:"next_tier"`
 	Progress GrowthProgress  `json:"progress"`
+}
+
+// GrowthAdjustment is one manual operator change of a user's growth value.
+// Delta is signed (positive grants, negative removes), OperatorId is the
+// administrator who made the change and Ref gives the row a stable identity in
+// the manage audit trail.
+type GrowthAdjustment struct {
+	Id         int64  `json:"id" gorm:"primaryKey;autoIncrement"`
+	UserId     int64  `json:"user_id" gorm:"type:bigint;not null;index:idx_growth_adjustment_user,priority:1"`
+	Delta      int64  `json:"delta" gorm:"type:bigint;not null"`
+	Reason     string `json:"reason" gorm:"type:varchar(500);not null"`
+	OperatorId int64  `json:"operator_id" gorm:"type:bigint;not null"`
+	Ref        string `json:"ref" gorm:"type:varchar(64);not null;uniqueIndex:idx_growth_adjustment_ref"`
+	CreatedAt  int64  `json:"created_at" gorm:"type:bigint;not null;index:idx_growth_adjustment_user,priority:2"`
+}
+
+func (GrowthAdjustment) TableName() string { return "mp_growth_adjustments" }
+
+// GrowthAdjustmentResult is returned to the operator after one adjustment.
+// Username is internal: the API response carries the id and the new total.
+type GrowthAdjustmentResult struct {
+	UserId   int64  `json:"user_id"`
+	Username string `json:"-"`
+	Growth   int64  `json:"growth"`
+	Delta    int64  `json:"delta"`
+	Ref      string `json:"ref"`
+}
+
+// GrowthAdjustmentItem is one row of a user's own adjustment history.
+type GrowthAdjustmentItem struct {
+	Id        int64  `json:"id"`
+	Delta     int64  `json:"delta"`
+	Reason    string `json:"reason"`
+	CreatedAt int64  `json:"created_at"`
 }
 
 type growthTierSeed struct {
@@ -335,12 +391,20 @@ func topUpGrowth(money float64) (moneyCents, growth int64) {
 	return cents, cents / growthCentsPerPoint
 }
 
-// GetUserGrowthValue sums the growth earned by the user's successful top-ups.
-// Each order is floored independently before summing, so partial yuan never
-// combine across orders and the result is exact integer arithmetic.
+// GetUserGrowthValue sums the growth earned by the user's successful top-ups
+// and every operator adjustment. Each order is floored independently before
+// summing, so partial yuan never combine across orders and the result is exact
+// integer arithmetic. The total is clamped at zero so no arithmetic path can
+// hand a negative growth value to the tier calculation.
 func GetUserGrowthValue(userID int64) (int64, error) {
+	return growthValueTx(DB, userID)
+}
+
+// growthValueTx is GetUserGrowthValue against an explicit handle so the
+// adjustment transaction reads the same total it is about to change.
+func growthValueTx(tx *gorm.DB, userID int64) (int64, error) {
 	topUps := make([]TopUp, 0)
-	if err := DB.Select("money").Where("user_id = ? AND status = ?", userID, common.TopUpStatusSuccess).Find(&topUps).Error; err != nil {
+	if err := tx.Select("money").Where("user_id = ? AND status = ?", userID, common.TopUpStatusSuccess).Find(&topUps).Error; err != nil {
 		return 0, err
 	}
 	var growth int64
@@ -348,7 +412,77 @@ func GetUserGrowthValue(userID int64) (int64, error) {
 		_, earned := topUpGrowth(topUps[i].Money)
 		growth += earned
 	}
-	return growth, nil
+	var adjusted struct{ Total int64 }
+	if err := tx.Model(&GrowthAdjustment{}).
+		Select("COALESCE(SUM(delta), 0) AS total").
+		Where("user_id = ?", userID).
+		Scan(&adjusted).Error; err != nil {
+		return 0, err
+	}
+	return max(int64(0), growth+adjusted.Total), nil
+}
+
+// AdjustUserGrowth applies one manual operator change. Validation mirrors the
+// tier contract (positive user, non-zero bounded delta, trimmed reason within
+// the column width); the row insert and the non-negative guard commit in one
+// transaction while the user row is locked, so two operators adjusting the same
+// user cannot both spend the same growth headroom.
+func AdjustUserGrowth(userID, operatorID, delta int64, reason string) (*GrowthAdjustmentResult, error) {
+	if userID <= 0 || delta == 0 || delta > GrowthMaxAdjustment || delta < -GrowthMaxAdjustment {
+		return nil, common.NewMessage("Invalid growth adjustment")
+	}
+	reason = strings.TrimSpace(reason)
+	if utf8.RuneCountInString(reason) > GrowthMaxAdjustReasonRunes {
+		return nil, common.NewMessage("reason must not exceed {{max}} characters",
+			map[string]any{"max": GrowthMaxAdjustReasonRunes})
+	}
+	var user User
+	if err := DB.Select("id", "username").Where("id = ?", userID).Take(&user).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrGrowthUserNotFound
+		}
+		return nil, err
+	}
+	now := common.GetTimestamp()
+	result := &GrowthAdjustmentResult{
+		UserId:   userID,
+		Username: user.Username,
+		Delta:    delta,
+		Ref:      "growth:" + uuid.NewString(),
+	}
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		var locked User
+		if err := lockForUpdate(tx).Select("id").Where("id = ?", userID).Take(&locked).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrGrowthUserNotFound
+			}
+			return err
+		}
+		current, err := growthValueTx(tx, userID)
+		if err != nil {
+			return err
+		}
+		if current+delta < 0 {
+			return ErrGrowthBelowZero
+		}
+		row := GrowthAdjustment{
+			UserId:     userID,
+			Delta:      delta,
+			Reason:     reason,
+			OperatorId: operatorID,
+			Ref:        result.Ref,
+			CreatedAt:  now,
+		}
+		if err := tx.Create(&row).Error; err != nil {
+			return err
+		}
+		result.Growth = current + delta
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
 }
 
 // buildUserGrowthView computes the tier, next tier and progress from a growth
@@ -413,7 +547,8 @@ func GetUserGrowth(userID int64) (UserGrowthView, error) {
 // ListUserGrowthHistory returns one page of the user's successful top-ups,
 // newest first (create_time DESC, id DESC), each with its exact cent value and
 // earned growth. Successful top-ups earning zero growth are included so the
-// history always sums to the user's growth total.
+// page sums to the growth the user earned by topping up; operator adjustments
+// are listed separately by ListUserGrowthAdjustments.
 func ListUserGrowthHistory(userID int64, pageInfo *common.PageInfo) ([]GrowthHistoryItem, int64, error) {
 	items := make([]GrowthHistoryItem, 0)
 	var total int64
@@ -442,6 +577,39 @@ func ListUserGrowthHistory(userID int64, pageInfo *common.PageInfo) ([]GrowthHis
 			MoneyCents: cents,
 			Growth:     earned,
 			CreatedAt:  topUps[i].CreateTime,
+		})
+	}
+	return items, total, nil
+}
+
+// ListUserGrowthAdjustments returns one page of the caller's operator
+// adjustments, newest first. The operator id and the audit ref stay internal:
+// the user reads the delta, the reason and when it happened.
+func ListUserGrowthAdjustments(userID int64, pageInfo *common.PageInfo) ([]GrowthAdjustmentItem, int64, error) {
+	items := make([]GrowthAdjustmentItem, 0)
+	var total int64
+	if err := DB.Model(&GrowthAdjustment{}).Where("user_id = ?", userID).Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	start, ok := scPageStart(pageInfo, total)
+	if !ok {
+		return items, total, nil
+	}
+	rows := make([]GrowthAdjustment, 0)
+	if err := DB.Select("id, delta, reason, created_at").
+		Where("user_id = ?", userID).
+		Order("created_at DESC, id DESC").
+		Limit(pageInfo.GetPageSize()).
+		Offset(start).
+		Find(&rows).Error; err != nil {
+		return nil, 0, err
+	}
+	for i := range rows {
+		items = append(items, GrowthAdjustmentItem{
+			Id:        rows[i].Id,
+			Delta:     rows[i].Delta,
+			Reason:    rows[i].Reason,
+			CreatedAt: rows[i].CreatedAt,
 		})
 	}
 	return items, total, nil

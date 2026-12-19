@@ -70,10 +70,12 @@ func newGrowthTestRouter() *gin.Engine {
 	api.GET("/growth/tiers", middleware.UserAuth(), GetGrowthTiers)
 	growthRoot := api.Group("/growth", middleware.RootAuth())
 	growthRoot.PUT("/tiers", UpdateGrowthTiers)
+	growthRoot.POST("/adjust", AdminAdjustGrowth)
 
 	userRoute := api.Group("/user", middleware.UserAuth())
 	userRoute.GET("/growth", GetUserGrowth)
 	userRoute.GET("/growth/history", GetUserGrowthHistory)
+	userRoute.GET("/growth/adjustments", GetUserGrowthAdjustments)
 	return router
 }
 
@@ -109,6 +111,7 @@ func setupGrowthTestEnv(t *testing.T, kind, dsn string) *growthTestEnv {
 		&model.Option{},
 		&model.TopUp{},
 		&model.GrowthTier{},
+		&model.GrowthAdjustment{},
 	))
 
 	common.OptionMapRWMutex.Lock()
@@ -685,6 +688,8 @@ func TestGrowthTierValidationAndPermissions(t *testing.T) {
 		{http.MethodPut, "/api/growth/tiers", validBody},
 		{http.MethodGet, "/api/user/growth", ""},
 		{http.MethodGet, "/api/user/growth/history", ""},
+		{http.MethodGet, "/api/user/growth/adjustments", ""},
+		{http.MethodPost, "/api/growth/adjust", `{"user_id":1,"delta":10}`},
 	}
 	for _, route := range anonymousRoutes {
 		t.Run("anonymous "+route.method+" "+route.path, func(t *testing.T) {
@@ -692,9 +697,13 @@ func TestGrowthTierValidationAndPermissions(t *testing.T) {
 		})
 	}
 
-	// Tier writes are root-only: common and admin tokens get 403 and change nothing.
+	// Tier writes and growth adjustments are root-only: common and admin
+	// tokens get 403 and change nothing.
 	for _, token := range []string{env.buyerToken, env.adminToken} {
 		adSlotsExpectError(t, adSlotsRequest(env.router, http.MethodPut, "/api/growth/tiers", token, validBody),
+			http.StatusForbidden, "Unauthorized, insufficient privileges")
+		adSlotsExpectError(t, adSlotsRequest(env.router, http.MethodPost, "/api/growth/adjust", token,
+			scBody(t, map[string]any{"user_id": env.buyerID, "delta": 10})),
 			http.StatusForbidden, "Unauthorized, insufficient privileges")
 	}
 	afterDenied, err := model.ListGrowthTiers()
@@ -714,6 +723,10 @@ func TestGrowthTierValidationAndPermissions(t *testing.T) {
 		assert.Zero(t, history.Total)
 		assert.NotNil(t, history.Items)
 		assert.Empty(t, history.Items)
+		adjustments := growthAdjustments(t, env, token, "")
+		assert.Zero(t, adjustments.Total)
+		assert.NotNil(t, adjustments.Items)
+		assert.Empty(t, adjustments.Items)
 	}
 
 	// Root can save the replacement.
@@ -752,11 +765,13 @@ func TestGrowthPATScopes(t *testing.T) {
 	assert.Equal(t, growthDefaultTierViews(), growthGetTiers(t, env, buyerRead))
 	assert.Equal(t, int64(1), growthGet(t, env, buyerRead).Growth)
 	assert.Equal(t, 1, growthHistory(t, env, buyerRead, "").Total)
+	assert.Zero(t, growthAdjustments(t, env, buyerRead, "").Total)
 	assert.Equal(t, growthDefaultTierViews(), growthGetTiers(t, env, rootWalletRead))
 	for _, token := range []string{buyerWrite, buyerWrong, rootOptionRead} {
 		expectScopeDenied(t, adSlotsRequest(env.router, http.MethodGet, "/api/growth/tiers", token, ""), "wallet:read")
 		expectScopeDenied(t, adSlotsRequest(env.router, http.MethodGet, "/api/user/growth", token, ""), "wallet:read")
 		expectScopeDenied(t, adSlotsRequest(env.router, http.MethodGet, "/api/user/growth/history", token, ""), "wallet:read")
+		expectScopeDenied(t, adSlotsRequest(env.router, http.MethodGet, "/api/user/growth/adjustments", token, ""), "wallet:read")
 	}
 
 	// Tier writes need option:write; wallet scopes never grant operator writes.
@@ -765,6 +780,9 @@ func TestGrowthPATScopes(t *testing.T) {
 	}})
 	expectScopeDenied(t, adSlotsRequest(env.router, http.MethodPut, "/api/growth/tiers", rootOptionRead, validBody), "option:write")
 	expectScopeDenied(t, adSlotsRequest(env.router, http.MethodPut, "/api/growth/tiers", rootWalletRead, validBody), "option:write")
+	adjustBody := scBody(t, map[string]any{"user_id": env.buyerID, "delta": 5})
+	expectScopeDenied(t, adSlotsRequest(env.router, http.MethodPost, "/api/growth/adjust", rootOptionRead, adjustBody), "option:write")
+	expectScopeDenied(t, adSlotsRequest(env.router, http.MethodPost, "/api/growth/adjust", rootWalletRead, adjustBody), "option:write")
 	// A common user's token is rejected by the root-only role check first.
 	for _, token := range []string{buyerRead, buyerWrite} {
 		adSlotsExpectError(t, adSlotsRequest(env.router, http.MethodPut, "/api/growth/tiers", token, validBody),
@@ -776,10 +794,15 @@ func TestGrowthPATScopes(t *testing.T) {
 
 	saved := growthPutTiers(t, env, rootOptionWrite, validBody)
 	assert.Equal(t, []model.GrowthTierView{{Level: 1, Name: "Lv.1", MinGrowth: 0, Benefits: "PAT"}}, saved.Tiers)
+	// option:write also covers a growth adjustment; the token's owner is the
+	// operator of record.
+	adjusted := growthPostAdjust(t, env, rootOptionWrite, adjustBody)
+	assert.Equal(t, int64(6), adjusted.Growth)
 
-	// Browser sessions still work alongside tokens.
+	// Browser sessions still work alongside tokens, and the adjustment made
+	// through the PAT is visible to the buyer it applied to.
 	assert.Equal(t, saved.Tiers, growthGetTiers(t, env, env.buyerToken))
-	assert.Equal(t, int64(1), growthGet(t, env, env.buyerToken).Growth)
+	assert.Equal(t, int64(6), growthGet(t, env, env.buyerToken).Growth)
 }
 
 // ---------------------------------------------------------------------------
@@ -795,6 +818,12 @@ func verifyGrowthSchema(t *testing.T, db *gorm.DB, dialect string) {
 		[]string{"id", "level", "name", "min_growth", "benefits", "created_at", "updated_at"},
 		[]string{"min_growth", "created_at", "updated_at"},
 		[]string{"name", "benefits"}, "")
+	require.True(t, db.Migrator().HasTable(&model.GrowthAdjustment{}), dialect+": mp_growth_adjustments table missing")
+	require.True(t, db.Migrator().HasIndex(&model.GrowthAdjustment{}, "idx_growth_adjustment_ref"), dialect+": unique index idx_growth_adjustment_ref missing")
+	verifySCTableColumns(t, db, dialect, "mp_growth_adjustments", &model.GrowthAdjustment{},
+		[]string{"id", "user_id", "delta", "reason", "operator_id", "ref", "created_at"},
+		[]string{"user_id", "delta", "operator_id", "created_at"},
+		[]string{"reason", "ref"}, "")
 }
 
 func TestGrowthMigrationMatrix(t *testing.T) {
@@ -1062,4 +1091,144 @@ func runGrowthMigrationMatrix(t *testing.T, dialect adSlotsTestDialect, upgrade 
 	}
 	assert.Equal(t, expectedAfter, growthGet(t, env, afterToken))
 	assert.Equal(t, 1, growthHistory(t, env, afterToken, "?page_size=10").Total)
+}
+
+// ---------------------------------------------------------------------------
+// Manual adjustments: operator-only writes, the non-negative guard, stacking on
+// top-up growth, own-only reads, ordering/pagination and the audit trail.
+// ---------------------------------------------------------------------------
+
+func growthPostAdjust(
+	t *testing.T,
+	env *growthTestEnv,
+	token, body string,
+) model.GrowthAdjustmentResult {
+	t.Helper()
+	return adSlotsDecodeSuccess[model.GrowthAdjustmentResult](t,
+		adSlotsRequest(env.router, http.MethodPost, "/api/growth/adjust", token, body))
+}
+
+func growthAdjustments(
+	t *testing.T,
+	env *growthTestEnv,
+	token, query string,
+) adSlotsTestPage[model.GrowthAdjustmentItem] {
+	t.Helper()
+	return adSlotsDecodeSuccess[adSlotsTestPage[model.GrowthAdjustmentItem]](t,
+		adSlotsRequest(env.router, http.MethodGet, "/api/user/growth/adjustments"+query, token, ""))
+}
+
+func TestGrowthAdjustments(t *testing.T) {
+	for _, dialect := range adSlotsTestDialects() {
+		t.Run(dialect.name, func(t *testing.T) {
+			dsn := os.Getenv(dialect.env)
+			if dialect.env != "" && dsn == "" {
+				t.Skip("set " + dialect.env + " to run the " + dialect.name + " growth adjustment checks")
+			}
+			runGrowthAdjustments(t, dialect, dsn)
+		})
+	}
+}
+
+func runGrowthAdjustments(t *testing.T, dialect adSlotsTestDialect, dsn string) {
+	env := setupGrowthTestEnv(t, dialect.name, dsn)
+	require.NoError(t, model.EnsureGrowthTiers())
+
+	userID, token := growthNewUser(t, "gadj")
+
+	// A user with no top-ups starts at zero and can be granted growth; the
+	// reason is trimmed and the ledger row keeps its own ref.
+	grant := growthPostAdjust(t, env, env.rootToken, scBody(t, map[string]any{
+		"user_id": userID, "delta": 250, "reason": "  活动补发  ",
+	}))
+	assert.Equal(t, userID, grant.UserId)
+	assert.Equal(t, int64(250), grant.Delta)
+	assert.Equal(t, int64(250), grant.Growth)
+	assert.True(t, strings.HasPrefix(grant.Ref, "growth:"), grant.Ref)
+
+	view := growthGet(t, env, token)
+	assert.Equal(t, int64(250), view.Growth)
+	require.NotNil(t, view.Tier)
+	assert.Equal(t, 2, view.Tier.Level)
+
+	// Adjustments stack on top of top-up growth (¥100 = 100 growth).
+	growthSeedTopUp(t, userID, 100.00, common.TopUpStatusSuccess, 700)
+	assert.Equal(t, int64(350), growthGet(t, env, token).Growth)
+
+	debit := growthPostAdjust(t, env, env.rootToken, scBody(t, map[string]any{
+		"user_id": userID, "delta": -50, "reason": " 误发回收 ",
+	}))
+	assert.Equal(t, int64(-50), debit.Delta)
+	assert.Equal(t, int64(300), debit.Growth)
+
+	var stored model.GrowthAdjustment
+	require.NoError(t, model.DB.Where("user_id = ? AND delta = ?", userID, int64(250)).Take(&stored).Error)
+	assert.Equal(t, "活动补发", stored.Reason)
+	assert.Equal(t, env.rootID, stored.OperatorId)
+	assert.Equal(t, grant.Ref, stored.Ref)
+
+	// The total may reach zero but never go negative, and a rejected
+	// adjustment writes nothing.
+	zero := growthPostAdjust(t, env, env.rootToken, scBody(t, map[string]any{
+		"user_id": userID, "delta": -300,
+	}))
+	assert.Equal(t, int64(0), zero.Growth)
+	adSlotsExpectError(t, adSlotsRequest(env.router, http.MethodPost, "/api/growth/adjust", env.rootToken,
+		scBody(t, map[string]any{"user_id": userID, "delta": -1, "reason": "too much"})),
+		http.StatusConflict, "growth must not become negative")
+	assert.Equal(t, int64(0), growthGet(t, env, token).Growth)
+
+	invalid := []struct {
+		name    string
+		body    string
+		message string
+	}{
+		{"malformed json", `{"user_id":`, "Invalid growth adjustment payload"},
+		{"null body", `null`, "Invalid growth adjustment payload"},
+		{"fractional delta", `{"user_id":1,"delta":1.5}`, "Invalid growth adjustment payload"},
+		{"string delta", `{"user_id":1,"delta":"5"}`, "Invalid growth adjustment payload"},
+		{"user id zero", scBody(t, map[string]any{"user_id": 0, "delta": 10}), "growth user_id must be a positive integer"},
+		{"delta zero", scBody(t, map[string]any{"user_id": userID, "delta": 0}), "growth delta must not be zero"},
+		{"delta over limit", scBody(t, map[string]any{"user_id": userID, "delta": model.GrowthMaxAdjustment + 1}), "growth delta is out of range"},
+		{"delta under limit", scBody(t, map[string]any{"user_id": userID, "delta": -(model.GrowthMaxAdjustment + 1)}), "growth delta is out of range"},
+		{"reason too long", scBody(t, map[string]any{"user_id": userID, "delta": 10, "reason": strings.Repeat("r", model.GrowthMaxAdjustReasonRunes+1)}), "growth reason must not exceed 500 characters"},
+	}
+	for _, tc := range invalid {
+		t.Run("invalid "+tc.name, func(t *testing.T) {
+			adSlotsExpectError(t, adSlotsRequest(env.router, http.MethodPost, "/api/growth/adjust", env.rootToken, tc.body),
+				http.StatusBadRequest, tc.message)
+		})
+	}
+	adSlotsExpectError(t, adSlotsRequest(env.router, http.MethodPost, "/api/growth/adjust", env.rootToken,
+		scBody(t, map[string]any{"user_id": userID + 100000, "delta": 10})),
+		http.StatusNotFound, "Growth adjustment user not found")
+	require.Equal(t, 3, growthAdjustments(t, env, token, "").Total, "rejected adjustments must not be stored")
+
+	// Newest first, paged, and only the caller's own rows.
+	first := growthAdjustments(t, env, token, "?page=1&page_size=2")
+	require.Equal(t, 3, first.Total)
+	require.Len(t, first.Items, 2)
+	assert.Equal(t, int64(-300), first.Items[0].Delta)
+	assert.Equal(t, int64(-50), first.Items[1].Delta)
+	assert.Equal(t, "误发回收", first.Items[1].Reason)
+	second := growthAdjustments(t, env, token, "?page=2&page_size=2")
+	require.Len(t, second.Items, 1)
+	assert.Equal(t, int64(250), second.Items[0].Delta)
+	assert.Equal(t, "活动补发", second.Items[0].Reason)
+	assert.NotZero(t, second.Items[0].CreatedAt)
+
+	_, otherToken := growthNewUser(t, "gadj-other")
+	assert.Zero(t, growthAdjustments(t, env, otherToken, "").Total)
+
+	// Every stored adjustment is audited with its target, delta and new total.
+	audits := growthAudits(t, "growth.adjust")
+	require.Len(t, audits, 3)
+	audit := audits[2]
+	assert.Equal(t, int(env.rootID), audit.UserId)
+	assert.True(t, audit.Success)
+	require.NotNil(t, audit.Other.Op)
+	assert.Equal(t, "growth.adjust", audit.Other.Op.Action)
+	assert.Equal(t, fmt.Sprint(userID), adSlotsAuditParam(t, audit.Other.Op.Params, "user_id"))
+	assert.Equal(t, "-300", adSlotsAuditParam(t, audit.Other.Op.Params, "delta"))
+	assert.Equal(t, "0", adSlotsAuditParam(t, audit.Other.Op.Params, "growth_after"))
 }

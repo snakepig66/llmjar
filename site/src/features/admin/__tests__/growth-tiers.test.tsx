@@ -10,6 +10,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { copy } from '@/copy'
+import { formatCount } from '@/features/console/format'
 import { ToastProvider } from '@/ui'
 
 import { GrowthTiersOpsPage } from '../GrowthTiersOpsPage'
@@ -19,6 +20,7 @@ const fields = page.fields
 const validation = page.validation
 const errors = page.errors
 const adminCommon = copy.pages.adminCommon
+const adjust = page.adjust
 
 interface RawTier {
   level: number
@@ -57,6 +59,9 @@ let tiers: RawTier[] = []
 let loadError = false
 let saveError: string | null = null
 let saveStatus = 400
+let adjustError: string | null = null
+let adjustStatus = 200
+let adjustGrowth = 400
 let recorded: RecordedRequest[] = []
 
 const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -92,6 +97,21 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
       : []
     tiers = [...next].sort((left, right) => left.level - right.level)
     return jsonResponse({ success: true, data: { tiers } })
+  }
+
+  if (method === 'POST' && parsed.pathname === '/api/growth/adjust') {
+    if (adjustError) {
+      return jsonResponse({ success: false, message: adjustError }, adjustStatus)
+    }
+    return jsonResponse({
+      success: true,
+      data: {
+        user_id: Number(body?.user_id ?? 0),
+        growth: adjustGrowth,
+        delta: Number(body?.delta ?? 0),
+        ref: 'growth:test',
+      },
+    })
   }
 
   return jsonResponse({ success: false, message: 'not found' }, 404)
@@ -138,6 +158,20 @@ function removeButton(index: number, name: string): HTMLButtonElement {
   }) as HTMLButtonElement
 }
 
+function adjustInput(label: string): HTMLInputElement | HTMLTextAreaElement {
+  return screen.getByLabelText(label) as HTMLInputElement | HTMLTextAreaElement
+}
+
+function submitAdjust(): HTMLButtonElement {
+  return screen.getByRole('button', { name: adjust.submit }) as HTMLButtonElement
+}
+
+function postAdjustCalls(): RecordedRequest[] {
+  return recorded.filter(
+    (call) => call.method === 'POST' && call.pathname === '/api/growth/adjust',
+  )
+}
+
 function putCalls(): RecordedRequest[] {
   return recorded.filter(
     (call) => call.method === 'PUT' && call.pathname === '/api/growth/tiers',
@@ -161,6 +195,9 @@ beforeEach(() => {
   loadError = false
   saveError = null
   saveStatus = 400
+  adjustError = null
+  adjustStatus = 200
+  adjustGrowth = 400
   recorded = []
   fetchMock.mockClear()
   vi.stubGlobal('fetch', fetchMock)
@@ -398,5 +435,58 @@ describe('ops growth tiers page', () => {
 
     expect(await screen.findByText(errors.saveFailed)).toBeTruthy()
     expect(screen.queryByText('Failed to save growth tiers')).toBeNull()
+  })
+})
+
+describe('ops growth adjustment', () => {
+  it('submits an adjustment, reports the new total and clears the form', async () => {
+    renderPage()
+    await waitForRows(3)
+
+    fireEvent.change(adjustInput(adjust.userId), { target: { value: ' 42 ' } })
+    fireEvent.change(adjustInput(adjust.delta), { target: { value: '100' } })
+    fireEvent.change(adjustInput(adjust.reason), {
+      target: { value: ' 活动补发 ' },
+    })
+    fireEvent.click(submitAdjust())
+
+    await screen.findByText(adjust.success(formatCount(adjustGrowth)))
+
+    expect(postAdjustCalls()).toHaveLength(1)
+    expect(postAdjustCalls()[0]?.body).toEqual({
+      user_id: 42,
+      delta: 100,
+      reason: '活动补发',
+    })
+    expect((adjustInput(adjust.userId) as HTMLInputElement).value).toBe('')
+    expect((adjustInput(adjust.delta) as HTMLInputElement).value).toBe('')
+    expect((adjustInput(adjust.reason) as HTMLTextAreaElement).value).toBe('')
+  })
+
+  it('blocks an invalid adjustment before sending it', async () => {
+    renderPage()
+    await waitForRows(3)
+
+    fireEvent.change(adjustInput(adjust.userId), { target: { value: '0' } })
+    fireEvent.change(adjustInput(adjust.delta), { target: { value: '0' } })
+    fireEvent.click(submitAdjust())
+
+    expect(await screen.findByText(adjust.validation.userId)).toBeTruthy()
+    expect(screen.getByText(adjust.validation.delta)).toBeTruthy()
+    expect(postAdjustCalls()).toHaveLength(0)
+  })
+
+  it('maps a negative-total conflict to Chinese copy', async () => {
+    adjustError = 'growth must not become negative'
+    adjustStatus = 409
+    renderPage()
+    await waitForRows(3)
+
+    fireEvent.change(adjustInput(adjust.userId), { target: { value: '42' } })
+    fireEvent.change(adjustInput(adjust.delta), { target: { value: '-500' } })
+    fireEvent.click(submitAdjust())
+
+    expect(await screen.findByText(adjust.errors.belowZero)).toBeTruthy()
+    expect(postAdjustCalls()).toHaveLength(1)
   })
 })

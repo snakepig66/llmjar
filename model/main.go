@@ -357,6 +357,7 @@ func migrateDB() error {
 		&DirectIPAddress{},
 		&InvoiceRequest{},
 		&GrowthTier{},
+		&GrowthAdjustment{},
 		&Application{},
 		&IPBan{},
 		&IPBanSlot{},

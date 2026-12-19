@@ -35,6 +35,7 @@ vi.mock('@tanstack/react-router', () => ({
 const page = copy.pages.consoleGrowth
 const overview = page.overview
 const records = page.records
+const adjustmentsCopy = page.adjustments
 const errors = page.errors
 const consoleShared = copy.pages.consoleShared
 
@@ -43,6 +44,13 @@ interface RawTier {
   name: string
   min_growth: number
   benefits: string
+}
+
+interface RawAdjustmentItem {
+  id: number
+  delta: number
+  reason: string
+  created_at: number
 }
 
 interface RawHistoryItem {
@@ -74,6 +82,11 @@ const defaultHistory: RawHistoryItem[] = [
   { id: 1, trade_no: 'T202612180001', money_cents: 99, growth: 0, created_at: 1765900000 },
 ]
 
+const defaultAdjustments: RawAdjustmentItem[] = [
+  { id: 2, delta: -50, reason: '误发回收', created_at: 1766100000 },
+  { id: 1, delta: 300, reason: '活动补发', created_at: 1766050000 },
+]
+
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -95,6 +108,8 @@ let statusGate: Promise<void> | null = null
 let releaseStatusGate: (() => void) | null = null
 let history: RawHistoryItem[] = []
 let historyError = false
+let adjustments: RawAdjustmentItem[] = []
+let adjustmentsError = false
 let recorded: RecordedRequest[] = []
 
 const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
@@ -138,6 +153,26 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
     })
   }
 
+  if (parsed.pathname === '/api/user/growth/adjustments') {
+    if (adjustmentsError) {
+      return jsonResponse(
+        { success: false, message: 'Failed to load growth adjustments' },
+        500,
+      )
+    }
+    const pageNo = Number(parsed.searchParams.get('page') ?? 1)
+    const pageSize = Number(parsed.searchParams.get('page_size') ?? 10)
+    return jsonResponse({
+      success: true,
+      data: {
+        page: pageNo,
+        page_size: pageSize,
+        total: adjustments.length,
+        items: adjustments.slice((pageNo - 1) * pageSize, pageNo * pageSize),
+      },
+    })
+  }
+
   return jsonResponse({ success: false, message: 'not found' }, 404)
 })
 
@@ -161,6 +196,12 @@ function sectionOf(title: string): HTMLElement {
   return section
 }
 
+function adjustmentCalls(): RecordedRequest[] {
+  return recorded.filter(
+    (call) => call.pathname === '/api/user/growth/adjustments',
+  )
+}
+
 function historyCalls(): RecordedRequest[] {
   return recorded.filter((call) => call.pathname === '/api/user/growth/history')
 }
@@ -179,6 +220,8 @@ beforeEach(() => {
   releaseStatusGate = null
   history = defaultHistory
   historyError = false
+  adjustments = defaultAdjustments
+  adjustmentsError = false
   recorded = []
   fetchMock.mockClear()
   vi.stubGlobal('fetch', fetchMock)
@@ -252,6 +295,25 @@ describe('growth & benefits page', () => {
       within(historySection).getAllByText(formatDateTime(1766000000)).length,
     ).toBeGreaterThan(0)
     expect(historyCalls()[0]?.query).toMatchObject({ page: '1', page_size: '10' })
+
+    // 调整记录：运营手工调整的增量（正负）、原因与时间。
+    const adjustmentSection = sectionOf(adjustmentsCopy.title)
+    await within(adjustmentSection).findByText('活动补发')
+    expect(within(adjustmentSection).getByText(adjustmentsCopy.count(2))).toBeTruthy()
+    expect(
+      within(adjustmentSection).getByText(adjustmentsCopy.deltaPlus(300)),
+    ).toBeTruthy()
+    expect(
+      within(adjustmentSection).getByText(adjustmentsCopy.deltaMinus(-50)),
+    ).toBeTruthy()
+    expect(within(adjustmentSection).getByText('误发回收')).toBeTruthy()
+    expect(
+      within(adjustmentSection).getAllByText(formatDateTime(1766100000)).length,
+    ).toBeGreaterThan(0)
+    expect(adjustmentCalls()[0]?.query).toMatchObject({
+      page: '1',
+      page_size: '10',
+    })
   })
 
   it('shows the not-yet-ranked state with progress toward the first tier when tier is null', async () => {
@@ -320,6 +382,19 @@ describe('growth & benefits page', () => {
     expect(within(historySection).queryByText(records.count(0))).toBeNull()
   })
 
+  it('shows the adjustment empty state when an operator never touched the growth value', async () => {
+    adjustments = []
+    renderPage()
+    await waitForOverview()
+
+    const adjustmentSection = sectionOf(adjustmentsCopy.title)
+    expect(
+      await within(adjustmentSection).findByText(adjustmentsCopy.emptyTitle),
+    ).toBeTruthy()
+    expect(within(adjustmentSection).getByText(adjustmentsCopy.emptyReason)).toBeTruthy()
+    expect(within(adjustmentSection).getByText(adjustmentsCopy.emptyNext)).toBeTruthy()
+  })
+
   it('keeps the overview loading until the growth request resolves', async () => {
     statusGate = new Promise<void>((resolve) => {
       releaseStatusGate = resolve
@@ -334,24 +409,30 @@ describe('growth & benefits page', () => {
     expect(screen.getByText('150')).toBeTruthy()
   })
 
-  it('shows error states with retry for overview, ladder and history', async () => {
+  it('shows error states with retry for overview, ladder, history and adjustments', async () => {
     statusError = true
     tiersError = true
     historyError = true
+    adjustmentsError = true
     renderPage()
     await screen.findByRole('heading', { name: overview.section })
 
     const overviewSection = sectionOf(overview.section)
     const ladderSection = sectionOf(overview.ladder)
     const historySection = sectionOf(records.title)
+    const adjustmentSection = sectionOf(adjustmentsCopy.title)
 
     expect(await within(overviewSection).findByText(errors.loadStatus)).toBeTruthy()
     expect(await within(ladderSection).findByText(errors.loadTiers)).toBeTruthy()
     expect(await within(historySection).findByText(errors.loadHistory)).toBeTruthy()
+    expect(
+      await within(adjustmentSection).findByText(errors.loadAdjustments),
+    ).toBeTruthy()
 
     statusError = false
     tiersError = false
     historyError = false
+    adjustmentsError = false
 
     fireEvent.click(
       within(overviewSection).getByRole('button', { name: consoleShared.retry }),
@@ -362,10 +443,16 @@ describe('growth & benefits page', () => {
     fireEvent.click(
       within(historySection).getByRole('button', { name: consoleShared.retry }),
     )
+    fireEvent.click(
+      within(adjustmentSection).getByRole('button', {
+        name: consoleShared.retry,
+      }),
+    )
 
     await within(overviewSection).findByText(overview.growth)
     await within(ladderSection).findAllByText('Lv.1')
     await within(historySection).findByText('T202612190002')
+    await within(adjustmentSection).findByText('活动补发')
   })
 
   it('requests the next history page and renders the records returned for it', async () => {

@@ -1659,13 +1659,26 @@ T+7（已按 T+7 实现）；流式截断不收费（已实现）；改倍率不
 
 ---
 
+## ShareLLM 全量对齐 · 第二十八批（2026-12-20）
+
+### 成长值管理员调整与调整记录（task-54）
+- 新增表 `mp_growth_adjustments`（user_id 复合索引 + created_at、有符号 delta、reason varchar(500)、operator_id、ref 唯一、created_at；注册 AutoMigrate，fresh 与 upgrade 两条路径都建表）。
+- 成长值总量改为「本人成功充值成长值 + 全部调整 delta」，仍是整数精确累加（逐单 floor 后再加调整），下限截断到 0，任何路径都不会把负值交给等级计算；充值仍是唯一的正向计费来源，本包不发放权益。
+- `POST /api/growth/adjust`（RootAuth，PAT `option:write`）body `{user_id, delta, reason}`：user_id 正整数、delta 非零且 |delta| ≤ 1e12、reason trim 后 ≤500（可空）；事务内先 `SELECT ... FOR UPDATE` 锁用户行（SQLite 由写锁串行化，helper 自动跳过）再读总量，扣减后 <0 返回 409 `growth must not become negative`，成功后写一行 ledger 并返回 `{user_id, growth, delta, ref}`；审计 `growth.adjust` 记 target/delta/reason/growth_after/ref。
+- `GET /api/user/growth/adjustments?page=&page_size=`（UserAuth，PAT `wallet:read`）→ PageInfo items `{id, delta, reason, created_at}`，只读本人，按 created_at DESC,id DESC；operator_id 与 ref 不外泄。
+- 错误文案统一加 `growth ` 前缀（`Invalid growth adjustment payload` / `growth user_id ...` / `growth delta ...` / `growth reason ...` / `Growth adjustment user not found` / `growth must not become negative` / `Failed to adjust growth`），因为运营端错误映射是无上下文的关键字匹配，与 SC 调整（`user_id must be a positive integer`、`delta must not be zero`、`delta is out of range`、`reason must not exceed 500 characters`）和 WAF/广告位同名字样必须能区分。
+- 用户页 `/console/growth` 新增「调整记录」区块：增量符号着色（正数 brand、负数 danger）、原因、时间、空态/错误重试/分页，说明成长值=充值+调整；运营页 `/console/ops/growth-tiers` 新增「成长值调整」表单（用户 ID/调整值/原因，前端校验与后端一致，400/404/409 中文映射，成功 toast 显示调整后总量并清空表单、失效 `['growth']` 查询）。
+- 三方言实测 SQLite 3.50.4 / MySQL 8.0.46 / PostgreSQL 16.16（临时 Docker，测后清理）：`TestGrowthAdjustments`（授予/扣减/与充值叠加/归零允许/负值 409/未知用户 404/9 类非法 payload/分页与越权/审计）与 `TestGrowthMigrationMatrix`（fresh + upgrade 两次，含新表列/索引）全部通过；`TestGrowth*` 三方言 24.1s 通过；`go build ./...`、`go vet ./model ./controller ./router ./middleware`、router 成长 scope 通过。
+- 前端新增 12 例（用户页调整区块 1 例并扩展渲染与错误断言、运营表单提交/前端拦截/409 映射 3 例、表单校验 6 例、错误映射 2 例）；site 全量 191 文件 / 1485 测试通过；typecheck/build 通过。
+- 遗留：本批只做成长值调整；免费模型窗口与计费联动仍缺运营口径（平台补贴如何在 marketplace 预冻结/结算里落账），荣誉勋章/奖章商店、`auto-convert`、窗口 reset/renew 未做；未跑 controller 全量套件。
+
 ## 暂停点与后续待办（2026-12-19 当前工作树提交）
 
-当前分支 `feature/sharellm-parity` 已累计提交 27 批对齐工作；本批提交后按用户要求暂停，下次继续。剩余未对齐的大项（建议按此顺序推进）：
+当前分支 `feature/sharellm-parity` 已累计提交 28 批对齐工作；第二十七批后按用户要求暂停，第二十八批（成长值管理员调整）恢复推进。剩余未对齐的大项（建议按此顺序推进）：
 
 ### 1) 成长/权益深化
-- 免费模型窗口（5 小时/周窗口）与计费联动：需先明确免费模型/平台补贴口径，改动 marketplace 预冻结/结算与窗口配额；当前仅有等级与成长值（来自成功充值）。
-- 荣誉/勋章、奖章商店（SC 支付/履约/发货）、成长值来源扩展与管理员调整（`/api/user/growth/adjust`）、自动转换（`auto-convert`）、窗口重置/续期/加成（`free-benefit/reset|renew-quote|renew`）等。
+- 免费模型窗口（5 小时/周窗口）与计费联动：需先明确免费模型/平台补贴口径，改动 marketplace 预冻结/结算与窗口配额；成长值来源已是「成功充值 + 运营手工调整」（第二十八批）。
+- 荣誉/勋章、奖章商店（SC 支付/履约/发货）、自动转换（`auto-convert`）、窗口重置/续期/加成（`free-benefit/reset|renew-quote|renew`）等。
 
 ### 2) 渠道靓号（Vanity Numbers）
 - 7 档定价 option（`vanity_setting.*_price_sc`）、号码模式识别（豹子/顺子/ABAB/回文/谐音/整百等）、SC 购买扣款/占用、绑定卖家渠道/展示到调用方与公开页、我的靓号页、运营配置页；需先定“渠道编号”在当前 listing/vendor 模型中的落点。

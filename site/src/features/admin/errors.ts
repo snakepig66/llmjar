@@ -27,6 +27,7 @@ const invoiceErrors = copy.pages.adminInvoices.errors
 const applicationErrors = copy.pages.adminApplications.errors
 const wafErrors = copy.pages.adminWaf.errors
 const growthErrors = copy.pages.adminGrowth.errors
+const growthAdjust = copy.pages.adminGrowth.adjust
 const CJK = /[\u4e00-\u9fff]/
 
 function match(raw: string, needles: string[]): boolean {
@@ -45,6 +46,34 @@ export function adminErrorMessage(error: unknown): string {
   // 措辞被其它模块的规则先行截获。
   if (match(raw, ['invalid growth tiers payload', 'invalid growth tiers request'])) {
     return growthErrors.invalidPayload
+  }
+  // 成长值调整：后端文案与成长等级配置彼此独立，先按更具体的措辞匹配，
+  // 避免被下面“等级/名称/原因”一类的通用规则截获。
+  if (match(raw, ['invalid growth adjustment payload'])) {
+    return growthErrors.invalidPayload
+  }
+  if (match(raw, ['growth user_id must be a positive integer'])) {
+    return growthAdjust.validation.userId
+  }
+  if (match(raw, ['growth delta must not be zero', 'growth delta is out of range'])) {
+    return growthAdjust.validation.delta
+  }
+  if (match(raw, ['growth reason must not exceed'])) {
+    return growthAdjust.validation.reasonTooLong
+  }
+  if (match(raw, ['growth adjustment user not found'])) {
+    return growthAdjust.errors.notFound
+  }
+  if (
+    match(raw, [
+      'growth must not become negative',
+      'would make the total negative',
+    ])
+  ) {
+    return growthAdjust.errors.belowZero
+  }
+  if (match(raw, ['failed to adjust growth'])) {
+    return growthAdjust.errors.failed
   }
   if (match(raw, ['tiers must contain between 1 and 20', 'tiers must contain'])) {
     return growthErrors.tiersCount

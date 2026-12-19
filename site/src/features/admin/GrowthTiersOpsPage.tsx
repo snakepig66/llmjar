@@ -1,13 +1,15 @@
 /**
- * 运营后台 · 成长等级配置（/console/ops/growth-tiers，root-only）。
+ * 运营后台 · 成长等级配置与成长值调整（/console/ops/growth-tiers，root-only）。
  *
- * 接口 /api/growth/tiers 的写操作挂在 RootAuth 下；路由层 requireRootRole
- * 拦截普通管理员。页面只配置等级阶梯与权益说明，不自动发放额外权益。
+ * /api/growth/tiers 的写操作与 /api/growth/adjust 都挂在 RootAuth 下；路由层
+ * requireRootRole 拦截普通管理员。页面配置等级阶梯与权益说明，并按用户手工
+ * 增减成长值；两者都不会自动发放额外权益。
  */
 
 import { copy } from '@/copy'
 import { PageHeader } from '@/ui'
 
+import { GrowthAdjustSection } from './GrowthAdjustSection'
 import { GrowthTiersSection } from './GrowthTiersSection'
 
 const page = copy.pages.adminGrowth
@@ -18,6 +20,7 @@ export function GrowthTiersOpsPage() {
       <PageHeader title={page.title} lead={page.lead} />
       <div className="space-y-6">
         <GrowthTiersSection />
+        <GrowthAdjustSection />
       </div>
     </div>
   )

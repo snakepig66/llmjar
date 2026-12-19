@@ -45,3 +45,36 @@ describe('admin growth tier error mapping', () => {
     )
   })
 })
+
+describe('admin growth adjustment error mapping', () => {
+  const adjust = copy.pages.adminGrowth.adjust
+
+  it('maps the adjustment contract messages to Chinese copy', () => {
+    const cases: Array<[string, string]> = [
+      ['Invalid growth adjustment payload', growth.invalidPayload],
+      ['growth user_id must be a positive integer', adjust.validation.userId],
+      ['growth delta must not be zero', adjust.validation.delta],
+      ['growth delta is out of range', adjust.validation.delta],
+      ['growth reason must not exceed 500 characters', adjust.validation.reasonTooLong],
+      ['Growth adjustment user not found', adjust.errors.notFound],
+      ['growth must not become negative', adjust.errors.belowZero],
+      ['growth adjustment would make the total negative', adjust.errors.belowZero],
+      ['Failed to adjust growth', adjust.errors.failed],
+    ]
+    for (const [message, expected] of cases) {
+      expect(adminErrorMessage(apiError(message))).toBe(expected)
+      expect(adminErrorMessage(new Error(message))).toBe(expected)
+    }
+  })
+
+  it('keeps the adjustment 409 conflict localized even with a status code', () => {
+    expect(
+      adminErrorMessage(
+        apiError('Growth adjustment user not found', 404),
+      ),
+    ).toBe(adjust.errors.notFound)
+    expect(
+      adminErrorMessage(apiError('growth must not become negative', 409)),
+    ).toBe(adjust.errors.belowZero)
+  })
+})

@@ -25,6 +25,9 @@ export function growthErrorMessage(error: unknown): string {
   if (match(raw, ['failed to load growth history', 'failed to load growth records'])) {
     return errors.loadHistory
   }
+  if (match(raw, ['failed to load growth adjustments', 'failed to load growth adjustment'])) {
+    return errors.loadAdjustments
+  }
   if (match(raw, ['failed to load growth tiers', 'failed to load tiers'])) {
     return errors.loadTiers
   }

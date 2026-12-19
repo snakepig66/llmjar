@@ -10,6 +10,9 @@
  *  - GET /api/user/growth/history?page=&page_size=
  *        -> PageInfo<{ id, trade_no, money_cents, growth, created_at }>
  *        （按 created_at DESC, id DESC；只含当前用户的成功充值）
+ *  - GET /api/user/growth/adjustments?page=&page_size=
+ *        -> PageInfo<{ id, delta, reason, created_at }>
+ *        （运营手工调整记录，只含当前用户；delta 带符号）
  *
  * 响应做防御性归一化：缺字段落到安全的零值/空列表；progress 缺失时按
  * tier / next_tier / growth 反推，保证进度条不会因字段缺失而崩溃。
@@ -21,7 +24,11 @@ import { api } from '@/lib/api'
 import { centsFromRaw } from '@/features/direct-ip/money'
 
 import {
+  GROWTH_ADJUSTMENT_PAGE_SIZE,
   GROWTH_HISTORY_PAGE_SIZE,
+  type GrowthAdjustmentItem,
+  type GrowthAdjustmentPage,
+  type GrowthAdjustmentResult,
   type GrowthHistoryItem,
   type GrowthHistoryPage,
   type GrowthProgress,
@@ -175,3 +182,58 @@ export const growthHistoryQuery = (
     },
     staleTime: 10_000,
   })
+
+export function normalizeGrowthAdjustmentItem(raw: unknown): GrowthAdjustmentItem {
+  const row = record(raw)
+  return {
+    id: int(row.id),
+    delta: int(row.delta),
+    reason: text(row.reason),
+    created_at: int(row.created_at),
+  }
+}
+
+export function normalizeGrowthAdjustmentPage(
+  raw: unknown,
+  page: number,
+  pageSize: number,
+): GrowthAdjustmentPage {
+  const row = record(raw)
+  const items = Array.isArray(row.items)
+    ? row.items.map(normalizeGrowthAdjustmentItem)
+    : []
+  return {
+    page: nonNegativeInt(row.page, page),
+    page_size: nonNegativeInt(row.page_size, pageSize),
+    total: nonNegativeInt(row.total, items.length),
+    items,
+  }
+}
+
+export const growthAdjustmentsQuery = (
+  page = 1,
+  pageSize: number = GROWTH_ADJUSTMENT_PAGE_SIZE,
+) =>
+  queryOptions({
+    queryKey: [...GROWTH_QUERY_PREFIX, 'user', 'adjustments', page, pageSize],
+    queryFn: async (): Promise<GrowthAdjustmentPage> => {
+      const data = await api.get('/user/growth/adjustments', {
+        query: { page, page_size: pageSize },
+      })
+      return normalizeGrowthAdjustmentPage(data, page, pageSize)
+    },
+    staleTime: 10_000,
+  })
+
+/** POST /api/growth/adjust 的返回做同样的防御性归一化。 */
+export function normalizeGrowthAdjustmentResult(
+  raw: unknown,
+): GrowthAdjustmentResult {
+  const row = record(raw)
+  return {
+    user_id: int(row.user_id),
+    growth: int(row.growth),
+    delta: int(row.delta),
+    ref: text(row.ref),
+  }
+}

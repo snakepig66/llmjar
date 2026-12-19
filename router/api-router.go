@@ -233,10 +233,12 @@ func SetApiRouter(router *gin.Engine) {
 				selfRoute.POST("/invoices/requests", controller.CreateUserInvoiceRequest)
 				selfRoute.POST("/invoices/requests/:id/cancel", controller.CancelUserInvoiceRequest)
 
-				// Growth & benefits: growth value from successful top-ups, tier
-				// progress and the caller's own top-up growth history.
+				// Growth & benefits: growth value from successful top-ups and
+				// operator adjustments, tier progress and the caller's own
+				// top-up and adjustment history.
 				selfRoute.GET("/growth", controller.GetUserGrowth)
 				selfRoute.GET("/growth/history", controller.GetUserGrowthHistory)
+				selfRoute.GET("/growth/adjustments", controller.GetUserGrowthAdjustments)
 
 				// Custom OAuth bindings
 				selfRoute.GET("/oauth/bindings", controller.GetUserOAuthBindings)
@@ -430,9 +432,11 @@ func SetApiRouter(router *gin.Engine) {
 		{
 			growthRoute.GET("/review-config", controller.GetReviewRewardConfig)
 			growthRoute.PUT("/review-config", controller.UpdateReviewRewardConfig)
-			// Growth tier configuration is operator-managed; the signed-in tier
-			// read is registered below under UserAuth.
+			// Growth tier configuration and manual growth adjustments are
+			// operator-managed; the signed-in tier read is registered below
+			// under UserAuth.
 			growthRoute.PUT("/tiers", controller.UpdateGrowthTiers)
+			growthRoute.POST("/adjust", controller.AdminAdjustGrowth)
 		}
 		apiRouter.GET("/growth/tiers", middleware.UserAuth(), controller.GetGrowthTiers)
 		// Channel review removal: operator config (root only), the signed-in

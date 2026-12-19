@@ -14,6 +14,9 @@ export const GROWTH_MAX_MIN_GROWTH = 1_000_000_000_000
 export const GROWTH_MAX_NAME_RUNES = 50
 export const GROWTH_MAX_BENEFITS_RUNES = 500
 export const GROWTH_HISTORY_PAGE_SIZE = 10
+export const GROWTH_MAX_ADJUSTMENT = 1_000_000_000_000
+export const GROWTH_MAX_ADJUST_REASON_RUNES = 500
+export const GROWTH_ADJUSTMENT_PAGE_SIZE = 10
 
 export interface GrowthTier {
   level: number
@@ -61,4 +64,36 @@ export interface GrowthHistoryPage {
 /** PUT /api/growth/tiers 的请求体。 */
 export interface GrowthTiersPayload {
   tiers: GrowthTier[]
+}
+
+/** 运营对单个用户成长值的手工调整记录（用户只读自己的一份）。 */
+export interface GrowthAdjustmentItem {
+  id: number
+  /** 带符号：正数为增加、负数为扣减。 */
+  delta: number
+  reason: string
+  created_at: number
+}
+
+/** 调整记录分页信封。 */
+export interface GrowthAdjustmentPage {
+  page: number
+  page_size: number
+  total: number
+  items: GrowthAdjustmentItem[]
+}
+
+/** POST /api/growth/adjust 的请求体。 */
+export interface GrowthAdjustmentPayload {
+  user_id: number
+  delta: number
+  reason: string
+}
+
+/** POST /api/growth/adjust 的返回：调整后的成长值总量。 */
+export interface GrowthAdjustmentResult {
+  user_id: number
+  growth: number
+  delta: number
+  ref: string
 }
