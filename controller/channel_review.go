@@ -36,6 +36,15 @@ func GetChannelReviewConfig(c *gin.Context) {
 	common.ApiSuccess(c, model.GetChannelReviewConfig())
 }
 
+// GetChannelReviewRemovalConfig returns the normalized channel_review.config
+// values to signed-in users so the seller console can decide whether to offer
+// the SC bad-review removal action. Mounted behind UserAuth; it is read-only
+// and returns only the same two fields as the operator GET: the SC cost (0
+// disables the feature) and the bad-review rating threshold (default 3).
+func GetChannelReviewRemovalConfig(c *gin.Context) {
+	common.ApiSuccess(c, model.GetChannelReviewConfig())
+}
+
 // UpdateChannelReviewConfig validates and persists channel_review.config and
 // audits the option key only (never the configured cost or threshold values).
 func UpdateChannelReviewConfig(c *gin.Context) {

@@ -291,6 +291,7 @@ func TestChannelReviewAccessTokenScopes(t *testing.T) {
 	expected := map[string]string{
 		"GET /api/channel-review/config":                 "option:read",
 		"PUT /api/channel-review/config":                 "option:write",
+		"GET /api/channel-review/removal-config":         "wallet:read",
 		"POST /api/channel-review/reviews/:id/remove-sc": "wallet:write",
 	}
 	for key, scope := range expected {

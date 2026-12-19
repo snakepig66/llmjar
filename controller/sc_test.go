@@ -85,6 +85,7 @@ func newSCTestRouter() *gin.Engine {
 	channelReviewConfig.PUT("/config", UpdateChannelReviewConfig)
 
 	channelReviewUser := api.Group("/channel-review", middleware.UserAuth())
+	channelReviewUser.GET("/removal-config", GetChannelReviewRemovalConfig)
 	channelReviewUser.POST("/reviews/:id/remove-sc", RemoveChannelReviewWithSC)
 	return router
 }
@@ -281,6 +282,15 @@ type channelReviewRemovalResponse struct {
 
 func channelReviewRemovePath(reviewID int64) string {
 	return fmt.Sprintf("/api/channel-review/reviews/%d/remove-sc", reviewID)
+}
+
+const channelReviewRemovalConfigPath = "/api/channel-review/removal-config"
+
+// scRemovalConfig reads the seller-facing removal settings as token.
+func scRemovalConfig(t *testing.T, env *scTestEnv, token string) model.ChannelReviewConfig {
+	t.Helper()
+	return adSlotsDecodeSuccess[model.ChannelReviewConfig](t,
+		adSlotsRequest(env.router, http.MethodGet, channelReviewRemovalConfigPath, token, ""))
 }
 
 func scReloadReviewStatus(t *testing.T, reviewID int64) string {
@@ -781,6 +791,13 @@ func runChannelReviewConfig(t *testing.T, dialect adSlotsTestDialect, dsn string
 	assert.Equal(t, defaults, adSlotsDecodeSuccess[model.ChannelReviewConfig](t,
 		adSlotsRequest(env.router, http.MethodGet, "/api/channel-review/config", root, "")))
 
+	// The seller-facing removal config is readable by any signed-in user
+	// (common user, admin, root) and rejects anonymous requests.
+	adSlotsExpectStatus(t, adSlotsRequest(env.router, http.MethodGet, channelReviewRemovalConfigPath, "", ""), http.StatusUnauthorized)
+	for _, token := range []string{buyer, admin, root} {
+		assert.Equal(t, defaults, scRemovalConfig(t, env, token))
+	}
+
 	// Root only: anonymous 401, common user and admin 403, and nothing persists.
 	for _, tc := range []struct{ method, body string }{
 		{http.MethodGet, ""},
@@ -832,8 +849,26 @@ func runChannelReviewConfig(t *testing.T, dialect adSlotsTestDialect, dsn string
 	inMemory := common.OptionMap[model.ChannelReviewConfigOptionKey]
 	common.OptionMapRWMutex.RUnlock()
 	assert.Equal(t, stored.Value, inMemory)
-	assert.Equal(t, saved, adSlotsDecodeSuccess[model.ChannelReviewConfig](t,
-		adSlotsRequest(env.router, http.MethodGet, "/api/channel-review/config", root, "")))
+	// The operator GET and the signed-in removal-config GET expose the saved
+	// values; the public payload carries exactly the two removal fields and
+	// nothing else.
+	adminRecorder := adSlotsRequest(env.router, http.MethodGet, "/api/channel-review/config", root, "")
+	publicRecorder := adSlotsRequest(env.router, http.MethodGet, channelReviewRemovalConfigPath, buyer, "")
+	adminData := adSlotsDecodeSuccess[model.ChannelReviewConfig](t, adminRecorder)
+	publicData := adSlotsDecodeSuccess[model.ChannelReviewConfig](t, publicRecorder)
+	assert.Equal(t, saved, adminData)
+	assert.Equal(t, saved, publicData)
+	var adminEnvelope, publicEnvelope adSlotsTestEnvelope
+	require.NoError(t, common.Unmarshal(adminRecorder.Body.Bytes(), &adminEnvelope))
+	require.NoError(t, common.Unmarshal(publicRecorder.Body.Bytes(), &publicEnvelope))
+	assert.JSONEq(t, string(adminEnvelope.Data), string(publicEnvelope.Data),
+		"public removal config must expose the same fields as the operator GET")
+	var publicFields map[string]any
+	require.NoError(t, common.Unmarshal(publicEnvelope.Data, &publicFields))
+	assert.Equal(t, map[string]any{
+		"sc_remove_bad_cost":   float64(50),
+		"bad_rating_threshold": float64(3),
+	}, publicFields, "public removal config must not expose other config or sensitive values")
 
 	// Boundary values and an explicit threshold 0 are accepted; unknown fields
 	// are ignored and never stored.
@@ -841,6 +876,7 @@ func runChannelReviewConfig(t *testing.T, dialect adSlotsTestDialect, dsn string
 		"/api/channel-review/config", root,
 		fmt.Sprintf(`{"sc_remove_bad_cost":%d,"bad_rating_threshold":0,"unknown":true}`, model.ChannelReviewMaxRemoveBadCost)))
 	assert.Equal(t, model.ChannelReviewConfig{SCRemoveBadCost: model.ChannelReviewMaxRemoveBadCost, BadRatingThreshold: 0}, boundary)
+	assert.Equal(t, boundary, scRemovalConfig(t, env, buyer))
 	require.NoError(t, model.DB.Where(&model.Option{Key: model.ChannelReviewConfigOptionKey}).First(&stored).Error)
 	assert.NotContains(t, stored.Value, "unknown")
 	threshold5 := adSlotsDecodeSuccess[model.ChannelReviewConfig](t, adSlotsRequest(env.router, http.MethodPut,
@@ -861,17 +897,35 @@ func runChannelReviewConfig(t *testing.T, dialect adSlotsTestDialect, dsn string
 	assert.NotContains(t, string(auditJSON), "bad_rating_threshold")
 
 	// A stored malformed value degrades to the disabled default; missing or
-	// out-of-range stored fields fall back field by field.
-	require.NoError(t, model.UpdateOption(model.ChannelReviewConfigOptionKey, `{"sc_remove_bad_cost":"oops"}`))
-	assert.Equal(t, defaults, model.GetChannelReviewConfig())
-	require.NoError(t, model.UpdateOption(model.ChannelReviewConfigOptionKey, `{"sc_remove_bad_cost":50}`))
-	assert.Equal(t, model.ChannelReviewConfig{SCRemoveBadCost: 50, BadRatingThreshold: 3}, model.GetChannelReviewConfig())
-	require.NoError(t, model.UpdateOption(model.ChannelReviewConfigOptionKey, `{"sc_remove_bad_cost":50,"bad_rating_threshold":0}`))
-	assert.Equal(t, model.ChannelReviewConfig{SCRemoveBadCost: 50, BadRatingThreshold: 0}, model.GetChannelReviewConfig())
-	require.NoError(t, model.UpdateOption(model.ChannelReviewConfigOptionKey, `{"sc_remove_bad_cost":-5,"bad_rating_threshold":9}`))
-	assert.Equal(t, defaults, model.GetChannelReviewConfig())
-	fallback := adSlotsDecodeSuccess[model.ChannelReviewConfig](t, adSlotsRequest(env.router, http.MethodGet, "/api/channel-review/config", root, ""))
-	assert.Equal(t, defaults, fallback)
+	// out-of-range stored fields fall back field by field. The operator GET and
+	// the signed-in removal-config GET expose the same normalized values.
+	storedNormalization := []struct {
+		name string
+		raw  string
+		want model.ChannelReviewConfig
+	}{
+		{name: "malformed json", raw: `{`, want: defaults},
+		{name: "wrong cost type", raw: `{"sc_remove_bad_cost":"oops"}`, want: defaults},
+		{name: "missing fields", raw: `{}`, want: defaults},
+		{name: "negative cost and out-of-range threshold", raw: `{"sc_remove_bad_cost":-5,"bad_rating_threshold":9}`, want: defaults},
+		{name: "cost over limit clamps", raw: fmt.Sprintf(`{"sc_remove_bad_cost":%d}`, model.ChannelReviewMaxRemoveBadCost+1), want: model.ChannelReviewConfig{SCRemoveBadCost: model.ChannelReviewMaxRemoveBadCost, BadRatingThreshold: 3}},
+		{name: "missing threshold defaults", raw: `{"sc_remove_bad_cost":50}`, want: model.ChannelReviewConfig{SCRemoveBadCost: 50, BadRatingThreshold: 3}},
+		{name: "zero threshold is valid", raw: `{"sc_remove_bad_cost":50,"bad_rating_threshold":0}`, want: model.ChannelReviewConfig{SCRemoveBadCost: 50, BadRatingThreshold: 0}},
+		{name: "negative threshold defaults", raw: `{"sc_remove_bad_cost":50,"bad_rating_threshold":-1}`, want: model.ChannelReviewConfig{SCRemoveBadCost: 50, BadRatingThreshold: 3}},
+		{name: "threshold over limit defaults", raw: `{"sc_remove_bad_cost":50,"bad_rating_threshold":6}`, want: model.ChannelReviewConfig{SCRemoveBadCost: 50, BadRatingThreshold: 3}},
+		{name: "zero cost disables feature", raw: `{"sc_remove_bad_cost":0,"bad_rating_threshold":5}`, want: model.ChannelReviewConfig{SCRemoveBadCost: 0, BadRatingThreshold: 5}},
+	}
+	for _, tc := range storedNormalization {
+		t.Run("stored "+tc.name, func(t *testing.T) {
+			require.NoError(t, model.UpdateOption(model.ChannelReviewConfigOptionKey, tc.raw))
+			assert.Equal(t, tc.want, model.GetChannelReviewConfig())
+			assert.Equal(t, tc.want, adSlotsDecodeSuccess[model.ChannelReviewConfig](t,
+				adSlotsRequest(env.router, http.MethodGet, "/api/channel-review/config", root, "")))
+			for _, token := range []string{buyer, root} {
+				assert.Equal(t, tc.want, scRemovalConfig(t, env, token))
+			}
+		})
+	}
 }
 
 // ---------------------------------------------------------------------------

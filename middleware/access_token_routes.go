@@ -253,9 +253,14 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"GET /api/admin/invoices/requests":                   accessTokenScopeRule("option:read"),
 	"POST /api/admin/invoices/requests/:id/issue":        accessTokenScopeRule("option:write"),
 	"POST /api/admin/invoices/requests/:id/reject":       accessTokenScopeRule("option:write"),
-	// router/api-router.go: /api/channel-review (SC bad-review removal)
+	// router/api-router.go: /api/channel-review (SC bad-review removal). The
+	// signed-in removal-config read belongs to the SC removal flow, so it uses
+	// the wallet scope family: wallet:read like the other SC reads, and
+	// wallet:write for the removal itself. Operator config stays option:read/
+	// write.
 	"GET /api/channel-review/config":                 accessTokenScopeRule("option:read"),
 	"PUT /api/channel-review/config":                 accessTokenScopeRule("option:write"),
+	"GET /api/channel-review/removal-config":         accessTokenScopeRule("wallet:read"),
 	"POST /api/channel-review/reviews/:id/remove-sc": accessTokenScopeRule("wallet:write"),
 
 	// router/api-router.go: /api/performance, /api/system-task, /api/system-info
