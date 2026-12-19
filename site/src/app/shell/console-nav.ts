@@ -36,6 +36,7 @@ export function consoleGroups({
       items: [
         { to: '/console/keys', label: nav.keys },
         { to: '/console/records', label: nav.records },
+        { to: '/console/analytics', label: nav.analytics },
         { to: '/console/reviews', label: nav.reviews },
         { to: '/console/ads', label: nav.ads },
         { to: '/console/sc-shop', label: nav.scShop },

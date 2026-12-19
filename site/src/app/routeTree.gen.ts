@@ -39,6 +39,7 @@ import { Route as AdminToolsRouteImport } from './routes/admin/tools'
 import { Route as ConsoleIndexRouteImport } from './routes/console/index'
 import { Route as ConsoleAccountRouteImport } from './routes/console/account'
 import { Route as ConsoleAdsRouteImport } from './routes/console/ads'
+import { Route as ConsoleAnalyticsRouteImport } from './routes/console/analytics'
 import { Route as ConsoleApplicationsRouteImport } from './routes/console/applications'
 import { Route as ConsoleDirectIpRouteImport } from './routes/console/direct-ip'
 import { Route as ConsoleEarningsRouteImport } from './routes/console/earnings'
@@ -254,6 +255,11 @@ const ConsoleAccountRoute = ConsoleAccountRouteImport.update({
 const ConsoleAdsRoute = ConsoleAdsRouteImport.update({
   id: '/ads',
   path: '/ads',
+  getParentRoute: () => ConsoleRoute,
+} as any)
+const ConsoleAnalyticsRoute = ConsoleAnalyticsRouteImport.update({
+  id: '/analytics',
+  path: '/analytics',
   getParentRoute: () => ConsoleRoute,
 } as any)
 const ConsoleApplicationsRoute = ConsoleApplicationsRouteImport.update({
@@ -620,6 +626,7 @@ export interface FileRoutesByFullPath {
   '/admin/tools': typeof AdminToolsRoute
   '/console/account': typeof ConsoleAccountRoute
   '/console/ads': typeof ConsoleAdsRoute
+  '/console/analytics': typeof ConsoleAnalyticsRoute
   '/console/applications': typeof ConsoleApplicationsRoute
   '/console/direct-ip': typeof ConsoleDirectIpRoute
   '/console/earnings': typeof ConsoleEarningsRouteWithChildren
@@ -716,6 +723,7 @@ export interface FileRoutesByTo {
   '/admin/tools': typeof AdminToolsRoute
   '/console/account': typeof ConsoleAccountRoute
   '/console/ads': typeof ConsoleAdsRoute
+  '/console/analytics': typeof ConsoleAnalyticsRoute
   '/console/applications': typeof ConsoleApplicationsRoute
   '/console/direct-ip': typeof ConsoleDirectIpRoute
   '/console/invoices': typeof ConsoleInvoicesRoute
@@ -809,6 +817,7 @@ export interface FileRoutesById {
   '/admin/tools': typeof AdminToolsRoute
   '/console/account': typeof ConsoleAccountRoute
   '/console/ads': typeof ConsoleAdsRoute
+  '/console/analytics': typeof ConsoleAnalyticsRoute
   '/console/applications': typeof ConsoleApplicationsRoute
   '/console/direct-ip': typeof ConsoleDirectIpRoute
   '/console/earnings': typeof ConsoleEarningsRouteWithChildren
@@ -909,6 +918,7 @@ export interface FileRouteTypes {
     | '/admin/tools'
     | '/console/account'
     | '/console/ads'
+    | '/console/analytics'
     | '/console/applications'
     | '/console/direct-ip'
     | '/console/earnings'
@@ -1005,6 +1015,7 @@ export interface FileRouteTypes {
     | '/admin/tools'
     | '/console/account'
     | '/console/ads'
+    | '/console/analytics'
     | '/console/applications'
     | '/console/direct-ip'
     | '/console/invoices'
@@ -1097,6 +1108,7 @@ export interface FileRouteTypes {
     | '/admin/tools'
     | '/console/account'
     | '/console/ads'
+    | '/console/analytics'
     | '/console/applications'
     | '/console/direct-ip'
     | '/console/earnings'
@@ -1402,6 +1414,13 @@ declare module '@tanstack/react-router' {
       path: '/ads'
       fullPath: '/console/ads'
       preLoaderRoute: typeof ConsoleAdsRouteImport
+      parentRoute: typeof ConsoleRoute
+    }
+    '/console/analytics': {
+      id: '/console/analytics'
+      path: '/analytics'
+      fullPath: '/console/analytics'
+      preLoaderRoute: typeof ConsoleAnalyticsRouteImport
       parentRoute: typeof ConsoleRoute
     }
     '/console/applications': {
@@ -2050,6 +2069,7 @@ const ConsoleOpsRouteWithChildren = ConsoleOpsRoute._addFileChildren(
 interface ConsoleRouteChildren {
   ConsoleAccountRoute: typeof ConsoleAccountRoute
   ConsoleAdsRoute: typeof ConsoleAdsRoute
+  ConsoleAnalyticsRoute: typeof ConsoleAnalyticsRoute
   ConsoleApplicationsRoute: typeof ConsoleApplicationsRoute
   ConsoleDirectIpRoute: typeof ConsoleDirectIpRoute
   ConsoleEarningsRoute: typeof ConsoleEarningsRouteWithChildren
@@ -2070,6 +2090,7 @@ interface ConsoleRouteChildren {
 const ConsoleRouteChildren: ConsoleRouteChildren = {
   ConsoleAccountRoute: ConsoleAccountRoute,
   ConsoleAdsRoute: ConsoleAdsRoute,
+  ConsoleAnalyticsRoute: ConsoleAnalyticsRoute,
   ConsoleApplicationsRoute: ConsoleApplicationsRoute,
   ConsoleDirectIpRoute: ConsoleDirectIpRoute,
   ConsoleEarningsRoute: ConsoleEarningsRouteWithChildren,

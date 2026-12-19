@@ -113,6 +113,7 @@ describe('ConsoleSidebar', () => {
       '/playground',
       '/console/keys',
       '/console/records',
+      '/console/analytics',
       '/console/reviews',
       '/console/ads',
       '/console/sc-shop',

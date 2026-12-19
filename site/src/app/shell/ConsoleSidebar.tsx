@@ -186,6 +186,16 @@ export function getConsoleNavIcon(to: string): ReactNode {
         </svg>
       )
 
+    case '/console/analytics':
+      // 用量分析: axes with a rising usage line
+      return (
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M3.5 3.5v13h13" />
+          <path d="m6 13 3-3.5 2.5 2L15 6.5" />
+          <circle cx="12.7" cy="8.1" r="0.6" fill="currentColor" />
+        </svg>
+      )
+
     case '/console/ops/logs':
       // 运营调用记录: terminal prompt, distinct from the buyer-facing 使用记录 document
       return (
