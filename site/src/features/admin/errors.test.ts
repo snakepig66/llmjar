@@ -9,6 +9,8 @@ const errors = copy.pages.adminCommon.errors
 const subscriptionErrors = copy.pages.adminSubscriptions.errors
 const oauthErrors = copy.pages.adminOAuth.form.errors
 const noticeErrors = copy.pages.adminNotices.errors
+const orderErrors = copy.pages.adminOrders.errors
+const ledgerErrors = copy.pages.adminSiteLedger.errors
 
 describe('adminErrorMessage', () => {
   it('explains a model that is still referenced by a channel model', () => {
@@ -122,5 +124,99 @@ describe('adminErrorMessage', () => {
     expect(adminErrorMessage(new ApiError(400, undefined, 'Invalid notice ID'))).toBe(
       errors.invalidBody,
     )
+  })
+
+  it('translates top-up order completion failures into order wording', () => {
+    expect(
+      adminErrorMessage(new ApiError(400, undefined, 'Order number not provided')),
+    ).toBe(orderErrors.numberRequired)
+    expect(
+      adminErrorMessage(new ApiError(400, undefined, 'Top-up order does not exist')),
+    ).toBe(orderErrors.notFound)
+    expect(
+      adminErrorMessage(
+        new ApiError(400, undefined, 'Order is not pending payment and cannot be completed'),
+      ),
+    ).toBe(orderErrors.notPending)
+    expect(
+      adminErrorMessage(new ApiError(400, undefined, 'Invalid top-up quota')),
+    ).toBe(orderErrors.quotaInvalid)
+    expect(
+      adminErrorMessage(new ApiError(400, undefined, 'Wallet quota limit exceeded')),
+    ).toBe(orderErrors.quotaExceeded)
+    expect(
+      adminErrorMessage(new ApiError(400, undefined, 'Failed to search top-up records')),
+    ).toBe(orderErrors.searchFailed)
+    expect(
+      adminErrorMessage(new ApiError(400, undefined, 'Invalid parameters')),
+    ).toBe(errors.invalidBody)
+  })
+
+  it('translates site ledger category and entry failures', () => {
+    expect(
+      adminErrorMessage(new ApiError(400, undefined, 'Category name is required')),
+    ).toBe(ledgerErrors.nameRequired)
+    expect(
+      adminErrorMessage(
+        new ApiError(400, undefined, 'Category name must not exceed 100 characters'),
+      ),
+    ).toBe(ledgerErrors.nameTooLong)
+    expect(
+      adminErrorMessage(new ApiError(409, undefined, 'Category name already exists')),
+    ).toBe(ledgerErrors.nameTaken)
+    expect(
+      adminErrorMessage(
+        new ApiError(409, undefined, 'Category is in use by ledger entries'),
+      ),
+    ).toBe(ledgerErrors.categoryInUse)
+    expect(adminErrorMessage(new ApiError(404, undefined, 'Category not found'))).toBe(
+      ledgerErrors.categoryNotFound,
+    )
+    expect(adminErrorMessage(new ApiError(400, undefined, 'Invalid category ID'))).toBe(
+      ledgerErrors.invalidCategory,
+    )
+    expect(adminErrorMessage(new ApiError(400, undefined, 'Invalid entry ID'))).toBe(
+      ledgerErrors.invalidEntry,
+    )
+    expect(adminErrorMessage(new ApiError(400, undefined, 'Amount must not be zero'))).toBe(
+      ledgerErrors.amountZero,
+    )
+    expect(
+      adminErrorMessage(
+        new ApiError(
+          400,
+          undefined,
+          'Amount must be between -1000000000000 and 1000000000000 cents',
+        ),
+      ),
+    ).toBe(ledgerErrors.amountRange)
+    expect(
+      adminErrorMessage(
+        new ApiError(400, undefined, 'occurred_at must be a positive Unix timestamp in seconds'),
+      ),
+    ).toBe(ledgerErrors.occurredAtInvalid)
+    expect(
+      adminErrorMessage(
+        new ApiError(400, undefined, 'Note must not exceed 500 characters'),
+      ),
+    ).toBe(ledgerErrors.noteTooLong)
+    expect(
+      adminErrorMessage(new ApiError(400, undefined, 'Invalid time range')),
+    ).toBe(ledgerErrors.timeRangeInvalid)
+    expect(
+      adminErrorMessage(new ApiError(400, undefined, 'Invalid from timestamp')),
+    ).toBe(ledgerErrors.timeRangeInvalid)
+    expect(adminErrorMessage(new ApiError(404, undefined, 'Entry not found'))).toBe(
+      ledgerErrors.entryNotFound,
+    )
+    expect(
+      adminErrorMessage(new ApiError(500, undefined, 'Failed to load entries')),
+    ).toBe(ledgerErrors.loadFailed)
+    expect(
+      adminErrorMessage(new ApiError(500, undefined, 'Failed to save entry')),
+    ).toBe(ledgerErrors.saveFailed)
+    expect(
+      adminErrorMessage(new ApiError(500, undefined, 'Failed to delete category')),
+    ).toBe(ledgerErrors.deleteFailed)
   })
 })

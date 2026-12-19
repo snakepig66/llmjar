@@ -4045,6 +4045,8 @@ console.log(response.choices[0].message.content)
           reviews: '评价审核',
           notices: '系统公告',
           oauthProviders: 'OAuth 登录配置',
+          orders: '支付订单',
+          siteLedger: '站点账本',
         },
       errors: {
         forbidden: '需要超级管理员权限。',
@@ -4070,6 +4072,272 @@ console.log(response.choices[0].message.content)
         reviewNotFound: '评价不存在，可能已被删除。',
         reviewInvalidId: '评价编号无效。',
         reviewStatusInvalid: '评价状态只能是可见或已隐藏。',
+      },
+    },
+
+    adminOrders: {
+      title: '支付订单',
+      lead: '核对全平台充值订单：按状态与订单号筛选，查看支付金额、到账额度与完成时间；对已确认到账的待支付订单可手动补单入账。',
+      count: (total: number) => `共 ${total} 笔订单`,
+      search: {
+        placeholder: '按订单号搜索…',
+        aria: '按订单号搜索支付订单',
+        submit: '搜索',
+      },
+      filters: {
+        aria: '按订单状态筛选',
+        all: '全部',
+        pending: '待支付',
+        success: '已完成',
+        failed: '失败',
+        expired: '已过期',
+      },
+      columns: {
+        tradeNo: '订单号',
+        user: '用户',
+        amount: '支付金额',
+        credit: '到账额度',
+        method: '支付方式与渠道',
+        status: '状态',
+        createdAt: '创建时间',
+        completedAt: '完成时间',
+        actions: '操作',
+      },
+      userLabel: (id: number) => `用户 #${id}`,
+      statusLabel: (status: string) => {
+        switch (status) {
+          case 'pending':
+            return '待支付'
+          case 'success':
+            return '已完成'
+          case 'failed':
+            return '失败'
+          case 'expired':
+            return '已过期'
+          default:
+            return status || '未知状态'
+        }
+      },
+      methodLabel: (method: string) => {
+        switch (method) {
+          case 'alipay_direct':
+            return '支付宝直连'
+          case 'alipay':
+            return '支付宝'
+          case 'wxpay':
+            return '微信支付'
+          case 'stripe':
+            return 'Stripe'
+          case 'creem':
+            return 'Creem'
+          case 'waffo':
+            return 'Waffo'
+          case 'waffo_pancake':
+            return 'Waffo Pancake'
+          case 'balance':
+            return '余额'
+          case 'custom1':
+            return '自定义支付 1'
+          case 'custom2':
+            return '自定义支付 2'
+          default:
+            return method || '—'
+        }
+      },
+      providerLabel: (provider: string) => {
+        switch (provider) {
+          case 'epay':
+            return '易支付'
+          case 'alipay':
+            return '支付宝'
+          case 'stripe':
+            return 'Stripe'
+          case 'creem':
+            return 'Creem'
+          case 'waffo':
+            return 'Waffo'
+          case 'waffo_pancake':
+            return 'Waffo Pancake'
+          case 'balance':
+            return '余额'
+          case 'admin':
+            return '管理员补单'
+          default:
+            return provider || '—'
+        }
+      },
+      empty: {
+        title: '还没有支付订单',
+        reason: '全平台还没有产生充值订单，用户充值后会出现在这里。',
+        next: '用户完成充值后，订单会出现在这里。',
+        filteredTitle: '当前筛选下没有订单',
+        filteredReason: '没有符合状态或订单号条件的订单。',
+        filteredNext: '换一个状态筛选，或清空订单号后重试。',
+      },
+      paginationAria: '支付订单分页',
+      actions: {
+        complete: '补单',
+        completeLabel: (tradeNo: string) => `补单订单 ${tradeNo}`,
+      },
+      completeDialog: {
+        title: (tradeNo: string) => `确定补单 ${tradeNo}？`,
+        description: (userId: number, money: string) =>
+          `将把该待支付订单标记为已完成，并为用户 #${userId} 入账支付金额 ${money}。请先确认款项已到账；重复补单不会重复入账。`,
+        confirm: '确认补单',
+      },
+      toast: {
+        completed: '补单成功，订单已入账',
+      },
+      errors: {
+        numberRequired: '缺少订单号，无法补单。',
+        notFound: '订单不存在，可能已被删除。',
+        notPending: '订单状态已变化，只有待支付订单可以补单。',
+        quotaInvalid: '订单充值额度无效，无法完成入账。',
+        quotaExceeded: '用户钱包额度已达上限，无法完成入账。',
+        searchFailed: '搜索订单失败，请稍后重试。',
+      },
+    },
+
+    adminSiteLedger: {
+      title: '站点账本',
+      lead: '记录站点运营收支：维护收支分类，按时间与分类核对明细；汇总卡与列表使用同一组筛选条件。金额以元录入、按分精确存储，正数为收入，负数为支出。',
+      newEntry: '记一笔',
+      manageCategories: '管理分类',
+      summary: {
+        aria: '收支汇总',
+        income: '总收入',
+        incomeHint: '当前筛选下的收入合计',
+        expense: '总支出',
+        expenseHint: '当前筛选下的支出合计',
+        net: '净额',
+        netHint: '总收入 − 总支出',
+        count: '条目数',
+        countHint: '当前筛选下的条目数量',
+      },
+      filters: {
+        keyword: '关键词',
+        keywordPlaceholder: '搜索备注或分类名…',
+        search: '搜索',
+        category: '分类',
+        categoryAll: '全部分类',
+        from: '开始日期',
+        to: '结束日期',
+        dateHint: '日期按 Asia/Shanghai 自然日筛选，含首尾两天。',
+        reset: '重置',
+      },
+      columns: {
+        occurredAt: '记账时间',
+        category: '分类',
+        amount: '金额',
+        note: '备注',
+        actions: '操作',
+      },
+      noNote: '—',
+      edit: '编辑',
+      editLabel: (category: string, amount: string) => `编辑账目：${category} ${amount}`,
+      delete: '删除',
+      deleteLabel: (category: string, amount: string) => `删除账目：${category} ${amount}`,
+      count: (total: number) => `共 ${total} 条账目`,
+      paginationAria: '账目分页',
+      empty: {
+        title: '还没有账目',
+        reason: '站点账本还没有记录任何收支。',
+        next: '点击「记一笔」记录第一笔收入或支出。',
+        filteredTitle: '当前筛选下没有账目',
+        filteredReason: '没有符合分类、关键词或日期范围的账目。',
+        filteredNext: '调整筛选条件或点「重置」查看全部账目。',
+      },
+      noCategories: {
+        title: '还没有收支分类',
+        reason: '记账前需要先建立至少一个收支分类；分类用于记账、筛选与汇总。',
+        action: '管理分类',
+      },
+      deleteDialog: {
+        title: (summary: string) => `删除账目：${summary}？`,
+        description: '删除后该笔收支将从列表与汇总中移除，此操作不可撤销。',
+        confirm: '删除账目',
+      },
+      toast: {
+        entryCreated: '账目已记录',
+        entryUpdated: '账目已更新',
+        entryDeleted: '账目已删除',
+        categoryCreated: '分类已添加',
+        categoryUpdated: '分类已更新',
+        categoryDeleted: '分类已删除',
+      },
+      entryForm: {
+        createTitle: '记一笔',
+        editTitle: '编辑账目',
+        lead: '正数为收入，负数为支出；金额以元输入，最多两位小数，提交时换算为整数分。',
+        category: '收支分类',
+        categoryPlaceholder: '请选择分类',
+        amount: '金额（元）',
+        amountHint: '正数记收入，负数记支出，例如 120 或 -45.50。',
+        amountPlaceholder: '例如 120 或 -45.50',
+        occurredAt: '记账时间',
+        occurredAtHint: '按 Asia/Shanghai 时间填写，精确到秒；用于列表排序与日期筛选。',
+        note: '备注',
+        notePlaceholder: '例如：服务器月租、渠道结算。',
+        noteHint: '可选，最多 500 字，支持换行。',
+        noteCount: (length: number, max: number) => `${length} / ${max}`,
+        submit: '保存账目',
+      },
+      entryValidation: {
+        categoryRequired: '请选择收支分类。',
+        amountFormat: '金额格式不正确，请输入数字，最多两位小数。',
+        amountZero: '金额不能为 0。',
+        amountRange: '单笔金额绝对值不能超过 100 亿元（10,000,000,000 元）。',
+        occurredAtRequired: '请填写记账时间。',
+        occurredAtInvalid: '记账时间格式不正确，请重新填写。',
+        noteTooLong: '备注最多 500 字。',
+      },
+      categoryForm: {
+        title: '管理分类',
+        lead: '分类用于账目筛选与汇总；名称不超过 100 字且不能重复；排序值越小越靠前。',
+        name: '分类名称',
+        namePlaceholder: '例如：服务器成本、订阅收入',
+        nameHint: '最多 100 字，且不能与已有分类重名。',
+        sortOrder: '排序值',
+        sortOrderHint: '整数，默认 0；越小越靠前。',
+        sortOrderPlaceholder: '0',
+        add: '添加分类',
+        saveEdit: '保存修改',
+        cancelEdit: '取消编辑',
+        editing: (name: string) => `正在编辑「${name}」`,
+        existing: (count: number) => `已有分类（${count}）`,
+        edit: '编辑',
+        editLabel: (name: string) => `编辑分类：${name}`,
+        delete: '删除',
+        deleteLabel: (name: string) => `删除分类：${name}`,
+        empty: '还没有分类，先在上方添加第一个分类。',
+        sortOrderInvalid: '排序值必须是 -1000000000 到 1000000000 之间的整数。',
+      },
+      categoryDeleteDialog: {
+        title: (name: string) => `删除分类：${name}`,
+        description: '已有账目引用的分类不能删除；删除后该分类不再出现在筛选与记账选项中。',
+        confirm: '删除分类',
+      },
+      categoryValidation: {
+        nameRequired: '请填写分类名称。',
+        nameTooLong: '分类名称最多 100 字。',
+      },
+      errors: {
+        nameRequired: '请填写分类名称。',
+        nameTooLong: '分类名称最多 100 字。',
+        nameTaken: '分类名称已存在，请换一个名称。',
+        categoryInUse: '该分类仍有账目引用，不能删除；请先调整或删除相关账目。',
+        categoryNotFound: '分类不存在，可能已被删除。',
+        invalidCategory: '分类参数无效，请刷新后重试。',
+        invalidEntry: '账目编号无效。',
+        amountZero: '金额不能为 0。',
+        amountRange: '单笔金额超出允许范围（±10,000,000,000 元）。',
+        occurredAtInvalid: '记账时间必须是有效的 Unix 时间戳（秒）。',
+        noteTooLong: '备注最多 500 字。',
+        timeRangeInvalid: '日期范围无效：开始日期不能晚于结束日期。',
+        entryNotFound: '账目不存在，可能已被删除。',
+        loadFailed: '加载账本数据失败，请稍后重试。',
+        saveFailed: '保存失败，请稍后重试。',
+        deleteFailed: '删除失败，请稍后重试。',
       },
     },
 

@@ -67,6 +67,7 @@ import { Route as ConsoleOpsMetricsRouteImport } from './routes/console/ops/metr
 import { Route as ConsoleOpsModelsRouteImport } from './routes/console/ops/models'
 import { Route as ConsoleOpsNoticesRouteImport } from './routes/console/ops/notices'
 import { Route as ConsoleOpsOauthProvidersRouteImport } from './routes/console/ops/oauth-providers'
+import { Route as ConsoleOpsOrdersRouteImport } from './routes/console/ops/orders'
 import { Route as ConsoleOpsPayloadLogsRouteImport } from './routes/console/ops/payload-logs'
 import { Route as ConsoleOpsPlazaRouteImport } from './routes/console/ops/plaza'
 import { Route as ConsoleOpsPricingRouteImport } from './routes/console/ops/pricing'
@@ -75,6 +76,7 @@ import { Route as ConsoleOpsReviewRouteImport } from './routes/console/ops/revie
 import { Route as ConsoleOpsReviewsRouteImport } from './routes/console/ops/reviews'
 import { Route as ConsoleOpsRiskRouteImport } from './routes/console/ops/risk'
 import { Route as ConsoleOpsSettingsRouteImport } from './routes/console/ops/settings'
+import { Route as ConsoleOpsSiteLedgerRouteImport } from './routes/console/ops/site-ledger'
 import { Route as ConsoleOpsSubscriptionsRouteImport } from './routes/console/ops/subscriptions'
 import { Route as ConsoleOpsTaskPluginsRouteImport } from './routes/console/ops/task-plugins'
 import { Route as ConsoleOpsToolsRouteImport } from './routes/console/ops/tools'
@@ -381,6 +383,11 @@ const ConsoleOpsOauthProvidersRoute =
     path: '/oauth-providers',
     getParentRoute: () => ConsoleOpsRoute,
   } as any)
+const ConsoleOpsOrdersRoute = ConsoleOpsOrdersRouteImport.update({
+  id: '/orders',
+  path: '/orders',
+  getParentRoute: () => ConsoleOpsRoute,
+} as any)
 const ConsoleOpsPayloadLogsRoute = ConsoleOpsPayloadLogsRouteImport.update({
   id: '/payload-logs',
   path: '/payload-logs',
@@ -420,6 +427,11 @@ const ConsoleOpsRiskRoute = ConsoleOpsRiskRouteImport.update({
 const ConsoleOpsSettingsRoute = ConsoleOpsSettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
+  getParentRoute: () => ConsoleOpsRoute,
+} as any)
+const ConsoleOpsSiteLedgerRoute = ConsoleOpsSiteLedgerRouteImport.update({
+  id: '/site-ledger',
+  path: '/site-ledger',
   getParentRoute: () => ConsoleOpsRoute,
 } as any)
 const ConsoleOpsSubscriptionsRoute = ConsoleOpsSubscriptionsRouteImport.update({
@@ -550,6 +562,7 @@ export interface FileRoutesByFullPath {
   '/console/ops/models': typeof ConsoleOpsModelsRoute
   '/console/ops/notices': typeof ConsoleOpsNoticesRoute
   '/console/ops/oauth-providers': typeof ConsoleOpsOauthProvidersRoute
+  '/console/ops/orders': typeof ConsoleOpsOrdersRoute
   '/console/ops/payload-logs': typeof ConsoleOpsPayloadLogsRoute
   '/console/ops/plaza': typeof ConsoleOpsPlazaRoute
   '/console/ops/pricing': typeof ConsoleOpsPricingRouteWithChildren
@@ -558,6 +571,7 @@ export interface FileRoutesByFullPath {
   '/console/ops/reviews': typeof ConsoleOpsReviewsRoute
   '/console/ops/risk': typeof ConsoleOpsRiskRoute
   '/console/ops/settings': typeof ConsoleOpsSettingsRoute
+  '/console/ops/site-ledger': typeof ConsoleOpsSiteLedgerRoute
   '/console/ops/subscriptions': typeof ConsoleOpsSubscriptionsRoute
   '/console/ops/task-plugins': typeof ConsoleOpsTaskPluginsRoute
   '/console/ops/tools': typeof ConsoleOpsToolsRouteWithChildren
@@ -627,12 +641,14 @@ export interface FileRoutesByTo {
   '/console/ops/models': typeof ConsoleOpsModelsRoute
   '/console/ops/notices': typeof ConsoleOpsNoticesRoute
   '/console/ops/oauth-providers': typeof ConsoleOpsOauthProvidersRoute
+  '/console/ops/orders': typeof ConsoleOpsOrdersRoute
   '/console/ops/payload-logs': typeof ConsoleOpsPayloadLogsRoute
   '/console/ops/plaza': typeof ConsoleOpsPlazaRoute
   '/console/ops/request-policies': typeof ConsoleOpsRequestPoliciesRoute
   '/console/ops/reviews': typeof ConsoleOpsReviewsRoute
   '/console/ops/risk': typeof ConsoleOpsRiskRoute
   '/console/ops/settings': typeof ConsoleOpsSettingsRoute
+  '/console/ops/site-ledger': typeof ConsoleOpsSiteLedgerRoute
   '/console/ops/subscriptions': typeof ConsoleOpsSubscriptionsRoute
   '/console/ops/task-plugins': typeof ConsoleOpsTaskPluginsRoute
   '/console/ops/trace': typeof ConsoleOpsTraceRoute
@@ -707,6 +723,7 @@ export interface FileRoutesById {
   '/console/ops/models': typeof ConsoleOpsModelsRoute
   '/console/ops/notices': typeof ConsoleOpsNoticesRoute
   '/console/ops/oauth-providers': typeof ConsoleOpsOauthProvidersRoute
+  '/console/ops/orders': typeof ConsoleOpsOrdersRoute
   '/console/ops/payload-logs': typeof ConsoleOpsPayloadLogsRoute
   '/console/ops/plaza': typeof ConsoleOpsPlazaRoute
   '/console/ops/pricing': typeof ConsoleOpsPricingRouteWithChildren
@@ -715,6 +732,7 @@ export interface FileRoutesById {
   '/console/ops/reviews': typeof ConsoleOpsReviewsRoute
   '/console/ops/risk': typeof ConsoleOpsRiskRoute
   '/console/ops/settings': typeof ConsoleOpsSettingsRoute
+  '/console/ops/site-ledger': typeof ConsoleOpsSiteLedgerRoute
   '/console/ops/subscriptions': typeof ConsoleOpsSubscriptionsRoute
   '/console/ops/task-plugins': typeof ConsoleOpsTaskPluginsRoute
   '/console/ops/tools': typeof ConsoleOpsToolsRouteWithChildren
@@ -791,6 +809,7 @@ export interface FileRouteTypes {
     | '/console/ops/models'
     | '/console/ops/notices'
     | '/console/ops/oauth-providers'
+    | '/console/ops/orders'
     | '/console/ops/payload-logs'
     | '/console/ops/plaza'
     | '/console/ops/pricing'
@@ -799,6 +818,7 @@ export interface FileRouteTypes {
     | '/console/ops/reviews'
     | '/console/ops/risk'
     | '/console/ops/settings'
+    | '/console/ops/site-ledger'
     | '/console/ops/subscriptions'
     | '/console/ops/task-plugins'
     | '/console/ops/tools'
@@ -868,12 +888,14 @@ export interface FileRouteTypes {
     | '/console/ops/models'
     | '/console/ops/notices'
     | '/console/ops/oauth-providers'
+    | '/console/ops/orders'
     | '/console/ops/payload-logs'
     | '/console/ops/plaza'
     | '/console/ops/request-policies'
     | '/console/ops/reviews'
     | '/console/ops/risk'
     | '/console/ops/settings'
+    | '/console/ops/site-ledger'
     | '/console/ops/subscriptions'
     | '/console/ops/task-plugins'
     | '/console/ops/trace'
@@ -947,6 +969,7 @@ export interface FileRouteTypes {
     | '/console/ops/models'
     | '/console/ops/notices'
     | '/console/ops/oauth-providers'
+    | '/console/ops/orders'
     | '/console/ops/payload-logs'
     | '/console/ops/plaza'
     | '/console/ops/pricing'
@@ -955,6 +978,7 @@ export interface FileRouteTypes {
     | '/console/ops/reviews'
     | '/console/ops/risk'
     | '/console/ops/settings'
+    | '/console/ops/site-ledger'
     | '/console/ops/subscriptions'
     | '/console/ops/task-plugins'
     | '/console/ops/tools'
@@ -1408,6 +1432,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ConsoleOpsOauthProvidersRouteImport
       parentRoute: typeof ConsoleOpsRoute
     }
+    '/console/ops/orders': {
+      id: '/console/ops/orders'
+      path: '/orders'
+      fullPath: '/console/ops/orders'
+      preLoaderRoute: typeof ConsoleOpsOrdersRouteImport
+      parentRoute: typeof ConsoleOpsRoute
+    }
     '/console/ops/payload-logs': {
       id: '/console/ops/payload-logs'
       path: '/payload-logs'
@@ -1462,6 +1493,13 @@ declare module '@tanstack/react-router' {
       path: '/settings'
       fullPath: '/console/ops/settings'
       preLoaderRoute: typeof ConsoleOpsSettingsRouteImport
+      parentRoute: typeof ConsoleOpsRoute
+    }
+    '/console/ops/site-ledger': {
+      id: '/console/ops/site-ledger'
+      path: '/site-ledger'
+      fullPath: '/console/ops/site-ledger'
+      preLoaderRoute: typeof ConsoleOpsSiteLedgerRouteImport
       parentRoute: typeof ConsoleOpsRoute
     }
     '/console/ops/subscriptions': {
@@ -1674,6 +1712,7 @@ interface ConsoleOpsRouteChildren {
   ConsoleOpsModelsRoute: typeof ConsoleOpsModelsRoute
   ConsoleOpsNoticesRoute: typeof ConsoleOpsNoticesRoute
   ConsoleOpsOauthProvidersRoute: typeof ConsoleOpsOauthProvidersRoute
+  ConsoleOpsOrdersRoute: typeof ConsoleOpsOrdersRoute
   ConsoleOpsPayloadLogsRoute: typeof ConsoleOpsPayloadLogsRoute
   ConsoleOpsPlazaRoute: typeof ConsoleOpsPlazaRoute
   ConsoleOpsPricingRoute: typeof ConsoleOpsPricingRouteWithChildren
@@ -1682,6 +1721,7 @@ interface ConsoleOpsRouteChildren {
   ConsoleOpsReviewsRoute: typeof ConsoleOpsReviewsRoute
   ConsoleOpsRiskRoute: typeof ConsoleOpsRiskRoute
   ConsoleOpsSettingsRoute: typeof ConsoleOpsSettingsRoute
+  ConsoleOpsSiteLedgerRoute: typeof ConsoleOpsSiteLedgerRoute
   ConsoleOpsSubscriptionsRoute: typeof ConsoleOpsSubscriptionsRoute
   ConsoleOpsTaskPluginsRoute: typeof ConsoleOpsTaskPluginsRoute
   ConsoleOpsToolsRoute: typeof ConsoleOpsToolsRouteWithChildren
@@ -1700,6 +1740,7 @@ const ConsoleOpsRouteChildren: ConsoleOpsRouteChildren = {
   ConsoleOpsModelsRoute: ConsoleOpsModelsRoute,
   ConsoleOpsNoticesRoute: ConsoleOpsNoticesRoute,
   ConsoleOpsOauthProvidersRoute: ConsoleOpsOauthProvidersRoute,
+  ConsoleOpsOrdersRoute: ConsoleOpsOrdersRoute,
   ConsoleOpsPayloadLogsRoute: ConsoleOpsPayloadLogsRoute,
   ConsoleOpsPlazaRoute: ConsoleOpsPlazaRoute,
   ConsoleOpsPricingRoute: ConsoleOpsPricingRouteWithChildren,
@@ -1708,6 +1749,7 @@ const ConsoleOpsRouteChildren: ConsoleOpsRouteChildren = {
   ConsoleOpsReviewsRoute: ConsoleOpsReviewsRoute,
   ConsoleOpsRiskRoute: ConsoleOpsRiskRoute,
   ConsoleOpsSettingsRoute: ConsoleOpsSettingsRoute,
+  ConsoleOpsSiteLedgerRoute: ConsoleOpsSiteLedgerRoute,
   ConsoleOpsSubscriptionsRoute: ConsoleOpsSubscriptionsRoute,
   ConsoleOpsTaskPluginsRoute: ConsoleOpsTaskPluginsRoute,
   ConsoleOpsToolsRoute: ConsoleOpsToolsRouteWithChildren,

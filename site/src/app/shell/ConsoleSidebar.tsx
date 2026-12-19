@@ -371,6 +371,28 @@ export function getConsoleNavIcon(to: string): ReactNode {
         </svg>
       )
 
+    case '/console/ops/orders':
+      // 支付订单: receipt with amount lines
+      return (
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M5 2.5h10v15l-2-1.2-2 1.2-2-1.2-2 1.2-2-1.2V2.5Z" />
+          <line x1="8" y1="6.5" x2="12" y2="6.5" />
+          <line x1="8" y1="9.5" x2="12" y2="9.5" />
+          <line x1="8" y1="12.5" x2="10.5" y2="12.5" />
+        </svg>
+      )
+
+    case '/console/ops/site-ledger':
+      // 站点账本: ledger book with written lines
+      return (
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M4 3.5h9.5A2.5 2.5 0 0 1 16 6v10.5H6.5A2.5 2.5 0 0 1 4 14V3.5Z" />
+          <path d="M4 14a2.5 2.5 0 0 1 2.5-2.5H16" />
+          <line x1="7.5" y1="7" x2="12" y2="7" />
+          <line x1="7.5" y1="9.5" x2="11" y2="9.5" />
+        </svg>
+      )
+
     default:
       return null
   }

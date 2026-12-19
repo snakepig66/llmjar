@@ -93,6 +93,11 @@ export function consoleGroups({
                       to: '/console/ops/oauth-providers',
                       label: copy.pages.adminCommon.nav.oauthProviders,
                     },
+                    { to: '/console/ops/orders', label: copy.pages.adminCommon.nav.orders },
+                    {
+                      to: '/console/ops/site-ledger',
+                      label: copy.pages.adminCommon.nav.siteLedger,
+                    },
                   ]
                 : []),
             ],

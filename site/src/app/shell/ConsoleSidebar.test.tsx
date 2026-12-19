@@ -91,6 +91,8 @@ describe('ConsoleSidebar', () => {
       '/console/ops/trust-pool',
       '/console/ops/oauth-providers',
       '/console/ops/notices',
+      '/console/ops/orders',
+      '/console/ops/site-ledger',
     ]
 
     for (const route of routes) {

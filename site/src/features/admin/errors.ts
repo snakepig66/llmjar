@@ -12,6 +12,8 @@ const errors = copy.pages.adminCommon.errors
 const subscriptionErrors = copy.pages.adminSubscriptions.errors
 const oauthErrors = copy.pages.adminOAuth.form.errors
 const noticeErrors = copy.pages.adminNotices.errors
+const orderErrors = copy.pages.adminOrders.errors
+const ledgerErrors = copy.pages.adminSiteLedger.errors
 const CJK = /[\u4e00-\u9fff]/
 
 function match(raw: string, needles: string[]): boolean {
@@ -87,6 +89,52 @@ export function adminErrorMessage(error: unknown): string {
     return noticeErrors.contentTooLong
   }
   if (match(raw, ['is_pinned is required'])) return errors.invalidBody
+  if (match(raw, ['order number not provided', 'payment order number not provided'])) {
+    return orderErrors.numberRequired
+  }
+  if (match(raw, ['top-up order does not exist'])) return orderErrors.notFound
+  if (match(raw, ['order is not pending payment and cannot be completed'])) {
+    return orderErrors.notPending
+  }
+  if (match(raw, ['invalid top-up quota', 'top-up quota exceeds the range'])) {
+    return orderErrors.quotaInvalid
+  }
+  if (match(raw, ['top-up quota limit exceeded', 'wallet quota limit exceeded'])) {
+    return orderErrors.quotaExceeded
+  }
+  if (match(raw, ['failed to search top-up records'])) return orderErrors.searchFailed
+  if (match(raw, ['category name must not exceed 100 characters'])) {
+    return ledgerErrors.nameTooLong
+  }
+  if (match(raw, ['category name is required'])) return ledgerErrors.nameRequired
+  if (match(raw, ['category name already exists'])) return ledgerErrors.nameTaken
+  if (match(raw, ['category is in use by ledger entries'])) return ledgerErrors.categoryInUse
+  if (match(raw, ['invalid category id'])) return ledgerErrors.invalidCategory
+  if (match(raw, ['category not found'])) return ledgerErrors.categoryNotFound
+  if (match(raw, ['invalid entry id'])) return ledgerErrors.invalidEntry
+  if (match(raw, ['amount must not be zero'])) return ledgerErrors.amountZero
+  if (match(raw, ['amount must be between'])) return ledgerErrors.amountRange
+  if (match(raw, ['occurred_at must be a positive unix timestamp'])) {
+    return ledgerErrors.occurredAtInvalid
+  }
+  if (match(raw, ['note must not exceed 500 characters'])) return ledgerErrors.noteTooLong
+  if (
+    match(raw, ['invalid from timestamp', 'invalid to timestamp', 'invalid time range'])
+  ) {
+    return ledgerErrors.timeRangeInvalid
+  }
+  if (match(raw, ['entry not found'])) return ledgerErrors.entryNotFound
+  if (
+    match(raw, ['failed to load categories', 'failed to load entries', 'failed to load summary'])
+  ) {
+    return ledgerErrors.loadFailed
+  }
+  if (match(raw, ['failed to save category', 'failed to save entry'])) {
+    return ledgerErrors.saveFailed
+  }
+  if (match(raw, ['failed to delete category', 'failed to delete entry'])) {
+    return ledgerErrors.deleteFailed
+  }
   if (match(raw, ['subscription plan title cannot be empty'])) {
     return subscriptionErrors.titleRequired
   }
@@ -164,7 +212,7 @@ export function adminErrorMessage(error: unknown): string {
   ) {
     return errors.invalidBody
   }
-  if (match(raw, ['invalid request body', 'invalid request parameters'])) {
+  if (match(raw, ['invalid request body', 'invalid request parameters', 'invalid parameters'])) {
     return errors.invalidBody
   }
   if (match(raw, ['capabilities must be'])) return errors.invalidBody

@@ -102,6 +102,8 @@ describe('console navigation', () => {
       '任务插件',
       '订阅管理',
       'OAuth 登录配置',
+      '支付订单',
+      '站点账本',
     ])
     // Entries reachable through in-page tab navigation must not clutter the
     // sidebar: 明文日志 is a tab of 日志排查. 广场上架 stays a top-level entry
@@ -112,6 +114,8 @@ describe('console navigation', () => {
     expect(ops?.items.map((item) => item.to)).toContain('/console/ops/notices')
     expect(ops?.items.map((item) => item.to)).toContain('/console/ops/subscriptions')
     expect(ops?.items.map((item) => item.to)).toContain('/console/ops/oauth-providers')
+    expect(ops?.items.map((item) => item.to)).toContain('/console/ops/orders')
+    expect(ops?.items.map((item) => item.to)).toContain('/console/ops/site-ledger')
 
     // A plain administrator keeps the read-only monitoring pages but not the
     // root-only supply/pricing/settings pages, which answer 403.
