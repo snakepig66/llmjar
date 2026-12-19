@@ -27,6 +27,7 @@ const SECTION_IDS = [
   'quickstart',
   'text',
   'images',
+  'audio',
   'embeddings',
   'rerank',
   'playground',
@@ -292,6 +293,12 @@ export function DocsPage() {
     models.data?.find(
       (item) => item.capabilities?.includes('image') && (item.per_call_price_micro ?? 0) > 0,
     )?.model ?? '<模型ID>'
+  // Audio snippets only run for a model that is both tagged audio and sold
+  // per call; otherwise keep an explicit placeholder.
+  const audioModel =
+    models.data?.find(
+      (item) => item.capabilities?.includes('audio') && (item.per_call_price_micro ?? 0) > 0,
+    )?.model ?? '<音频模型ID>'
   const query = search.trim().toLowerCase()
 
   const keywords: Record<SectionId, string> = useMemo(
@@ -320,6 +327,25 @@ export function DocsPage() {
         docs.images.note,
         docs.images.billingTitle,
         docs.images.billingBody,
+      ].join(' '),
+      audio: [
+        docs.sections.audio,
+        docs.audio.body,
+        docs.audio.fieldsTitle,
+        ...docs.audio.fields.map((field) => `${field.name} ${field.note}`),
+        docs.audio.speechTitle,
+        docs.audio.speechBody,
+        docs.audio.speechNote,
+        docs.audio.transcriptionTitle,
+        docs.audio.transcriptionBody,
+        docs.audio.transcriptionNote,
+        docs.audio.translationTitle,
+        docs.audio.translationBody,
+        docs.audio.responseTitle,
+        docs.audio.responseBody,
+        docs.audio.billingTitle,
+        docs.audio.billingBody,
+        docs.audio.modelNote,
       ].join(' '),
       embeddings: [docs.sections.embeddings, docs.embeddings.body, docs.embeddings.note].join(' '),
       rerank: [
@@ -596,6 +622,71 @@ export function DocsPage() {
                 </div>
                 <p className="mt-1 text-meta leading-6 text-ink-2">{docs.images.billingBody}</p>
               </div>
+            </Section>
+
+            <Section id="audio" title={docs.sections.audio}>
+              <p>{docs.audio.body}</p>
+              <h3 className="mt-6 text-h3 font-semibold text-ink">
+                {docs.audio.fieldsTitle}
+              </h3>
+              <ul className="list-disc space-y-1 pl-5">
+                {docs.audio.fields.map((field) => (
+                  <li key={field.name}>
+                    <code className="font-mono text-meta text-ink">{field.name}</code>：{field.note}
+                  </li>
+                ))}
+              </ul>
+
+              <h3 className="mt-6 text-h3 font-semibold text-ink">
+                {docs.audio.speechTitle}
+              </h3>
+              <p>{docs.audio.speechBody}</p>
+              <CodeBlock
+                tabs={requestTabs(docs.codeTabs, {
+                  curl: docs.audio.speechCode.curl(baseUrl, audioModel),
+                  python: docs.audio.speechCode.python(baseUrl, audioModel),
+                  node: docs.audio.speechCode.node(baseUrl, audioModel),
+                })}
+              />
+              <p className="text-meta leading-6 text-ink-3">{docs.audio.speechNote}</p>
+
+              <h3 className="mt-6 text-h3 font-semibold text-ink">
+                {docs.audio.transcriptionTitle}
+              </h3>
+              <p>{docs.audio.transcriptionBody}</p>
+              <CodeBlock
+                tabs={requestTabs(docs.codeTabs, {
+                  curl: docs.audio.transcriptionCode.curl(baseUrl, audioModel),
+                  python: docs.audio.transcriptionCode.python(baseUrl, audioModel),
+                  node: docs.audio.transcriptionCode.node(baseUrl, audioModel),
+                })}
+              />
+              <p className="text-meta leading-6 text-ink-3">{docs.audio.transcriptionNote}</p>
+
+              <h3 className="mt-6 text-h3 font-semibold text-ink">
+                {docs.audio.translationTitle}
+              </h3>
+              <p>{docs.audio.translationBody}</p>
+              <CodeBlock
+                tabs={requestTabs(docs.codeTabs, {
+                  curl: docs.audio.translationCode.curl(baseUrl, audioModel),
+                  python: docs.audio.translationCode.python(baseUrl, audioModel),
+                  node: docs.audio.translationCode.node(baseUrl, audioModel),
+                })}
+              />
+
+              <h3 className="mt-6 text-h3 font-semibold text-ink">
+                {docs.audio.responseTitle}
+              </h3>
+              <p>{docs.audio.responseBody}</p>
+
+              <div className="glass-inset px-4 py-3">
+                <div className="text-body font-medium text-ink">
+                  {docs.audio.billingTitle}
+                </div>
+                <p className="mt-1 text-meta leading-6 text-ink-2">{docs.audio.billingBody}</p>
+              </div>
+              <p className="text-meta leading-6 text-ink-3">{docs.audio.modelNote}</p>
             </Section>
 
             <Section id="embeddings" title={docs.sections.embeddings}>

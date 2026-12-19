@@ -916,6 +916,7 @@ console.log(response.choices[0].message.content)
         quickstart: '快速开始',
         text: '文本生成',
         images: '图像',
+        audio: '音频',
         embeddings: '向量 / Embeddings',
         rerank: '重排 / Rerank',
         playground: 'Playground',
@@ -964,6 +965,16 @@ console.log(response.choices[0].message.content)
             body: '候选文档重排序，按输入 tokens 计费。',
           },
           {
+            name: 'Audio Speech',
+            path: 'POST /v1/audio/speech',
+            body: '语音合成（TTS），JSON 请求体，响应为音频二进制；按次计费。',
+          },
+          {
+            name: 'Audio Transcriptions / Translations',
+            path: 'POST /v1/audio/transcriptions · /v1/audio/translations',
+            body: '语音转写与翻译，multipart 上传音频文件，返回 JSON 文本；按次计费。',
+          },
+          {
             name: 'Gemini generateContent',
             path: 'POST /v1beta/models/{model}:generateContent',
             body: 'Gemini 原生协议，流式使用 :streamGenerateContent；仅 OpenAI 适配器的在售渠道可服务。',
@@ -973,6 +984,7 @@ console.log(response.choices[0].message.content)
           'Gemini 协议按上游实际 usage 的输入/输出 tokens 计费；hosted tools（如 googleSearch）不会转发到上游，也不计工具费。',
           'Gemini 协议的错误响应统一为 OpenAI envelope：{"error":{"message":"...","type":"...","code":"..."}}。',
           'Gemini 的 embedContent、batchEmbedContents、countTokens 与媒体生成端点不在市场多协议范围内；Embeddings 请使用 /v1/embeddings，Rerank 请使用 /v1/rerank。',
+          'Audio 请求只路由到 OpenAI 适配器的在售渠道，按次计费，模型需配置按次单价；请求字段、示例与退款规则见「音频」章节。',
         ],
         code: {
           curl: (baseUrl: string, model: string) =>
@@ -986,7 +998,7 @@ console.log(response.choices[0].message.content)
       text: {
         body: '文本生成走 OpenAI 兼容的 /chat/completions。messages 按 role 传入，temperature、max_tokens 等参数原样透传。',
         multiProtocolNote:
-          '同一 Key 还可以调用 OpenAI Responses（/v1/responses）、Anthropic Messages（/v1/messages）、OpenAI Embeddings（/v1/embeddings）、Rerank（/v1/rerank）与 Gemini generateContent（/v1beta/models/{model}:generateContent）；各协议入口与 Base URL 填法见「快速开始」的多协议接入。',
+          '同一 Key 还可以调用 OpenAI Responses（/v1/responses）、Anthropic Messages（/v1/messages）、OpenAI Embeddings（/v1/embeddings）、Rerank（/v1/rerank）、OpenAI Audio（/v1/audio/speech、/v1/audio/transcriptions、/v1/audio/translations，见「音频」章节）与 Gemini generateContent（/v1beta/models/{model}:generateContent）；各协议入口与 Base URL 填法见「快速开始」的多协议接入。',
         note: '多轮对话把历史消息一并放进 messages；系统提示词用 role: "system"。',
         streamTitle: '流式输出',
         streamBody: '请求体加 "stream": true，响应会以 SSE 逐块返回。curl 需要 -N 关闭输出缓冲；SDK 里直接遍历 stream。',
@@ -1022,6 +1034,70 @@ console.log(response.choices[0].message.content)
           node: (baseUrl: string, model: string) =>
             `import OpenAI from "openai"\n\nconst client = new OpenAI({\n  baseURL: "${baseUrl}",\n  apiKey: "<你的Key>",\n})\n\nconst result = await client.images.generate({\n  model: "${model}",\n  prompt: "一只戴着围巾的橘猫，扁平插画风格",\n  size: "1024x1024",\n  n: 1,\n})\n\nconsole.log(result.data[0]?.url ?? result.data[0]?.b64_json)`,
         },
+      },
+      audio: {
+        body: '音频接口走 OpenAI 兼容路径：语音合成调用 /audio/speech（JSON），语音转写与翻译调用 /audio/transcriptions 与 /audio/translations（multipart 上传音频文件）；音频只支持上述三个 HTTP 端点，不提供实时 WebSocket 音频。共享市场与卖家渠道的音频请求只由 OpenAI 适配器（且非 WorkBuddy）的在售渠道提供服务；DeepSeek 与仅配置 Anthropic 地址的渠道不参与音频选路。',
+        fieldsTitle: '请求字段',
+        fields: [
+          { name: 'model', note: '模型 ID，必填；使用模型广场中在售的音频模型。' },
+          { name: 'input', note: '/audio/speech 必填，要合成的文本内容。' },
+          {
+            name: 'voice',
+            note: '/audio/speech 使用，音色名称，例如 alloy；可用音色以上游模型为准。',
+          },
+          {
+            name: 'response_format',
+            note: '可选；speech 指定音频输出格式（如 mp3、wav、pcm），transcriptions 与 translations 默认 json。',
+          },
+          { name: 'file', note: 'transcriptions 与 translations 必填，multipart 上传的音频文件。' },
+          {
+            name: 'language',
+            note: '可选，transcriptions 的表单字段，提示音频语言，例如 zh；translations 不使用。',
+          },
+        ],
+        speechTitle: '语音合成（POST /v1/audio/speech）',
+        speechBody:
+          '请求体为 JSON，至少包含 model、input 与 voice；成功时直接返回音频二进制（Content-Type 为 audio/*，默认 mp3）。下面的示例把返回的音频保存为 output.mp3。',
+        speechNote: 'voice、response_format 等字段按 OpenAI 兼容格式透传；具体可用音色与输出格式以上游模型为准。',
+        speechCode: {
+          curl: (baseUrl: string, model: string) =>
+            `curl "${baseUrl}/audio/speech" \\\n  -H "Authorization: Bearer <你的Key>" \\\n  -H "Content-Type: application/json" \\\n  -d '{"model":"${model}","input":"你好，欢迎使用 LLM Jar。","voice":"alloy","response_format":"mp3"}' \\\n  --output output.mp3`,
+          python: (baseUrl: string, model: string) =>
+            `import requests\n\nresponse = requests.post(\n    "${baseUrl}/audio/speech",\n    headers={"Authorization": "Bearer <你的Key>"},\n    json={\n        "model": "${model}",\n        "input": "你好，欢迎使用 LLM Jar。",\n        "voice": "alloy",\n        "response_format": "mp3",\n    },\n)\nresponse.raise_for_status()\nwith open("output.mp3", "wb") as audio:\n    audio.write(response.content)`,
+          node: (baseUrl: string, model: string) =>
+            `import { writeFile } from "node:fs/promises"\n\nconst response = await fetch("${baseUrl}/audio/speech", {\n  method: "POST",\n  headers: {\n    Authorization: "Bearer <你的Key>",\n    "Content-Type": "application/json",\n  },\n  body: JSON.stringify({\n    model: "${model}",\n    input: "你好，欢迎使用 LLM Jar。",\n    voice: "alloy",\n    response_format: "mp3",\n  }),\n})\n\nawait writeFile("output.mp3", Buffer.from(await response.arrayBuffer()))`,
+        },
+        transcriptionTitle: '语音转写（POST /v1/audio/transcriptions）',
+        transcriptionBody:
+          '请求为 multipart/form-data，至少包含 model 与名为 file 的音频文件；language 可选。response_format 默认 json；返回 json 时响应为 JSON，text 为识别出的文本。',
+        transcriptionNote: '转写与翻译共用同一套表单字段；把 URL 换成 /audio/translations 即可翻译为英文。',
+        transcriptionCode: {
+          curl: (baseUrl: string, model: string) =>
+            `curl "${baseUrl}/audio/transcriptions" \\\n  -H "Authorization: Bearer <你的Key>" \\\n  -F "model=${model}" \\\n  -F "file=@hello.mp3" \\\n  -F "response_format=json" \\\n  -F "language=zh"`,
+          python: (baseUrl: string, model: string) =>
+            `import requests\n\nwith open("hello.mp3", "rb") as audio:\n    response = requests.post(\n        "${baseUrl}/audio/transcriptions",\n        headers={"Authorization": "Bearer <你的Key>"},\n        files={"file": ("hello.mp3", audio, "audio/mpeg")},\n        data={\n            "model": "${model}",\n            "response_format": "json",\n            "language": "zh",\n        },\n    )\nprint(response.json()["text"])`,
+          node: (baseUrl: string, model: string) =>
+            `import { readFile } from "node:fs/promises"\n\nconst form = new FormData()\nform.append("model", "${model}")\nform.append("response_format", "json")\nform.append("language", "zh")\nform.append("file", new Blob([await readFile("hello.mp3")], { type: "audio/mpeg" }), "hello.mp3")\n\nconst response = await fetch("${baseUrl}/audio/transcriptions", {\n  method: "POST",\n  headers: { Authorization: "Bearer <你的Key>" },\n  body: form,\n})\n\nconst data = await response.json()\nconsole.log(data.text)`,
+        },
+        translationTitle: '语音翻译（POST /v1/audio/translations）',
+        translationBody:
+          '与转写相同的 multipart 请求，把音频翻译成英文；只需要 model 与 file，不需要 language 字段。',
+        translationCode: {
+          curl: (baseUrl: string, model: string) =>
+            `curl "${baseUrl}/audio/translations" \\\n  -H "Authorization: Bearer <你的Key>" \\\n  -F "model=${model}" \\\n  -F "file=@hello.mp3" \\\n  -F "response_format=json"`,
+          python: (baseUrl: string, model: string) =>
+            `import requests\n\nwith open("hello.mp3", "rb") as audio:\n    response = requests.post(\n        "${baseUrl}/audio/translations",\n        headers={"Authorization": "Bearer <你的Key>"},\n        files={"file": ("hello.mp3", audio, "audio/mpeg")},\n        data={\n            "model": "${model}",\n            "response_format": "json",\n        },\n    )\nprint(response.json()["text"])`,
+          node: (baseUrl: string, model: string) =>
+            `import { readFile } from "node:fs/promises"\n\nconst form = new FormData()\nform.append("model", "${model}")\nform.append("response_format", "json")\nform.append("file", new Blob([await readFile("hello.mp3")], { type: "audio/mpeg" }), "hello.mp3")\n\nconst response = await fetch("${baseUrl}/audio/translations", {\n  method: "POST",\n  headers: { Authorization: "Bearer <你的Key>" },\n  body: form,\n})\n\nconst data = await response.json()\nconsole.log(data.text)`,
+        },
+        responseTitle: '响应说明',
+        responseBody:
+          'speech 成功时响应体是音频字节流，不返回 JSON；transcriptions 与 translations 默认返回 JSON，text 为转写或翻译文本，response_format 为其他格式时响应格式以上游为准，部分模型还会在响应中附带 usage。',
+        billingTitle: '计费说明',
+        billingBody:
+          '按次计费：每成功请求计 1 次调用，费用 = 模型按次单价 × 渠道价格比例 × 倍率（一次向上取整），不按 token、字符或音频秒数计费，也没有按 token 的音频价格。模型池需为该模型配置按次单价（PerCallPriceMicro > 0）；未配置时请求返回 400，不会回退到 token 计费。上游失败、speech 返回空音频或非音频内容、transcriptions / translations 返回空文本时不扣费，已冻结的金额会全额退回。',
+        modelNote:
+          '示例模型取自模型广场中带 audio 能力且按次计费的在售模型；当前没有符合条件的模型时显示 <音频模型ID> 占位，需运营在模型池为音频模型配置按次单价（PerCallPriceMicro > 0）后才能调用音频端点。',
       },
       embeddings: {
         body: '向量接口 /embeddings 接收单个字符串或字符串数组，返回等长的向量列表。Embeddings 也已接入模型市场：在模型广场选择支持 Embeddings 的在售模型后，用同一个 Key 和 Base URL 即可调用。',
