@@ -1426,3 +1426,27 @@ T+7（已按 T+7 实现）；流式截断不收费（已实现）；改倍率不
 
 ### 第十六批门禁
 - `go build ./...` ✅；`go vet ./model/... ./controller/... ./router/... ./middleware/...` ✅；`staticcheck` ✅；三方言矩阵 ✅。
+
+---
+
+## ShareLLM 全量对齐 · 第十七批（2026-12-19）
+
+### SC 积分账户、评价奖励与 SC 商店（task-35）
+- 新增表：`mp_sc_accounts`（user_id 主键、balance bigint）、`mp_sc_ledger`（delta/reason/ref/note、唯一 `(user_id,reason,ref)`、ref/用户时间索引）、`mp_sc_shop_items`（name/description/price_sc/stock/enabled/sort_order/image_url）、`mp_sc_orders`（user/item 快照/quantity/unit/total/status/note/fulfilled）；注册 AutoMigrate，无 TEXT default、无浮点；`stock=-1` 不限、`0` 售罄。
+- 用户 API（UserAuth；PAT `wallet:read/write`）：`GET /api/user/sc`（balance+ledger_count）、`GET /api/user/sc/ledger`（本人分页）、`GET /api/user/sc-shop`（balance+enabled 商品）、`POST /api/user/sc-shop/purchase {item_id,quantity}`（单事务锁商品→扣库存→条件扣余额→建 pending 订单→ledger `shop_purchase/order:<id>`；402 `insufficient_sc`、409 `insufficient_stock`）、`GET /api/user/sc-shop/orders`。
+- 管理 API（RootAuth；PAT `option:read/write`）：SC 商品 CRUD（校验/安全 image_url；pending 订单存在时禁止删除，历史订单保留快照）、订单列表（含 username）、`fulfill`（pending→fulfilled，重复 409）、`cancel`（pending→cancelled，同事务退 SC+恢复有限库存，唯一 ref `order:<id>` 防双退）、`POST /api/admin/sc/adjust {user_id,delta,note/reason}`（余额不足/上限、审计 user.manage）、`GET/PUT /api/growth/review-config` `{daily_reviews_per_channel,sc_review_reward}`（默认 0/0）。
+- 评价奖励：`POST /api/marketplace/reviews` 首次创建（`created=true`）后调用 `RewardReviewSC`（MP-HOOK）；ledger 唯一 ref `review:<id>` 幂等，重复 POST/更新不补发；日限按“同一买家+同一卖家渠道（seller_id）+上海自然日最多 N 次”，N=0 或 reward=0 关闭；奖励失败仅记日志、不影响评价响应。
+- 并发/幂等：统一锁序 order→item→account；SQLite 序列化、MySQL/PG `lockForUpdate`；条件 UPDATE 防超卖/负余额；并发双购（5 抢 3 仅 3 成功；余额 250 仅 2 次）、并发取消/fulfill、并发同一评价奖励仅 1 次、日限 1 下双 listing 并发仅 1 次均通过。
+- 三方言实测 SQLite 3.50.4 / MySQL 8.0.46 / PostgreSQL 16.16（临时 Docker 测后清理）：`controller -run TestSC` 三方言全过（含迁移 fresh/upgrade 两次、旧数据保留、购买/退款/奖励/并发/API 矩阵）；`marketplace -run TestReviewRewardSC` 三方言全过；`go test ./marketplace -count=1`（176.7s）、`./controller`、`./model`、`./router`、`./middleware` SQLite 全量通过；build/vet/staticcheck 通过。
+- 遗留：评价奖励失败无重试（需运营 adjust 补发）；admin adjust 非客户端重试幂等（每次独立 ref）；商品硬删；无 DB CHECK（条件更新保证）；marketplace 路由组既有 PAT 静态声明缺失（未扩大范围）；三方言仅跑目标测试集，全量集为 SQLite。
+
+### My Ads 与广告运营页（task-34）
+- `/console/ads`（登录可见，导航“使用→我的广告”）：sale 禁用提示、6 槽状态/日价/占用/待审核、租位下单（天数/素材校验、BigInt 总价、安全 URL 规则、402 余额不足跳钱包）、订单分页/状态筛选、pending 改素材/取消（确认+退款提示）、active 起止与剩余、rejected/cancelled 退款提示、拒绝原因；加载/空/错态。
+- `/console/ops/ad-slots`（root-only，ops 导航“广告租位”）：7/14/30 天窗口、stats（新单/收入/投放中/待审核/曝光/点击）、6 槽占用（含用户名）、销售配置（元↔微元精确换算、启用价格/天数校验）、订单审核抽屉（素材安全预览、通过二次确认、拒绝原因≤500+退款提示），approve 后刷新公开 sidebar-ads 与管理缓存。
+- 错误中文化：`features/ads/errors.ts` 与 `features/admin/errors.ts`（含 402 insufficient_balance、槽位冲突、素材校验、pending 冲突、配置校验等）；素材仅安全 http(s)/站内 `/` 才渲染图片/链接，其余纯文本+不安全提示。
+- 新增 61 例测试；site 全量 144 文件 / 973 测试通过；typecheck/build 通过。
+- 备注：未做 `/wallet/ads` redirect（仓库无此旧路径）；未调用 `/api/user/ad-slots/value`（前端用单价×天数 BigInt，与后端口径一致）；用户订单无 metrics 字段，买家页未显示指标；rentable 仍由 sidebar-ads 页维护。
+
+### 第十七批门禁
+- `go build ./...` ✅；`go vet ./...` ✅；三方言 SC/review 矩阵 ✅；marketplace/controller/model/router/middleware 全量 SQLite ✅。
+- `cd site && bun run typecheck && bun run test && bun run build` ✅（973 tests）。
