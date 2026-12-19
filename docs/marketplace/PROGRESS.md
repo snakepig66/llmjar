@@ -1403,3 +1403,26 @@ T+7（已按 T+7 实现）；流式截断不收费（已实现）；改倍率不
 ### 第十五批门禁
 - `go build ./...` ✅；`go vet ./...` ✅；`go test ./controller -run TestSidebarAds` ✅。
 - `cd site && bun run typecheck && bun run test && bun run build` ✅（911 tests）。
+
+---
+
+## ShareLLM 全量对齐 · 第十六批（2026-12-19）
+
+### 侧栏广告租位订单、审核与指标（task-33）
+- 新增表：`mp_ad_orders`（订单状态机 pending_review/active/rejected/cancelled/expired、金额微元、起止时间、素材、审核信息）、`mp_ad_order_metrics`（order_id 唯一，impressions/clicks）、`mp_ad_slots`（6 槽占用行，`occupied_order_id`）；注册 AutoMigrate，迁移末尾 `EnsureAdSlots()` 幂等补齐 6 槽。
+- 销售配置 option `console_setting.sidebar_ads_sale`：`{enabled,image_price_micro_per_day,text_price_micro_per_day,min_days,max_days}`，默认禁用（min 1/max 30）；启用时两类价格须 >0，价格上限 `MaxWalletQuota`。
+- 用户 API（UserAuth；PAT 读 `wallet:read`、写 `wallet:write`）：
+  - `GET /api/user/ad-slots`：sale 配置 + 6 槽状态（rentable/available/reason/price/active_order/pending_order；用户视角摘要不含 user_id/username）；
+  - `GET /api/user/ad-slots/value?days=N`：按天报价（image/text 单槽总价）；
+  - `POST /api/user/ad-slots/orders`：素材校验（image 需安全 image_url+target_url；text 需 1..60 rune+安全 target_url；URL ≤2048、仅 http(s)/站内 `/`）；`TryReserveUserQuota` 原子扣款，不足 402 `insufficient_balance`；锁槽行抢占，同槽仅一个 pending_review/active；建单失败补偿退款一次；
+  - `GET /orders` 本人分页；`PUT /orders/:id/materials`（仅本人 pending_review）；`POST /orders/:id/cancel`（仅 pending_review，退全款；active 409）；`POST /metrics`（仅本人 active，非负、单次 ≤1,000,000、全 0 拒；累计）。
+  - 懒过期：读写前 `expireAdOrdersTx` 把 active 且 expires_at<=now 置 expired 并释放槽；过期不退款，公开 sidebar-ads 由 manual_expires 隐藏。
+- 管理 API（RootAuth；PAT 读 `option:read`、写 `option:write`）：
+  - `GET /api/admin/ad-slots/status?days=14`：sale、槽位（含 user_id/username 当前订单摘要）、stats（窗口新单/收入（active|expired）/活跃/pending/指标汇总；days 1..365）；
+  - `PUT /api/admin/ad-slots/config`；`GET /orders`（全部订单+username）；`POST /orders/:id/approve`（同事务置 active、开始/到期、把素材写入 `console_setting.sidebar_ads` 对应槽与 manual_expires，保留其他槽/rentable）；`POST /orders/:id/reject {note?}`（退全款，note ≤500）；审核审计 `ad_order.approve`/`ad_order.reject`（仅 id/slot/user/total，不含素材/原因）；`sidebarAdsMutationMutex` 串行化同进程 option 读改写。
+- 并发/退款：取消与拒绝共用 `settlePendingAdOrder`（锁订单→owner/状态校验→CAS→释放槽→同事务退款；CAS 失败不退款，退款失败整体回滚）；三方言实测并发同槽恰好一单成功（修复 MySQL REPEATABLE READ 下 occupant 需锁定读）、双取消/取消vs拒绝/审核vs取消只退一次、并发双槽审核不丢更新。
+- 三方言实测 SQLite 3.50.4 / MySQL 8.0.46 / PostgreSQL 16.16（临时 Docker 测后清理）：迁移 fresh/upgrade 两次、表/索引/唯一/6 槽行、旧数据保留、订单/审核/退款/并发/懒过期矩阵；`go test ./controller -run 'TestAdSlot|TestSidebarAds'`（20.4s）、`./model`、`./router`、`./middleware` 通过；build/vet/staticcheck 通过。
+- 遗留：订单 status 仅精确枚举（不接受 pending）；指标为卖家自报参考值；跨实例 operator 全量 PUT 与审核并发仍可能后写覆盖（既有 option 全量写语义）；建单补偿失败依赖人工核对（极低概率）；懒过期无后台任务；前端 My Ads/管理页待下一批。
+
+### 第十六批门禁
+- `go build ./...` ✅；`go vet ./model/... ./controller/... ./router/... ./middleware/...` ✅；`staticcheck` ✅；三方言矩阵 ✅。
