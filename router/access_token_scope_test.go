@@ -352,6 +352,23 @@ func TestApplicationAccessTokenScopes(t *testing.T) {
 	}
 }
 
+func TestGrowthAccessTokenScopes(t *testing.T) {
+	expected := map[string]string{
+		"GET /api/growth/tiers":         "wallet:read",
+		"PUT /api/growth/tiers":         "option:write",
+		"GET /api/user/growth":          "wallet:read",
+		"GET /api/user/growth/history":  "wallet:read",
+		"GET /api/growth/review-config": "option:read",
+		"PUT /api/growth/review-config": "option:write",
+	}
+	for key, scope := range expected {
+		rule, ok := middleware.AccessTokenRouteRule(key)
+		require.True(t, ok, "growth route %s has no access token rule", key)
+		assert.Equal(t, "scope", rule.Kind(), key)
+		assert.Equal(t, scope, rule.Scope(), key)
+	}
+}
+
 func TestLogAnalyticsAccessTokenScopes(t *testing.T) {
 	expected := map[string]string{
 		"GET /api/log/self/analytics": "usage:read",

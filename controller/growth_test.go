@@ -1,0 +1,1065 @@
+package controller
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/i18n"
+	"github.com/QuantumNous/new-api/middleware"
+	"github.com/QuantumNous/new-api/model"
+
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+)
+
+// Growth tier and growth value tests.
+//
+// TestGrowthTierAPI, TestGrowthValueAndHistory and TestGrowthMigrationMatrix
+// run against every configured dialect (SQLite always; MySQL 8 / PostgreSQL 16
+// when TEST_MYSQL_DSN / TEST_POSTGRES_DSN are set). Seeding, validation,
+// permissions and PAT scopes run on SQLite. Shared HTTP envelope, dialect,
+// session and column helpers live in ad_slots_test.go, sidebar_ads_test.go,
+// sc_test.go and access_token_audit_test.go.
+//
+// Contracts asserted here:
+//   - mp_growth_tiers is seeded with Lv.1..Lv.5 (0/100/500/2000/10000) only
+//     when empty; restarts, repeated EnsureGrowthTiers calls and any existing
+//     operator row never overwrite the configured tiers
+//   - PUT /api/growth/tiers validates and replaces the complete list in one
+//     transaction (delete/update/insert), trims text, reuses freed levels and
+//     audits growth.tiers.update with only count and levels
+//   - growth = sum over the user's success TopUps of floor(money_cents / 100),
+//     with exact decimal money conversion, per-order flooring, non-success
+//     statuses excluded and other users isolated
+//   - tier/next tier/progress boundaries (0/99/100/500/2000/10000, above top,
+//     no tiers), history ordering/pagination/ownership and own-only reads
+//   - authorization (anonymous 401, common/admin PUT 403, root read/write) and
+//     PAT scopes (wallet:read for every growth read, option:write for PUT)
+//   - real InitDB twice on fresh and upgraded databases per dialect: schema
+//     columns/indexes without database defaults, level uniqueness, default
+//     seed, retained pre-upgrade rows and custom tiers across restarts
+
+type growthTestEnv struct {
+	router     *gin.Engine
+	rootToken  string
+	adminToken string
+	buyerToken string
+	otherToken string
+	rootID     int64
+	adminID    int64
+	buyerID    int64
+	otherID    int64
+}
+
+type growthTiersResult struct {
+	Tiers []model.GrowthTierView `json:"tiers"`
+}
+
+func newGrowthTestRouter() *gin.Engine {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	api := router.Group("/api")
+	api.GET("/growth/tiers", middleware.UserAuth(), GetGrowthTiers)
+	growthRoot := api.Group("/growth", middleware.RootAuth())
+	growthRoot.PUT("/tiers", UpdateGrowthTiers)
+
+	userRoute := api.Group("/user", middleware.UserAuth())
+	userRoute.GET("/growth", GetUserGrowth)
+	userRoute.GET("/growth/history", GetUserGrowthHistory)
+	return router
+}
+
+func setupGrowthTestEnv(t *testing.T, kind, dsn string) *growthTestEnv {
+	t.Helper()
+	previousDB, previousLogDB := model.DB, model.LOG_DB
+	previousMain, previousLog := common.MainDatabaseType(), common.LogDatabaseType()
+	previousRedis := common.RedisEnabled
+	previousBatch := common.BatchUpdateEnabled
+	previousSecret := common.SessionSecret
+	previousMaster, previousSQLite := common.IsMasterNode, common.SQLitePath
+
+	db, isolatedDSN := newSCTestDatabase(t, kind, dsn)
+	if kind == "sqlite" {
+		common.SQLitePath = isolatedDSN
+		t.Setenv("SQL_DSN", "local")
+	} else {
+		t.Setenv("SQL_DSN", isolatedDSN)
+	}
+	t.Setenv("LOG_SQL_DSN", "")
+	model.DB, model.LOG_DB = db, db
+	common.SetDatabaseTypes(adSlotsDialectType(kind), adSlotsDialectType(kind))
+	common.RedisEnabled = false
+	common.BatchUpdateEnabled = false
+	common.SessionSecret = "growth-test-secret"
+	common.IsMasterNode = true
+	require.NoError(t, i18n.Init())
+	require.NoError(t, db.AutoMigrate(
+		&model.User{},
+		&model.UserSession{},
+		&model.UserAccessToken{},
+		&model.AuditLog{},
+		&model.Option{},
+		&model.TopUp{},
+		&model.GrowthTier{},
+	))
+
+	common.OptionMapRWMutex.Lock()
+	previousOptionMap := common.OptionMap
+	common.OptionMap = map[string]string{}
+	common.OptionMapRWMutex.Unlock()
+	t.Cleanup(func() {
+		common.OptionMapRWMutex.Lock()
+		common.OptionMap = previousOptionMap
+		common.OptionMapRWMutex.Unlock()
+		if current, err := model.DB.DB(); err == nil {
+			_ = current.Close()
+		}
+		model.DB, model.LOG_DB = previousDB, previousLogDB
+		common.SetDatabaseTypes(previousMain, previousLog)
+		common.RedisEnabled = previousRedis
+		common.BatchUpdateEnabled = previousBatch
+		common.SessionSecret = previousSecret
+		common.IsMasterNode, common.SQLitePath = previousMaster, previousSQLite
+	})
+
+	env := &growthTestEnv{router: newGrowthTestRouter()}
+	root, rootToken := createSidebarAdsSessionUser(t, "growth-root", common.RoleRootUser)
+	admin, adminToken := createSidebarAdsSessionUser(t, "growth-admin", common.RoleAdminUser)
+	buyer, buyerToken := createSidebarAdsSessionUser(t, "growth-buyer", common.RoleCommonUser)
+	other, otherToken := createSidebarAdsSessionUser(t, "growth-other", common.RoleCommonUser)
+	env.rootID, env.rootToken = int64(root.Id), rootToken
+	env.adminID, env.adminToken = int64(admin.Id), adminToken
+	env.buyerID, env.buyerToken = int64(buyer.Id), buyerToken
+	env.otherID, env.otherToken = int64(other.Id), otherToken
+	return env
+}
+
+var growthTopUpSeq atomic.Int64
+
+func growthSeedTopUp(t *testing.T, userID int64, money float64, status string, createTime int64) string {
+	t.Helper()
+	tradeNo := fmt.Sprintf("growth-topup-%d-%d", userID, growthTopUpSeq.Add(1))
+	if createTime == 0 {
+		createTime = common.GetTimestamp()
+	}
+	require.NoError(t, model.DB.Create(&model.TopUp{
+		UserId:       int(userID),
+		Money:        money,
+		TradeNo:      tradeNo,
+		Status:       status,
+		CreateTime:   createTime,
+		CompleteTime: createTime,
+	}).Error)
+	return tradeNo
+}
+
+func growthNewUser(t *testing.T, username string) (int64, string) {
+	t.Helper()
+	user, token := createSidebarAdsSessionUser(t, username, common.RoleCommonUser)
+	return int64(user.Id), token
+}
+
+func growthDefaultTierViews() []model.GrowthTierView {
+	return []model.GrowthTierView{
+		{Level: 1, Name: "Lv.1", MinGrowth: 0, Benefits: ""},
+		{Level: 2, Name: "Lv.2", MinGrowth: 100, Benefits: ""},
+		{Level: 3, Name: "Lv.3", MinGrowth: 500, Benefits: ""},
+		{Level: 4, Name: "Lv.4", MinGrowth: 2000, Benefits: ""},
+		{Level: 5, Name: "Lv.5", MinGrowth: 10000, Benefits: ""},
+	}
+}
+
+func growthDefaultTierAt(level int) model.GrowthTierView {
+	return growthDefaultTierViews()[level-1]
+}
+
+func growthGetTiers(t *testing.T, env *growthTestEnv, token string) []model.GrowthTierView {
+	t.Helper()
+	result := adSlotsDecodeSuccess[growthTiersResult](t,
+		adSlotsRequest(env.router, http.MethodGet, "/api/growth/tiers", token, ""))
+	require.NotNil(t, result.Tiers)
+	return result.Tiers
+}
+
+func growthPutTiers(t *testing.T, env *growthTestEnv, token, body string) growthTiersResult {
+	t.Helper()
+	return adSlotsDecodeSuccess[growthTiersResult](t,
+		adSlotsRequest(env.router, http.MethodPut, "/api/growth/tiers", token, body))
+}
+
+func growthGet(t *testing.T, env *growthTestEnv, token string) model.UserGrowthView {
+	t.Helper()
+	return adSlotsDecodeSuccess[model.UserGrowthView](t,
+		adSlotsRequest(env.router, http.MethodGet, "/api/user/growth", token, ""))
+}
+
+func growthHistory(t *testing.T, env *growthTestEnv, token, query string) adSlotsTestPage[model.GrowthHistoryItem] {
+	t.Helper()
+	return adSlotsDecodeSuccess[adSlotsTestPage[model.GrowthHistoryItem]](t,
+		adSlotsRequest(env.router, http.MethodGet, "/api/user/growth/history"+query, token, ""))
+}
+
+func growthAudits(t *testing.T, action string) []model.AuditLog {
+	t.Helper()
+	audits := make([]model.AuditLog, 0)
+	require.NoError(t, model.DB.Where("action = ?", action).Order("id ASC").Find(&audits).Error)
+	return audits
+}
+
+// growthAuditLevels decodes the levels audit parameter from its stored JSON
+// form; MySQL/PostgreSQL JSON columns may normalize spacing inside arrays.
+func growthAuditLevels(t *testing.T, params model.AuditFields) []int {
+	t.Helper()
+	encoded := adSlotsAuditParam(t, params, "levels")
+	var levels []int
+	require.NoError(t, common.UnmarshalJsonStr(encoded, &levels), encoded)
+	return levels
+}
+
+func growthTierLevels(tiers []model.GrowthTierView) []int {
+	levels := make([]int, len(tiers))
+	for i := range tiers {
+		levels[i] = tiers[i].Level
+	}
+	return levels
+}
+
+// ---------------------------------------------------------------------------
+// Tier configuration API: defaults, replacement with trim/delete/update/insert,
+// audit redaction, freed-level reuse and the documented boundaries.
+// ---------------------------------------------------------------------------
+
+func TestGrowthTierAPI(t *testing.T) {
+	for _, dialect := range adSlotsTestDialects() {
+		t.Run(dialect.name, func(t *testing.T) {
+			dsn := os.Getenv(dialect.env)
+			if dialect.env != "" && dsn == "" {
+				t.Skip("set " + dialect.env + " to run the " + dialect.name + " growth tier API checks")
+			}
+			runGrowthTierAPI(t, dialect, dsn)
+		})
+	}
+}
+
+func runGrowthTierAPI(t *testing.T, dialect adSlotsTestDialect, dsn string) {
+	env := setupGrowthTestEnv(t, dialect.name, dsn)
+	require.NoError(t, model.EnsureGrowthTiers())
+
+	resetViews := growthDefaultTierViews()
+	assert.Equal(t, resetViews, growthGetTiers(t, env, env.buyerToken))
+	assert.Equal(t, resetViews, growthGetTiers(t, env, env.rootToken))
+	assert.Equal(t, resetViews, growthGetTiers(t, env, env.adminToken))
+
+	var seeded []model.GrowthTier
+	require.NoError(t, model.DB.Order("level ASC").Find(&seeded).Error)
+	require.Len(t, seeded, 5)
+	seededByLevel := make(map[int]model.GrowthTier, len(seeded))
+	for i := range seeded {
+		seededByLevel[seeded[i].Level] = seeded[i]
+	}
+
+	// Replace 5 seeded tiers with levels 1, 3 and 7; names/benefits are trimmed.
+	putBody := scBody(t, map[string]any{"tiers": []map[string]any{
+		{"level": 1, "name": " Starter ", "min_growth": 0, "benefits": "  Welcome  "},
+		{"level": 3, "name": "Explorer", "min_growth": 200, "benefits": ""},
+		{"level": 7, "name": "Legend", "min_growth": 1000, "benefits": " Priority support "},
+	}})
+	saved := growthPutTiers(t, env, env.rootToken, putBody)
+	expectedSaved := []model.GrowthTierView{
+		{Level: 1, Name: "Starter", MinGrowth: 0, Benefits: "Welcome"},
+		{Level: 3, Name: "Explorer", MinGrowth: 200, Benefits: ""},
+		{Level: 7, Name: "Legend", MinGrowth: 1000, Benefits: "Priority support"},
+	}
+	assert.Equal(t, expectedSaved, saved.Tiers)
+	assert.Equal(t, expectedSaved, growthGetTiers(t, env, env.buyerToken))
+	assert.Equal(t, expectedSaved, growthGetTiers(t, env, env.rootToken))
+
+	var rows []model.GrowthTier
+	require.NoError(t, model.DB.Order("level ASC").Find(&rows).Error)
+	require.Len(t, rows, 3, "levels 2, 4 and 5 must be deleted")
+	assert.Equal(t, seededByLevel[1].Id, rows[0].Id, "level 1 must be updated in place")
+	assert.Equal(t, seededByLevel[1].CreatedAt, rows[0].CreatedAt)
+	assert.Equal(t, seededByLevel[3].Id, rows[1].Id, "level 3 must be updated in place")
+	assert.Equal(t, seededByLevel[3].CreatedAt, rows[1].CreatedAt)
+	assert.Greater(t, rows[2].Id, seededByLevel[5].Id, "level 7 must be inserted")
+
+	audits := growthAudits(t, "growth.tiers.update")
+	require.Len(t, audits, 1)
+	audit := audits[0]
+	assert.Equal(t, int(env.rootID), audit.UserId)
+	assert.Equal(t, common.RoleRootUser, audit.ActorRole)
+	assert.True(t, audit.Success)
+	require.NotNil(t, audit.Other.Op)
+	assert.Equal(t, "growth.tiers.update", audit.Other.Op.Action)
+	assert.Equal(t, "3", adSlotsAuditParam(t, audit.Other.Op.Params, "count"))
+	assert.Equal(t, []int{1, 3, 7}, growthAuditLevels(t, audit.Other.Op.Params))
+	rawAudit, err := common.Marshal(audit.Other)
+	require.NoError(t, err)
+	for _, text := range []string{"Starter", "Explorer", "Legend", "Welcome", "Priority support"} {
+		assert.NotContains(t, string(rawAudit), text, "audit must carry only count and levels")
+	}
+
+	// Replacing with a subset deletes rows; a later replacement can reuse the
+	// freed level without tripping the unique index.
+	subset := growthPutTiers(t, env, env.rootToken, scBody(t, map[string]any{"tiers": []map[string]any{
+		{"level": 2, "name": "Rising", "min_growth": 0, "benefits": ""},
+		{"level": 3, "name": "Explorer", "min_growth": 100, "benefits": "Updated"},
+	}}))
+	assert.Equal(t, []int{2, 3}, growthTierLevels(subset.Tiers))
+	assert.Equal(t, []model.GrowthTierView{
+		{Level: 2, Name: "Rising", MinGrowth: 0, Benefits: ""},
+		{Level: 3, Name: "Explorer", MinGrowth: 100, Benefits: "Updated"},
+	}, subset.Tiers)
+
+	reused := growthPutTiers(t, env, env.rootToken, scBody(t, map[string]any{"tiers": []map[string]any{
+		{"level": 1, "name": "Restart", "min_growth": 0, "benefits": ""},
+		{"level": 2, "name": "Rising", "min_growth": 100, "benefits": ""},
+		{"level": 3, "name": "Explorer", "min_growth": 200, "benefits": ""},
+	}}))
+	assert.Equal(t, []int{1, 2, 3}, growthTierLevels(reused.Tiers))
+	var reusedRows []model.GrowthTier
+	require.NoError(t, model.DB.Order("level ASC").Find(&reusedRows).Error)
+	require.Len(t, reusedRows, 3)
+	assert.NotEqual(t, seededByLevel[1].Id, reusedRows[0].Id, "a deleted level is reinserted with a new row")
+	assert.Equal(t, "Rising", reusedRows[1].Name, "an existing level keeps its row")
+	assert.Equal(t, "Explorer", reusedRows[2].Name, "an existing level keeps its row")
+
+	// Boundaries: 20 tiers, 50-rune name, 500-rune benefits, level 99 and
+	// min_growth 1e12 are all accepted and persisted.
+	maxTiers := make([]model.GrowthTierInput, 0, model.GrowthMaxTiers)
+	for i := 1; i < model.GrowthMaxTiers; i++ {
+		maxTiers = append(maxTiers, model.GrowthTierInput{
+			Level: i, Name: fmt.Sprintf("Tier %d", i), MinGrowth: int64(i-1) * 10,
+		})
+	}
+	maxTiers = append(maxTiers, model.GrowthTierInput{
+		Level:     99,
+		Name:      strings.Repeat("N", model.GrowthMaxNameRunes),
+		MinGrowth: model.GrowthMaxMinGrowth,
+		Benefits:  strings.Repeat("B", model.GrowthMaxBenefitsRunes),
+	})
+	savedMax := growthPutTiers(t, env, env.rootToken, scBody(t, map[string]any{"tiers": maxTiers}))
+	require.Len(t, savedMax.Tiers, model.GrowthMaxTiers)
+	assert.Equal(t, 99, savedMax.Tiers[19].Level)
+	assert.Equal(t, model.GrowthMaxMinGrowth, savedMax.Tiers[19].MinGrowth)
+	assert.Len(t, savedMax.Tiers[19].Name, model.GrowthMaxNameRunes)
+	assert.Len(t, savedMax.Tiers[19].Benefits, model.GrowthMaxBenefitsRunes)
+	assert.Equal(t, savedMax.Tiers, growthGetTiers(t, env, env.buyerToken))
+	var tierCount int64
+	require.NoError(t, model.DB.Model(&model.GrowthTier{}).Count(&tierCount).Error)
+	assert.Equal(t, int64(model.GrowthMaxTiers), tierCount)
+
+	audits = growthAudits(t, "growth.tiers.update")
+	require.Len(t, audits, 4)
+	latest := audits[3]
+	require.NotNil(t, latest.Other.Op)
+	assert.Equal(t, "20", adSlotsAuditParam(t, latest.Other.Op.Params, "count"))
+	assert.Equal(t, growthTierLevels(savedMax.Tiers), growthAuditLevels(t, latest.Other.Op.Params))
+}
+
+// ---------------------------------------------------------------------------
+// Growth value, tier boundaries, progress, history and ownership.
+// ---------------------------------------------------------------------------
+
+func TestGrowthValueAndHistory(t *testing.T) {
+	for _, dialect := range adSlotsTestDialects() {
+		t.Run(dialect.name, func(t *testing.T) {
+			dsn := os.Getenv(dialect.env)
+			if dialect.env != "" && dsn == "" {
+				t.Skip("set " + dialect.env + " to run the " + dialect.name + " growth value checks")
+			}
+			runGrowthValueAndHistory(t, dialect, dsn)
+		})
+	}
+}
+
+func runGrowthValueAndHistory(t *testing.T, dialect adSlotsTestDialect, dsn string) {
+	env := setupGrowthTestEnv(t, dialect.name, dsn)
+	require.NoError(t, model.EnsureGrowthTiers())
+
+	// Tier and progress boundaries against the seeded 0/100/500/2000/10000 tiers.
+	boundaries := []struct {
+		name         string
+		topups       []float64
+		wantGrowth   int64
+		wantTier     int
+		wantNext     int
+		wantProgress model.GrowthProgress
+	}{
+		{"no topups", nil, 0, 1, 2, model.GrowthProgress{Current: 0, Span: 100, Remaining: 100, ToNext: 100, Percent: 0}},
+		{"99 growth", []float64{99.99}, 99, 1, 2, model.GrowthProgress{Current: 99, Span: 100, Remaining: 1, ToNext: 1, Percent: 99}},
+		{"100 growth enters Lv.2", []float64{100.00}, 100, 2, 3, model.GrowthProgress{Current: 0, Span: 400, Remaining: 400, ToNext: 400, Percent: 0}},
+		{"250 growth floors percent", []float64{250.50}, 250, 2, 3, model.GrowthProgress{Current: 150, Span: 400, Remaining: 250, ToNext: 250, Percent: 37}},
+		{"500 growth enters Lv.3", []float64{500.00}, 500, 3, 4, model.GrowthProgress{Current: 0, Span: 1500, Remaining: 1500, ToNext: 1500, Percent: 0}},
+		{"2000 growth enters Lv.4", []float64{2000.00}, 2000, 4, 5, model.GrowthProgress{Current: 0, Span: 8000, Remaining: 8000, ToNext: 8000, Percent: 0}},
+		{"10000 growth reaches Lv.5", []float64{10000.00}, 10000, 5, 0, model.GrowthProgress{Current: 0, Span: 0, Remaining: 0, ToNext: 0, Percent: 100}},
+		{"above Lv.5 stays at top", []float64{12345.67}, 12345, 5, 0, model.GrowthProgress{Current: 2345, Span: 0, Remaining: 0, ToNext: 0, Percent: 100}},
+	}
+	for i, tc := range boundaries {
+		t.Run(tc.name, func(t *testing.T) {
+			userID, token := growthNewUser(t, fmt.Sprintf("gb%d", i))
+			for j, money := range tc.topups {
+				growthSeedTopUp(t, userID, money, common.TopUpStatusSuccess, int64(100+j))
+			}
+			view := growthGet(t, env, token)
+			assert.Equal(t, tc.wantGrowth, view.Growth)
+			if tc.wantTier == 0 {
+				assert.Nil(t, view.Tier)
+			} else {
+				require.NotNil(t, view.Tier)
+				expectedTier := growthDefaultTierAt(tc.wantTier)
+				assert.Equal(t, &expectedTier, view.Tier)
+			}
+			if tc.wantNext == 0 {
+				assert.Nil(t, view.NextTier)
+			} else {
+				require.NotNil(t, view.NextTier)
+				expectedNext := growthDefaultTierAt(tc.wantNext)
+				assert.Equal(t, &expectedNext, view.NextTier)
+			}
+			assert.Equal(t, tc.wantProgress, view.Progress)
+		})
+	}
+
+	// Exact decimal conversion and per-order flooring:
+	// 1.99 -> 1, 0.99 -> 0, 0.01 -> 0, 29.99 -> 29, 19.99 -> 19, 0.10/0.20/0.29 -> 0.
+	// The two 0.99 top-ups never combine into one growth point.
+	calcID, calcToken := growthNewUser(t, "gcalc")
+	type topupCase struct {
+		money      float64
+		status     string
+		createTime int64
+		cents      int64
+		growth     int64
+		tradeNo    string
+	}
+	calcTopUps := []topupCase{
+		{money: 1.99, status: common.TopUpStatusSuccess, createTime: 100, cents: 199, growth: 1},
+		{money: 0.99, status: common.TopUpStatusSuccess, createTime: 200, cents: 99, growth: 0},
+		{money: 0.99, status: common.TopUpStatusSuccess, createTime: 300, cents: 99, growth: 0},
+		{money: 0.01, status: common.TopUpStatusSuccess, createTime: 400, cents: 1, growth: 0},
+		{money: 29.99, status: common.TopUpStatusSuccess, createTime: 500, cents: 2999, growth: 29},
+		{money: 19.99, status: common.TopUpStatusSuccess, createTime: 600, cents: 1999, growth: 19},
+		{money: 0.10, status: common.TopUpStatusSuccess, createTime: 700, cents: 10, growth: 0},
+		{money: 0.20, status: common.TopUpStatusSuccess, createTime: 800, cents: 20, growth: 0},
+		{money: 0.29, status: common.TopUpStatusSuccess, createTime: 900, cents: 29, growth: 0},
+		{money: 500.00, status: common.TopUpStatusPending, createTime: 1000},
+		{money: 500.00, status: common.TopUpStatusFailed, createTime: 1100},
+		{money: 500.00, status: common.TopUpStatusExpired, createTime: 1200},
+		{money: 500.00, status: "", createTime: 1300},
+	}
+	for i := range calcTopUps {
+		calcTopUps[i].tradeNo = growthSeedTopUp(t, calcID, calcTopUps[i].money, calcTopUps[i].status, calcTopUps[i].createTime)
+	}
+	const calcGrowth, calcCents int64 = 49, 5455
+	totalGrowth, err := model.GetUserGrowthValue(calcID)
+	require.NoError(t, err)
+	assert.Equal(t, calcGrowth, totalGrowth)
+
+	calcView := growthGet(t, env, calcToken)
+	assert.Equal(t, calcGrowth, calcView.Growth)
+	require.NotNil(t, calcView.Tier)
+	require.NotNil(t, calcView.NextTier)
+	assert.Equal(t, growthDefaultTierAt(1), *calcView.Tier)
+	assert.Equal(t, growthDefaultTierAt(2), *calcView.NextTier)
+	assert.Equal(t, model.GrowthProgress{Current: 49, Span: 100, Remaining: 51, ToNext: 51, Percent: 49}, calcView.Progress)
+
+	// History: only success top-ups, newest first (created_at DESC, id DESC),
+	// each with exact cents and earned growth; zero-growth orders are included.
+	expectedOrder := make([]topupCase, 0, len(calcTopUps))
+	for i := len(calcTopUps) - 1; i >= 0; i-- {
+		if calcTopUps[i].status == common.TopUpStatusSuccess {
+			expectedOrder = append(expectedOrder, calcTopUps[i])
+		}
+	}
+	assertHistoryPage := func(t *testing.T, page adSlotsTestPage[model.GrowthHistoryItem], expected []topupCase) {
+		t.Helper()
+		require.Len(t, page.Items, len(expected))
+		for i, want := range expected {
+			item := page.Items[i]
+			assert.Positive(t, item.Id)
+			assert.Equal(t, want.tradeNo, item.TradeNo)
+			assert.Equal(t, want.cents, item.MoneyCents)
+			assert.Equal(t, want.growth, item.Growth)
+			assert.Equal(t, want.createTime, item.CreatedAt)
+		}
+	}
+
+	page1 := growthHistory(t, env, calcToken, "?page=1&page_size=4")
+	assert.Equal(t, 1, page1.Page)
+	assert.Equal(t, 4, page1.PageSize)
+	assert.Equal(t, len(expectedOrder), page1.Total)
+	assertHistoryPage(t, page1, expectedOrder[0:4])
+
+	page2 := growthHistory(t, env, calcToken, "?page=2&page_size=4")
+	assert.Equal(t, 2, page2.Page)
+	assertHistoryPage(t, page2, expectedOrder[4:8])
+
+	page2Legacy := growthHistory(t, env, calcToken, "?p=2&page_size=4")
+	assert.Equal(t, page2, page2Legacy, "p and page must address the same page")
+
+	page3 := growthHistory(t, env, calcToken, "?page=3&page_size=4")
+	assertHistoryPage(t, page3, expectedOrder[8:9])
+
+	clamped := growthHistory(t, env, calcToken, "?page_size=500")
+	assert.Equal(t, 100, clamped.PageSize, "page_size is capped at 100")
+	assertHistoryPage(t, clamped, expectedOrder)
+
+	beyond := growthHistory(t, env, calcToken, "?page=99&page_size=4")
+	assert.Equal(t, len(expectedOrder), beyond.Total)
+	assert.NotNil(t, beyond.Items)
+	assert.Empty(t, beyond.Items)
+
+	var sumGrowth, sumCents int64
+	for _, item := range clamped.Items {
+		sumGrowth += item.Growth
+		sumCents += item.MoneyCents
+	}
+	assert.Equal(t, calcGrowth, sumGrowth, "history growth must sum to the user's growth")
+	assert.Equal(t, calcCents, sumCents, "history cents must sum to the exact top-up cents")
+
+	// Another user's top-ups never leak into this user's growth or history.
+	otherID, otherToken := growthNewUser(t, "gother")
+	growthSeedTopUp(t, otherID, 1000.00, common.TopUpStatusSuccess, 50)
+	otherView := growthGet(t, env, otherToken)
+	assert.Equal(t, int64(1000), otherView.Growth)
+	assert.Equal(t, model.GrowthProgress{Current: 500, Span: 1500, Remaining: 1000, ToNext: 1000, Percent: 33}, otherView.Progress)
+	otherHistory := growthHistory(t, env, otherToken, "?page_size=10")
+	assert.Equal(t, 1, otherHistory.Total)
+	require.Len(t, otherHistory.Items, 1)
+	assert.Equal(t, int64(100000), otherHistory.Items[0].MoneyCents)
+	assert.Equal(t, int64(1000), otherHistory.Items[0].Growth)
+	assert.Equal(t, calcGrowth, growthGet(t, env, calcToken).Growth)
+	assert.Equal(t, len(expectedOrder), growthHistory(t, env, calcToken, "?page_size=10").Total)
+
+	// No configured tiers: the user has no tier and no next tier, progress is
+	// zero except for the raw current growth.
+	require.NoError(t, model.DB.Where("1 = 1").Delete(&model.GrowthTier{}).Error)
+	assert.Equal(t, []model.GrowthTierView{}, growthGetTiers(t, env, env.buyerToken))
+	noTier := growthGet(t, env, calcToken)
+	assert.Equal(t, calcGrowth, noTier.Growth)
+	assert.Nil(t, noTier.Tier)
+	assert.Nil(t, noTier.NextTier)
+	assert.Equal(t, model.GrowthProgress{Current: calcGrowth, Span: 0, Remaining: 0, ToNext: 0, Percent: 0}, noTier.Progress)
+}
+
+// ---------------------------------------------------------------------------
+// Seeding: defaults only when the table is empty, idempotent, never overwrites
+// operator edits.
+// ---------------------------------------------------------------------------
+
+func TestGrowthSeedIdempotence(t *testing.T) {
+	env := setupGrowthTestEnv(t, "sqlite", "")
+
+	// Before the startup seed runs the table is empty and the API reports [].
+	assert.Equal(t, []model.GrowthTierView{}, growthGetTiers(t, env, env.buyerToken))
+
+	require.NoError(t, model.EnsureGrowthTiers())
+	first, err := model.ListGrowthTiers()
+	require.NoError(t, err)
+	assert.Equal(t, growthDefaultTierViews(), model.GrowthTierViews(first))
+	for i := range first {
+		assert.Positive(t, first[i].Id)
+		assert.Positive(t, first[i].CreatedAt)
+		assert.Equal(t, first[i].CreatedAt, first[i].UpdatedAt)
+		assert.Empty(t, first[i].Benefits)
+	}
+
+	// A repeated seed is a no-op: rows, ids and timestamps are untouched.
+	require.NoError(t, model.EnsureGrowthTiers())
+	second, err := model.ListGrowthTiers()
+	require.NoError(t, err)
+	assert.Equal(t, first, second)
+
+	// Operator edits survive later startups.
+	saved := growthPutTiers(t, env, env.rootToken, scBody(t, map[string]any{"tiers": []map[string]any{
+		{"level": 4, "name": " Custom ", "min_growth": 0, "benefits": " Only tier "},
+		{"level": 9, "name": "Top", "min_growth": 500, "benefits": ""},
+	}}))
+	require.Len(t, saved.Tiers, 2)
+	require.NoError(t, model.EnsureGrowthTiers())
+	afterEdit, err := model.ListGrowthTiers()
+	require.NoError(t, err)
+	assert.Equal(t, saved.Tiers, model.GrowthTierViews(afterEdit), "EnsureGrowthTiers must not overwrite operator edits")
+
+	// Any existing row skips seeding, even when the table holds no defaults.
+	require.NoError(t, model.DB.Where("1 = 1").Delete(&model.GrowthTier{}).Error)
+	require.NoError(t, model.DB.Create(&model.GrowthTier{Level: 6, Name: "Solo", MinGrowth: 77, CreatedAt: 1, UpdatedAt: 1}).Error)
+	require.NoError(t, model.EnsureGrowthTiers())
+	solo, err := model.ListGrowthTiers()
+	require.NoError(t, err)
+	require.Len(t, solo, 1)
+	assert.Equal(t, 6, solo[0].Level)
+	assert.Equal(t, "Solo", solo[0].Name)
+}
+
+// ---------------------------------------------------------------------------
+// Tier payload validation and the authorization matrix.
+// ---------------------------------------------------------------------------
+
+func TestGrowthTierValidationAndPermissions(t *testing.T) {
+	env := setupGrowthTestEnv(t, "sqlite", "")
+	require.NoError(t, model.EnsureGrowthTiers())
+	seeded, err := model.ListGrowthTiers()
+	require.NoError(t, err)
+	require.Len(t, seeded, 5)
+
+	overName := strings.Repeat("n", model.GrowthMaxNameRunes+1)
+	overBenefits := strings.Repeat("b", model.GrowthMaxBenefitsRunes+1)
+	tooMany := make([]model.GrowthTierInput, model.GrowthMaxTiers+1)
+	for i := range tooMany {
+		tooMany[i] = model.GrowthTierInput{Level: i + 1, Name: fmt.Sprintf("Tier %d", i+1), MinGrowth: int64(i) * 10}
+	}
+	tiersBody := func(tiers ...model.GrowthTierInput) string {
+		return scBody(t, map[string]any{"tiers": tiers})
+	}
+	invalid := []struct {
+		name    string
+		body    string
+		message string
+	}{
+		{"malformed json", `{"tiers":`, "Invalid growth tiers payload"},
+		{"null body", `null`, "Invalid growth tiers payload"},
+		{"wrong tiers type", `{"tiers":"bad"}`, "Invalid growth tiers payload"},
+		{"wrong tiers object", `{"tiers":{}}`, "Invalid growth tiers payload"},
+		{"fractional level", `{"tiers":[{"level":1.5,"name":"A","min_growth":0,"benefits":""}]}`, "Invalid growth tiers payload"},
+		{"string level", `{"tiers":[{"level":"1","name":"A","min_growth":0,"benefits":""}]}`, "Invalid growth tiers payload"},
+		{"string min_growth", `{"tiers":[{"level":1,"name":"A","min_growth":"0","benefits":""}]}`, "Invalid growth tiers payload"},
+		{"empty list", `{"tiers":[]}`, "tiers must contain between 1 and 20 entries"},
+		{"missing list", `{}`, "tiers must contain between 1 and 20 entries"},
+		{"too many tiers", scBody(t, map[string]any{"tiers": tooMany}), "tiers must contain between 1 and 20 entries"},
+		{"level zero", tiersBody(model.GrowthTierInput{Level: 0, Name: "A", MinGrowth: 0}), "level at index 1 must be between 1 and 99"},
+		{"missing level", tiersBody(model.GrowthTierInput{Name: "A", MinGrowth: 0}), "level at index 1 must be between 1 and 99"},
+		{"level over 99", tiersBody(model.GrowthTierInput{Level: 100, Name: "A", MinGrowth: 0}), "level at index 1 must be between 1 and 99"},
+		{"duplicate level", tiersBody(
+			model.GrowthTierInput{Level: 2, Name: "A", MinGrowth: 0},
+			model.GrowthTierInput{Level: 2, Name: "B", MinGrowth: 100},
+		), "tier levels must be strictly ascending without duplicates"},
+		{"descending level", tiersBody(
+			model.GrowthTierInput{Level: 3, Name: "A", MinGrowth: 0},
+			model.GrowthTierInput{Level: 2, Name: "B", MinGrowth: 100},
+		), "tier levels must be strictly ascending without duplicates"},
+		{"first tier nonzero", tiersBody(model.GrowthTierInput{Level: 1, Name: "A", MinGrowth: 100}), "the first tier must start at min_growth 0"},
+		{"negative min_growth", tiersBody(model.GrowthTierInput{Level: 1, Name: "A", MinGrowth: -1}), "min_growth at index 1 must not be negative"},
+		{"non-increasing min_growth", tiersBody(
+			model.GrowthTierInput{Level: 1, Name: "A", MinGrowth: 0},
+			model.GrowthTierInput{Level: 2, Name: "B", MinGrowth: 0},
+		), "min_growth at index 2 must be greater than the previous tier"},
+		{"third tier not increasing", tiersBody(
+			model.GrowthTierInput{Level: 1, Name: "A", MinGrowth: 0},
+			model.GrowthTierInput{Level: 2, Name: "B", MinGrowth: 100},
+			model.GrowthTierInput{Level: 3, Name: "C", MinGrowth: 100},
+		), "min_growth at index 3 must be greater than the previous tier"},
+		{"min_growth over limit", tiersBody(
+			model.GrowthTierInput{Level: 1, Name: "A", MinGrowth: 0},
+			model.GrowthTierInput{Level: 2, Name: "B", MinGrowth: model.GrowthMaxMinGrowth + 1},
+		), "min_growth at index 2 must not exceed 1000000000000"},
+		{"blank name", tiersBody(model.GrowthTierInput{Level: 1, Name: "   ", MinGrowth: 0}), "name at index 1 must be 1 to 50 characters"},
+		{"missing name", tiersBody(model.GrowthTierInput{Level: 1, MinGrowth: 0}), "name at index 1 must be 1 to 50 characters"},
+		{"long name", tiersBody(model.GrowthTierInput{Level: 1, Name: overName, MinGrowth: 0}), "name at index 1 must be 1 to 50 characters"},
+		{"long benefits", tiersBody(model.GrowthTierInput{Level: 1, Name: "A", MinGrowth: 0, Benefits: overBenefits}), "benefits at index 1 must not exceed 500 characters"},
+	}
+	for _, tc := range invalid {
+		t.Run("invalid "+tc.name, func(t *testing.T) {
+			adSlotsExpectError(t, adSlotsRequest(env.router, http.MethodPut, "/api/growth/tiers", env.rootToken, tc.body),
+				http.StatusBadRequest, tc.message)
+		})
+	}
+	afterInvalid, err := model.ListGrowthTiers()
+	require.NoError(t, err)
+	assert.Equal(t, seeded, afterInvalid, "rejected tier payloads must not change stored tiers")
+	assert.Empty(t, growthAudits(t, "growth.tiers.update"), "rejected tier payloads must not be audited")
+
+	// Anonymous requests are unauthenticated on every growth route.
+	validBody := tiersBody(model.GrowthTierInput{Level: 1, Name: "Lv.1", MinGrowth: 0})
+	anonymousRoutes := []struct{ method, path, body string }{
+		{http.MethodGet, "/api/growth/tiers", ""},
+		{http.MethodPut, "/api/growth/tiers", validBody},
+		{http.MethodGet, "/api/user/growth", ""},
+		{http.MethodGet, "/api/user/growth/history", ""},
+	}
+	for _, route := range anonymousRoutes {
+		t.Run("anonymous "+route.method+" "+route.path, func(t *testing.T) {
+			adSlotsExpectStatus(t, adSlotsRequest(env.router, route.method, route.path, "", route.body), http.StatusUnauthorized)
+		})
+	}
+
+	// Tier writes are root-only: common and admin tokens get 403 and change nothing.
+	for _, token := range []string{env.buyerToken, env.adminToken} {
+		adSlotsExpectError(t, adSlotsRequest(env.router, http.MethodPut, "/api/growth/tiers", token, validBody),
+			http.StatusForbidden, "Unauthorized, insufficient privileges")
+	}
+	afterDenied, err := model.ListGrowthTiers()
+	require.NoError(t, err)
+	assert.Equal(t, seeded, afterDenied)
+
+	// Every signed-in role (common, admin, root) may read tiers, growth and history.
+	for _, token := range []string{env.buyerToken, env.adminToken, env.rootToken} {
+		assert.Equal(t, growthDefaultTierViews(), growthGetTiers(t, env, token))
+		view := growthGet(t, env, token)
+		assert.Zero(t, view.Growth)
+		require.NotNil(t, view.Tier)
+		assert.Equal(t, growthDefaultTierAt(1), *view.Tier)
+		require.NotNil(t, view.NextTier)
+		assert.Equal(t, growthDefaultTierAt(2), *view.NextTier)
+		history := growthHistory(t, env, token, "")
+		assert.Zero(t, history.Total)
+		assert.NotNil(t, history.Items)
+		assert.Empty(t, history.Items)
+	}
+
+	// Root can save the replacement.
+	saved := growthPutTiers(t, env, env.rootToken, tiersBody(model.GrowthTierInput{Level: 1, Name: "Lv.1", MinGrowth: 0, Benefits: "Updated"}))
+	assert.Equal(t, []model.GrowthTierView{{Level: 1, Name: "Lv.1", MinGrowth: 0, Benefits: "Updated"}}, saved.Tiers)
+	assert.Equal(t, saved.Tiers, growthGetTiers(t, env, env.buyerToken))
+	require.Len(t, growthAudits(t, "growth.tiers.update"), 1)
+}
+
+// ---------------------------------------------------------------------------
+// PAT scopes: every growth read needs wallet:read, tier writes need option:write;
+// wallet scopes do not grant operator writes and option scopes do not grant
+// growth reads.
+// ---------------------------------------------------------------------------
+
+func TestGrowthPATScopes(t *testing.T) {
+	env := setupGrowthTestEnv(t, "sqlite", "")
+	require.NoError(t, model.EnsureGrowthTiers())
+	growthSeedTopUp(t, env.buyerID, 1.00, common.TopUpStatusSuccess, 100)
+
+	buyerRead, _ := createScopedAccessToken(t, int(env.buyerID), 0, "wallet:read")
+	buyerWrite, _ := createScopedAccessToken(t, int(env.buyerID), 0, "wallet:write")
+	buyerWrong, _ := createScopedAccessToken(t, int(env.buyerID), 0, "profile:read")
+	rootOptionRead, _ := createScopedAccessToken(t, int(env.rootID), 0, "option:read")
+	rootOptionWrite, _ := createScopedAccessToken(t, int(env.rootID), 0, "option:write")
+	rootWalletRead, _ := createScopedAccessToken(t, int(env.rootID), 0, "wallet:read")
+
+	expectScopeDenied := func(t *testing.T, recorder *httptest.ResponseRecorder, scope string) {
+		t.Helper()
+		adSlotsExpectStatus(t, recorder, http.StatusForbidden)
+		assert.Contains(t, recorder.Body.String(), `"code":"ACCESS_TOKEN_SCOPE_DENIED"`)
+		assert.Contains(t, recorder.Body.String(), "The access token lacks the required permission: "+scope)
+	}
+
+	// Growth reads (tiers, summary, history) all need wallet:read.
+	assert.Equal(t, growthDefaultTierViews(), growthGetTiers(t, env, buyerRead))
+	assert.Equal(t, int64(1), growthGet(t, env, buyerRead).Growth)
+	assert.Equal(t, 1, growthHistory(t, env, buyerRead, "").Total)
+	assert.Equal(t, growthDefaultTierViews(), growthGetTiers(t, env, rootWalletRead))
+	for _, token := range []string{buyerWrite, buyerWrong, rootOptionRead} {
+		expectScopeDenied(t, adSlotsRequest(env.router, http.MethodGet, "/api/growth/tiers", token, ""), "wallet:read")
+		expectScopeDenied(t, adSlotsRequest(env.router, http.MethodGet, "/api/user/growth", token, ""), "wallet:read")
+		expectScopeDenied(t, adSlotsRequest(env.router, http.MethodGet, "/api/user/growth/history", token, ""), "wallet:read")
+	}
+
+	// Tier writes need option:write; wallet scopes never grant operator writes.
+	validBody := scBody(t, map[string]any{"tiers": []map[string]any{
+		{"level": 1, "name": "Lv.1", "min_growth": 0, "benefits": "PAT"},
+	}})
+	expectScopeDenied(t, adSlotsRequest(env.router, http.MethodPut, "/api/growth/tiers", rootOptionRead, validBody), "option:write")
+	expectScopeDenied(t, adSlotsRequest(env.router, http.MethodPut, "/api/growth/tiers", rootWalletRead, validBody), "option:write")
+	// A common user's token is rejected by the root-only role check first.
+	for _, token := range []string{buyerRead, buyerWrite} {
+		adSlotsExpectError(t, adSlotsRequest(env.router, http.MethodPut, "/api/growth/tiers", token, validBody),
+			http.StatusForbidden, "Unauthorized, insufficient privileges")
+	}
+	seeded, err := model.ListGrowthTiers()
+	require.NoError(t, err)
+	assert.Equal(t, growthDefaultTierViews(), model.GrowthTierViews(seeded), "denied tier writes must not change the stored tiers")
+
+	saved := growthPutTiers(t, env, rootOptionWrite, validBody)
+	assert.Equal(t, []model.GrowthTierView{{Level: 1, Name: "Lv.1", MinGrowth: 0, Benefits: "PAT"}}, saved.Tiers)
+
+	// Browser sessions still work alongside tokens.
+	assert.Equal(t, saved.Tiers, growthGetTiers(t, env, env.buyerToken))
+	assert.Equal(t, int64(1), growthGet(t, env, env.buyerToken).Growth)
+}
+
+// ---------------------------------------------------------------------------
+// Migration matrix: real InitDB twice on fresh and upgraded databases, schema,
+// seed, unique index, retained data and core API matrix.
+// ---------------------------------------------------------------------------
+
+func verifyGrowthSchema(t *testing.T, db *gorm.DB, dialect string) {
+	t.Helper()
+	require.True(t, db.Migrator().HasTable(&model.GrowthTier{}), dialect+": mp_growth_tiers table missing")
+	require.True(t, db.Migrator().HasIndex(&model.GrowthTier{}, "idx_growth_tier_level"), dialect+": unique index idx_growth_tier_level missing")
+	verifySCTableColumns(t, db, dialect, "mp_growth_tiers", &model.GrowthTier{},
+		[]string{"id", "level", "name", "min_growth", "benefits", "created_at", "updated_at"},
+		[]string{"min_growth", "created_at", "updated_at"},
+		[]string{"name", "benefits"}, "")
+}
+
+func TestGrowthMigrationMatrix(t *testing.T) {
+	for _, dialect := range adSlotsTestDialects() {
+		for _, upgrade := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/upgrade=%v", dialect.name, upgrade), func(t *testing.T) {
+				dsn := os.Getenv(dialect.env)
+				if dialect.env != "" && dsn == "" {
+					t.Skip("set " + dialect.env + " to run the " + dialect.name + " growth migration matrix")
+				}
+				runGrowthMigrationMatrix(t, dialect, upgrade, dsn)
+			})
+		}
+	}
+}
+
+func runGrowthMigrationMatrix(t *testing.T, dialect adSlotsTestDialect, upgrade bool, dsn string) {
+	previousDB, previousLogDB := model.DB, model.LOG_DB
+	previousMain, previousLog := common.MainDatabaseType(), common.LogDatabaseType()
+	previousRedis := common.RedisEnabled
+	previousBatch := common.BatchUpdateEnabled
+	previousSecret := common.SessionSecret
+	previousMaster, previousSQLite := common.IsMasterNode, common.SQLitePath
+	db, isolatedDSN := newAdSlotsTestDatabase(t, dialect.name, dsn)
+	if dialect.name == "sqlite" {
+		common.SQLitePath = isolatedDSN
+		t.Setenv("SQL_DSN", "local")
+	} else {
+		t.Setenv("SQL_DSN", isolatedDSN)
+	}
+	t.Setenv("LOG_SQL_DSN", "")
+	model.DB, model.LOG_DB = db, db
+	common.SetDatabaseTypes(dialect.typ, dialect.typ)
+	common.RedisEnabled = false
+	common.BatchUpdateEnabled = false
+	common.SessionSecret = "growth-migration-secret"
+	common.IsMasterNode = true
+	require.NoError(t, i18n.Init())
+	common.OptionMapRWMutex.Lock()
+	previousOptionMap := common.OptionMap
+	common.OptionMap = map[string]string{}
+	common.OptionMapRWMutex.Unlock()
+	t.Cleanup(func() {
+		common.OptionMapRWMutex.Lock()
+		common.OptionMap = previousOptionMap
+		common.OptionMapRWMutex.Unlock()
+		if current, err := model.DB.DB(); err == nil {
+			_ = current.Close()
+		}
+		model.DB, model.LOG_DB = previousDB, previousLogDB
+		common.SetDatabaseTypes(previousMain, previousLog)
+		common.RedisEnabled = previousRedis
+		common.BatchUpdateEnabled = previousBatch
+		common.SessionSecret = previousSecret
+		common.IsMasterNode, common.SQLitePath = previousMaster, previousSQLite
+	})
+
+	versionQuery := "SELECT version()"
+	if dialect.name == "sqlite" {
+		versionQuery = "SELECT sqlite_version()"
+	}
+	var version string
+	require.NoError(t, db.Raw(versionQuery).Scan(&version).Error)
+	t.Logf("%s version: %s", dialect.name, version)
+
+	// Upgrade: a representative pre-upgrade database with users, top-ups and an
+	// option row that must survive the migration and feed growth after it.
+	preBuyerID := int64(0)
+	preTradeNos := make([]string, 0)
+	preOptionKey := "growth.pre_upgrade_keep"
+	if upgrade {
+		require.NoError(t, db.AutoMigrate(&releasedAuditUser{}, &model.TopUp{}, &model.Option{}))
+		buyer := &releasedAuditUser{Username: "growth-pre-buyer", Password: "placeholder", AffCode: "growth-pre-buyer-aff", Quota: 4321, AuthVersion: 1}
+		require.NoError(t, db.Create(buyer).Error)
+		preBuyerID = int64(buyer.Id)
+		for i, money := range []float64{19.99, 0.99} {
+			tradeNo := fmt.Sprintf("growth-pre-topup-%d", i+1)
+			preTradeNos = append(preTradeNos, tradeNo)
+			require.NoError(t, db.Create(&model.TopUp{
+				UserId: buyer.Id, Money: money, TradeNo: tradeNo, Status: common.TopUpStatusSuccess,
+				CreateTime: int64(100 + i), CompleteTime: int64(100 + i),
+			}).Error)
+		}
+		require.NoError(t, db.Create(&model.TopUp{
+			UserId: buyer.Id, Money: 50, TradeNo: "growth-pre-pending", Status: common.TopUpStatusPending, CreateTime: 150,
+		}).Error)
+		require.NoError(t, db.Create(&model.TopUp{
+			UserId: buyer.Id, Money: 50, TradeNo: "growth-pre-failed", Status: common.TopUpStatusFailed, CreateTime: 151,
+		}).Error)
+		require.NoError(t, db.Create(&model.Option{Key: preOptionKey, Value: "keep-me"}).Error)
+	}
+	require.False(t, db.Migrator().HasTable(&model.GrowthTier{}), "mp_growth_tiers must not pre-exist before migration")
+
+	// First startup creates mp_growth_tiers, its unique index and the default seed.
+	require.NoError(t, model.InitDB())
+	if initial, err := db.DB(); err == nil {
+		require.NoError(t, initial.Close())
+	}
+	model.LOG_DB = model.DB
+	require.NoError(t, model.MigrateAuditLogs())
+	verifyGrowthSchema(t, model.DB, dialect.name)
+	seeded, err := model.ListGrowthTiers()
+	require.NoError(t, err)
+	assert.Equal(t, growthDefaultTierViews(), model.GrowthTierViews(seeded))
+	require.Len(t, seeded, 5)
+
+	require.Error(t, model.DB.Create(&model.GrowthTier{Level: 1, Name: "Duplicate", MinGrowth: 0, CreatedAt: 1, UpdatedAt: 1}).Error,
+		dialect.name+": mp_growth_tiers.level must stay unique")
+	var seededCount int64
+	require.NoError(t, model.DB.Model(&model.GrowthTier{}).Count(&seededCount).Error)
+	assert.Equal(t, int64(5), seededCount)
+
+	verifyPreUpgradeRows := func() {
+		if !upgrade {
+			return
+		}
+		var buyer model.User
+		require.NoError(t, model.DB.First(&buyer, preBuyerID).Error)
+		assert.Equal(t, "growth-pre-buyer", buyer.Username)
+		assert.Equal(t, 4321, buyer.Quota)
+		for _, tradeNo := range preTradeNos {
+			var count int64
+			require.NoError(t, model.DB.Model(&model.TopUp{}).Where("trade_no = ?", tradeNo).Count(&count).Error)
+			assert.Equal(t, int64(1), count, "pre-upgrade top-up must survive")
+		}
+		var option model.Option
+		require.NoError(t, model.DB.Where(&model.Option{Key: preOptionKey}).First(&option).Error)
+		assert.Equal(t, "keep-me", option.Value)
+		growth, err := model.GetUserGrowthValue(preBuyerID)
+		require.NoError(t, err)
+		assert.Equal(t, int64(19), growth, "19.99 -> 19 growth, 0.99/pending/failed earn 0")
+	}
+	verifyPreUpgradeRows()
+
+	if upgrade {
+		// With the seeded tiers the pre-upgrade buyer is 19 points into Lv.1.
+		view, err := model.GetUserGrowth(preBuyerID)
+		require.NoError(t, err)
+		assert.Equal(t, int64(19), view.Growth)
+		require.NotNil(t, view.Tier)
+		assert.Equal(t, growthDefaultTierAt(1), *view.Tier)
+		require.NotNil(t, view.NextTier)
+		assert.Equal(t, growthDefaultTierAt(2), *view.NextTier)
+		assert.Equal(t, model.GrowthProgress{Current: 19, Span: 100, Remaining: 81, ToNext: 81, Percent: 19}, view.Progress)
+	}
+
+	// Core API matrix over the migrated database.
+	env := &growthTestEnv{router: newGrowthTestRouter()}
+	root, rootToken := createSidebarAdsSessionUser(t, "growth-mig-root", common.RoleRootUser)
+	apiBuyer, buyerToken := createSidebarAdsSessionUser(t, "growth-mig-buyer", common.RoleCommonUser)
+	apiOther, otherToken := createSidebarAdsSessionUser(t, "growth-mig-other", common.RoleCommonUser)
+	env.rootID, env.rootToken = int64(root.Id), rootToken
+	env.buyerID, env.buyerToken = int64(apiBuyer.Id), buyerToken
+	env.otherID, env.otherToken = int64(apiOther.Id), otherToken
+
+	assert.Equal(t, growthDefaultTierViews(), growthGetTiers(t, env, buyerToken))
+	apiTopUps := []struct {
+		money      float64
+		status     string
+		createTime int64
+		cents      int64
+		growth     int64
+	}{
+		{money: 0.99, status: common.TopUpStatusSuccess, createTime: 101, cents: 99, growth: 0},
+		{money: 4.99, status: common.TopUpStatusSuccess, createTime: 102, cents: 499, growth: 4},
+		{money: 100.00, status: common.TopUpStatusSuccess, createTime: 103, cents: 10000, growth: 100},
+	}
+	for i := range apiTopUps {
+		growthSeedTopUp(t, env.buyerID, apiTopUps[i].money, apiTopUps[i].status, apiTopUps[i].createTime)
+	}
+	growthSeedTopUp(t, env.buyerID, 77.00, common.TopUpStatusPending, 104)
+	growthSeedTopUp(t, env.otherID, 1000.00, common.TopUpStatusSuccess, 105)
+
+	expectedSeedGrowth := model.UserGrowthView{
+		Growth:   104,
+		Tier:     &model.GrowthTierView{Level: 2, Name: "Lv.2", MinGrowth: 100, Benefits: ""},
+		NextTier: &model.GrowthTierView{Level: 3, Name: "Lv.3", MinGrowth: 500, Benefits: ""},
+		Progress: model.GrowthProgress{Current: 4, Span: 400, Remaining: 396, ToNext: 396, Percent: 1},
+	}
+	assert.Equal(t, expectedSeedGrowth, growthGet(t, env, buyerToken))
+
+	history := growthHistory(t, env, buyerToken, "?page_size=10")
+	assert.Equal(t, 3, history.Total)
+	require.Len(t, history.Items, 3)
+	for i := range history.Items {
+		want := apiTopUps[2-i]
+		assert.Positive(t, history.Items[i].Id)
+		assert.Equal(t, want.cents, history.Items[i].MoneyCents)
+		assert.Equal(t, want.growth, history.Items[i].Growth)
+		assert.Equal(t, want.createTime, history.Items[i].CreatedAt)
+		assert.NotEmpty(t, history.Items[i].TradeNo)
+	}
+	assert.Equal(t, int64(1000), growthGet(t, env, otherToken).Growth)
+
+	// Operator replacement: growth now maps to the custom thresholds.
+	customBody := scBody(t, map[string]any{"tiers": []map[string]any{
+		{"level": 1, "name": "Seedling", "min_growth": 0, "benefits": ""},
+		{"level": 2, "name": "Builder", "min_growth": 50, "benefits": "Custom benefit"},
+		{"level": 5, "name": "Elite", "min_growth": 500, "benefits": ""},
+	}})
+	saved := growthPutTiers(t, env, rootToken, customBody)
+	expectedCustom := []model.GrowthTierView{
+		{Level: 1, Name: "Seedling", MinGrowth: 0, Benefits: ""},
+		{Level: 2, Name: "Builder", MinGrowth: 50, Benefits: "Custom benefit"},
+		{Level: 5, Name: "Elite", MinGrowth: 500, Benefits: ""},
+	}
+	assert.Equal(t, expectedCustom, saved.Tiers)
+	assert.Equal(t, saved.Tiers, growthGetTiers(t, env, buyerToken))
+	expectedCustomGrowth := model.UserGrowthView{
+		Growth:   104,
+		Tier:     &model.GrowthTierView{Level: 2, Name: "Builder", MinGrowth: 50, Benefits: "Custom benefit"},
+		NextTier: &model.GrowthTierView{Level: 5, Name: "Elite", MinGrowth: 500, Benefits: ""},
+		Progress: model.GrowthProgress{Current: 54, Span: 450, Remaining: 396, ToNext: 396, Percent: 12},
+	}
+	assert.Equal(t, expectedCustomGrowth, growthGet(t, env, buyerToken))
+	audits := growthAudits(t, "growth.tiers.update")
+	require.Len(t, audits, 1)
+	require.NotNil(t, audits[0].Other.Op)
+	assert.Equal(t, "growth.tiers.update", audits[0].Other.Op.Action)
+	assert.Equal(t, "3", adSlotsAuditParam(t, audits[0].Other.Op.Params, "count"))
+	assert.Equal(t, []int{1, 2, 5}, growthAuditLevels(t, audits[0].Other.Op.Params))
+	apiBuyerID := env.buyerID
+
+	// Second startup: migration is idempotent, the operator's tiers are not
+	// replaced by the default seed and all rows, indexes and audit survive.
+	firstSQL, err := model.DB.DB()
+	require.NoError(t, err)
+	require.NoError(t, firstSQL.Close())
+	require.NoError(t, model.InitDB())
+	model.LOG_DB = model.DB
+	verifyGrowthSchema(t, model.DB, dialect.name)
+
+	restartedTiers, err := model.ListGrowthTiers()
+	require.NoError(t, err)
+	assert.Equal(t, expectedCustom, model.GrowthTierViews(restartedTiers), "restart must not overwrite operator tiers")
+	require.Error(t, model.DB.Create(&model.GrowthTier{Level: 1, Name: "Duplicate", MinGrowth: 0, CreatedAt: 1, UpdatedAt: 1}).Error,
+		dialect.name+": mp_growth_tiers.level must stay unique after restart")
+	verifyPreUpgradeRows()
+	var customCount int64
+	require.NoError(t, model.DB.Model(&model.GrowthTier{}).Count(&customCount).Error)
+	assert.Equal(t, int64(3), customCount)
+	restartedGrowth, err := model.GetUserGrowth(apiBuyerID)
+	require.NoError(t, err)
+	assert.Equal(t, expectedCustomGrowth, restartedGrowth, "top-ups survive the restart and map to the persisted tiers")
+	require.Len(t, growthAudits(t, "growth.tiers.update"), 1, "tier audit must survive the restart")
+	if upgrade {
+		view, err := model.GetUserGrowth(preBuyerID)
+		require.NoError(t, err)
+		assert.Equal(t, int64(19), view.Growth)
+		require.NotNil(t, view.Tier)
+		assert.Equal(t, expectedCustom[0], *view.Tier)
+		require.NotNil(t, view.NextTier)
+		assert.Equal(t, expectedCustom[1], *view.NextTier)
+		assert.Equal(t, model.GrowthProgress{Current: 19, Span: 50, Remaining: 31, ToNext: 31, Percent: 38}, view.Progress)
+	}
+
+	// Fresh operations after the restart use the persisted custom tiers.
+	afterID, afterToken := growthNewUser(t, "growth-mig-after")
+	growthSeedTopUp(t, afterID, 5.00, common.TopUpStatusSuccess, 200)
+	expectedAfter := model.UserGrowthView{
+		Growth:   5,
+		Tier:     &model.GrowthTierView{Level: 1, Name: "Seedling", MinGrowth: 0, Benefits: ""},
+		NextTier: &model.GrowthTierView{Level: 2, Name: "Builder", MinGrowth: 50, Benefits: "Custom benefit"},
+		Progress: model.GrowthProgress{Current: 5, Span: 50, Remaining: 45, ToNext: 45, Percent: 10},
+	}
+	assert.Equal(t, expectedAfter, growthGet(t, env, afterToken))
+	assert.Equal(t, 1, growthHistory(t, env, afterToken, "?page_size=10").Total)
+}

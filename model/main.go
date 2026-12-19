@@ -356,6 +356,7 @@ func migrateDB() error {
 		&DirectIPApplication{},
 		&DirectIPAddress{},
 		&InvoiceRequest{},
+		&GrowthTier{},
 		&Application{},
 		&IPBan{},
 		&IPBanSlot{},
@@ -409,6 +410,9 @@ func migrateDB() error {
 	}
 	if err := EnsureAdSlots(); err != nil {
 		return fmt.Errorf("initialize ad slots: %w", err)
+	}
+	if err := EnsureGrowthTiers(); err != nil {
+		return fmt.Errorf("initialize growth tiers: %w", err)
 	}
 	return nil
 }

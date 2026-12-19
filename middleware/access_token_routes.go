@@ -132,8 +132,14 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"GET /api/user/invoices/requests":                  accessTokenScopeRule("wallet:read"),
 	"POST /api/user/invoices/requests":                 accessTokenScopeRule("wallet:write"),
 	"POST /api/user/invoices/requests/:id/cancel":      accessTokenScopeRule("wallet:write"),
-	"GET /api/user/oauth/bindings":                     accessTokenScopeRule("account_security:read"),
-	"DELETE /api/user/oauth/bindings/:provider_id":     accessTokenScopeRule("account_security:write"),
+	// Growth value is derived from successful top-up money and the history
+	// exposes top-up trade numbers/amounts, so growth reads use wallet:read like
+	// topup and invoices. Tier reads share the same wallet scope; tier writes are
+	// operator configuration and declared under /api/growth below.
+	"GET /api/user/growth":                         accessTokenScopeRule("wallet:read"),
+	"GET /api/user/growth/history":                 accessTokenScopeRule("wallet:read"),
+	"GET /api/user/oauth/bindings":                 accessTokenScopeRule("account_security:read"),
+	"DELETE /api/user/oauth/bindings/:provider_id": accessTokenScopeRule("account_security:write"),
 
 	// router/api-router.go: /api/user (admin)
 	"GET /api/user/":                                   accessTokenScopeRule("user:read"),
@@ -243,6 +249,8 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"POST /api/admin/sc/adjust":                          accessTokenScopeRule("option:write"),
 	"GET /api/growth/review-config":                      accessTokenScopeRule("option:read"),
 	"PUT /api/growth/review-config":                      accessTokenScopeRule("option:write"),
+	"GET /api/growth/tiers":                              accessTokenScopeRule("wallet:read"),
+	"PUT /api/growth/tiers":                              accessTokenScopeRule("option:write"),
 	"GET /api/admin/direct-ip/config":                    accessTokenScopeRule("option:read"),
 	"PUT /api/admin/direct-ip/config":                    accessTokenScopeRule("option:write"),
 	"GET /api/admin/direct-ip/applications":              accessTokenScopeRule("option:read"),
