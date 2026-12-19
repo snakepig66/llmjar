@@ -1486,3 +1486,26 @@ T+7（已按 T+7 实现）；流式截断不收费（已实现）；改倍率不
 
 ### 第十九批门禁
 - `go build ./...` ✅；`go vet ./marketplace/... ./relay/... ./service/...` ✅；`go test ./marketplace/... ./relay/... ./service/... -count=1` ✅。
+
+---
+
+## ShareLLM 全量对齐 · 第二十批（2026-12-19）
+
+### 文档补音频协议（task-39）
+- `/docs` 新增 `audio` 章节（images 之后、embeddings 之前，进 TOC/搜索）：`POST /v1/audio/speech`（JSON，音频二进制输出）、`/v1/audio/transcriptions`、`/v1/audio/translations`（multipart，JSON text/usage），curl/Python/Node 示例；仅 OpenAI 适配器在售渠道；按次计费（1 次调用 × 模型按次单价 × 渠道价格比例 × 倍率，一次向上取整，不按 token/字符/秒，缺价 400 不回退 token），失败/空音频/非音频 2xx/空转写文本退款；明确不支持实时 WebSocket 音频/按秒计费。
+- 示例模型从 square 中筛选 `capabilities 含 audio && per_call_price_micro>0`，否则 `<音频模型ID>` 占位提示配置按次价；quickstart 多协议卡片新增 Audio Speech、Audio Transcriptions/Translations，footnote 与 text 多协议说明交叉引用；搜索关键词覆盖 speech/translations/按次/非音频内容。
+- 文档文案遵循 copy-terms 术语限制（用“渠道价格比例×倍率”表达）；docs 测试 22 例；site 全量 151 文件 / 1071 测试通过；typecheck/build 通过。
+- 备注：公共模型广场仅暴露 capabilities 与 per_call_price_micro，无法区分 TTS/ASR 模型；示例共用同一按次 audio 模型，文案未虚构模型专属端点。
+
+### IP 直连申请与审核（task-40）
+- 新增表 `mp_direct_ip_applications`（kind/address/node/note/status/reject_reason/reviewed_by/reviewed_at、三组索引）与 `mp_direct_ip_addresses`（address 主键占用锁、application_id）；注册 AutoMigrate，SQLite/MySQL/PG 兼容。
+- 配置 option `direct_ip.config` `{enabled,min_topup_cents,node_options}`，默认禁用；管理 GET/PUT 严格校验（min 0..1e12、node 1..50 可打印去重最多 100、空 node_options 表示不限节点）、读侧宽松归一。
+- 用户 API（UserAuth；PAT `wallet:read/write`）：`GET /api/user/direct-ip`（config、eligible、累计充值分（success TopUp money 用 decimal 求和后一次四舍五入到分）、pending/approved）；`GET /applications` 本人分页；`POST /applications`（enabled/累计资格/无 pending/同地址占用、kind ipv4/ipv6/domain 严格校验、node 在选项内、note ≤500；事务锁用户行+地址锁表保证并发同地址仅一单；错误 400/403/409 英文）；`POST /:id/cancel`（pending→cancelled 释放地址，审计）。
+- 管理 API（RootAuth；PAT `option:read/write`）：`GET/applications`（含 username、status 精确枚举）、`POST /:id/approve {node?}`（pending→approved、记 reviewed_by/at、node 校验、审计 `direct_ip.approve` 不含 note）、`POST /:id/reject {note?}`（pending→rejected、释放地址、审计 `direct_ip.reject` 不含原因）、`GET/PUT /config`（审计 option.update 仅 key）；审批仅落库，不调用外部防火墙/无外部 token。
+- 地址规范：IPv4/IPv6 用 net.ParseIP 并按版本压缩规范、拒绝前导零/CIDR/映射；domain 小写 2+ labels、总长 4..253、label 1..63、TLD≥2 含字母、拒绝 URL/端口/路径/空白/控制字符/非 ASCII；空 node 允许表示未指定。
+- 三方言实测 SQLite 3.50.4 / MySQL 8.0.46 / PostgreSQL 16.16（临时 Docker 测后清理）：迁移 fresh/upgrade 两次、旧数据保留、5 用户同地址并发仅 1 成功无残留锁、同用户多地址仅 1 pending、approve vs reject 单胜单审计、双 cancel/approve 单胜；`go test ./controller -count=1`（163.8s）、router/middleware/model 全通过；build/vet/staticcheck 通过。
+- 遗留：approved 地址持续占用，暂无释放接口/无过期自动释放；审批仅记录（外部防火墙同步后续）；用户可 1 pending + 历史 approved（`approved` 仅最近一条）；未额外限流；前端申请/审核页待下一批。
+
+### 第二十批门禁
+- `go build ./...` ✅；`go vet ./model/... ./controller/... ./router/... ./middleware/...` ✅；staticcheck ✅；三方言矩阵 ✅；`go test ./controller -count=1` ✅。
+- `cd site && bun run typecheck && bun run test && bun run build` ✅（1071 tests）。
