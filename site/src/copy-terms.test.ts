@@ -47,6 +47,8 @@ const buyerBlocks = [
   copy.pages.consoleScShop,
   copy.pages.directIpCommon,
   copy.pages.consoleDirectIp,
+  copy.pages.invoiceCommon,
+  copy.pages.consoleInvoices,
   copy.pages.consoleAccount,
   copy.pages.consoleWallet,
 ]

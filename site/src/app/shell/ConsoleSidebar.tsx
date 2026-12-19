@@ -447,6 +447,30 @@ export function getConsoleNavIcon(to: string): ReactNode {
         </svg>
       )
 
+    case '/console/invoices':
+      // 我的发票: receipt with a currency mark
+      return (
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M4.5 3h11v14.5l-1.8-1.1-1.8 1.1-1.8-1.1-1.8 1.1-1.8-1.1-1.8 1.1V3Z" />
+          <path d="M8.2 6 10 8l1.8-2" />
+          <path d="M10 8v4.2" />
+          <path d="M8 9.4h4M8 11.1h4" />
+        </svg>
+      )
+
+    case '/console/ops/invoices':
+      // 发票审核: invoice document with a review stamp
+      return (
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M5 2.5h7l3.5 3.5v11.5H5a1.5 1.5 0 0 1-1.5-1.5V4A1.5 1.5 0 0 1 5 2.5Z" />
+          <polyline points="12 2.5 12 6 15.5 6" />
+          <line x1="7" y1="8" x2="11" y2="8" />
+          <line x1="7" y1="10.5" x2="9.5" y2="10.5" />
+          <circle cx="13.8" cy="13.8" r="2.7" />
+          <path d="m12.6 13.8 1 1 1.5-1.8" />
+        </svg>
+      )
+
     case '/console/ops/orders':
       // 支付订单: receipt with amount lines
       return (

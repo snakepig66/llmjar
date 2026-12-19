@@ -24,6 +24,7 @@ describe('console navigation', () => {
     expect(labels(groups)).toContain('我的广告')
     expect(labels(groups)).toContain('SC 商店')
     expect(labels(groups)).toContain('IP 直连')
+    expect(labels(groups)).toContain('我的发票')
     expect(labels(groups)).toContain('Playground')
     expect(labels(groups)).toContain('钱包')
     expect(labels(groups)).toContain('分享渠道')
@@ -41,7 +42,13 @@ describe('console navigation', () => {
   it('keeps wallet and earnings in the same 资金 group', () => {
     const groups = consoleGroups({ sellerActive: true, isAdmin: false })
     const funds = groups.find((group) => group.label === '资金')
-    expect(funds?.items.map((item) => item.label)).toEqual(['钱包', '邀请返利', '收益与提现'])
+    expect(funds?.items.map((item) => item.label)).toEqual([
+      '钱包',
+      '我的发票',
+      '邀请返利',
+      '收益与提现',
+    ])
+    expect(funds?.items.map((item) => item.to)).toContain('/console/invoices')
   })
 
   it('keeps one 分享 entry regardless of seller state', () => {
@@ -115,6 +122,7 @@ describe('console navigation', () => {
       '订阅管理',
       'OAuth 登录配置',
       '支付订单',
+      '发票审核',
       '站点账本',
     ])
     // Entries reachable through in-page tab navigation must not clutter the
@@ -131,6 +139,7 @@ describe('console navigation', () => {
     expect(ops?.items.map((item) => item.to)).toContain('/console/ops/subscriptions')
     expect(ops?.items.map((item) => item.to)).toContain('/console/ops/oauth-providers')
     expect(ops?.items.map((item) => item.to)).toContain('/console/ops/orders')
+    expect(ops?.items.map((item) => item.to)).toContain('/console/ops/invoices')
     expect(ops?.items.map((item) => item.to)).toContain('/console/ops/site-ledger')
     expect(ops?.items.map((item) => item.to)).toContain('/console/ops/redemptions')
     expect(ops?.items.map((item) => item.to)).toContain('/console/ops/audit')

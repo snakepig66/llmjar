@@ -58,6 +58,7 @@ export function consoleGroups({
       label: '资金',
       items: [
         { to: '/console/wallet', label: nav.wallet },
+        { to: '/console/invoices', label: nav.invoices },
         { to: '/console/referrals', label: nav.referrals },
         { to: '/console/earnings', label: sellerNav.payouts },
       ],
@@ -120,6 +121,10 @@ export function consoleGroups({
                       label: copy.pages.adminCommon.nav.oauthProviders,
                     },
                     { to: '/console/ops/orders', label: copy.pages.adminCommon.nav.orders },
+                    {
+                      to: '/console/ops/invoices',
+                      label: copy.pages.adminCommon.nav.invoices,
+                    },
                     {
                       to: '/console/ops/site-ledger',
                       label: copy.pages.adminCommon.nav.siteLedger,

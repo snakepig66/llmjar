@@ -46,7 +46,7 @@ function inferRoleScope(pathname: string): RoleScope {
   return 'buyer'
 }
 
-function scopeGroups(
+export function scopeGroups(
   allGroups: ConsoleNavGroup[],
   scope: RoleScope,
 ): ConsoleNavGroup[] {
@@ -68,7 +68,12 @@ function scopeGroups(
     const sellerFunds = funds
       ? {
           ...funds,
-          items: funds.items.filter((i) => i.to === '/console/earnings' || i.to === '/console/wallet'),
+          items: funds.items.filter(
+            (i) =>
+              i.to === '/console/earnings' ||
+              i.to === '/console/wallet' ||
+              i.to === '/console/invoices',
+          ),
         }
       : undefined
     return [
@@ -82,7 +87,9 @@ function scopeGroups(
   const buyerFunds = funds
     ? {
         ...funds,
-        items: funds.items.filter((i) => i.to === '/console/wallet'),
+        items: funds.items.filter(
+          (i) => i.to === '/console/wallet' || i.to === '/console/invoices',
+        ),
       }
     : undefined
   return [

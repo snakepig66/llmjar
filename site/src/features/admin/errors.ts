@@ -22,6 +22,7 @@ const adSlotConfigValidation = copy.pages.adminAdSlots.config.validation
 const scErrors = copy.pages.adminScShop.errors
 const scConfigValidation = copy.pages.adminScShop.reviewConfig.validation
 const directIpErrors = copy.pages.adminDirectIp.errors
+const invoiceErrors = copy.pages.adminInvoices.errors
 const CJK = /[\u4e00-\u9fff]/
 
 function match(raw: string, needles: string[]): boolean {
@@ -334,6 +335,71 @@ export function adminErrorMessage(error: unknown): string {
     ])
   ) {
     return directIpErrors.actionFailed
+  }
+  if (match(raw, ['invalid invoice config payload'])) {
+    return invoiceErrors.invalidConfigPayload
+  }
+  if (match(raw, ['min_amount_cents must not be negative'])) {
+    return invoiceErrors.minNegative
+  }
+  if (match(raw, ['min_amount_cents must not exceed'])) {
+    return invoiceErrors.minTooHigh
+  }
+  if (match(raw, ['kind code at index'])) {
+    if (match(raw, ['is required'])) return invoiceErrors.codeRequired
+    return invoiceErrors.codeInvalid
+  }
+  if (match(raw, ['kind name at index'])) {
+    if (match(raw, ['is required'])) return invoiceErrors.nameRequired
+    return invoiceErrors.nameTooLong
+  }
+  if (match(raw, ['tax_rate_bps at index'])) {
+    return invoiceErrors.taxRateInvalid
+  }
+  if (match(raw, ['kinds must not exceed'])) return invoiceErrors.tooManyKinds
+  if (match(raw, ['failed to save invoice config'])) {
+    return invoiceErrors.saveConfigFailed
+  }
+  if (match(raw, ['failed to load invoice requests'])) {
+    return invoiceErrors.loadRequests
+  }
+  if (match(raw, ['invoice_no is required'])) return invoiceErrors.invoiceNoRequired
+  if (match(raw, ['invoice_no must not exceed 100 characters'])) {
+    return invoiceErrors.invoiceNoTooLong
+  }
+  if (match(raw, ['only pending invoice requests can be issued'])) {
+    return invoiceErrors.notPendingIssue
+  }
+  if (match(raw, ['only pending invoice requests can be rejected'])) {
+    return invoiceErrors.notPendingReject
+  }
+  if (match(raw, ['only pending invoice requests can be changed'])) {
+    return invoiceErrors.notPending
+  }
+  if (match(raw, ['invoice number already exists'])) {
+    return invoiceErrors.invoiceNoExists
+  }
+  if (match(raw, ['invoice request not found'])) return invoiceErrors.notFound
+  if (match(raw, ['invalid invoice request status'])) {
+    return invoiceErrors.invalidStatus
+  }
+  if (match(raw, ['invalid invoice request id'])) return invoiceErrors.invalidId
+  if (
+    match(raw, [
+      'invalid invoice issue payload',
+      'invalid invoice rejection payload',
+    ])
+  ) {
+    return invoiceErrors.invalidBody
+  }
+  if (
+    match(raw, [
+      'failed to issue invoice request',
+      'failed to reject invoice request',
+      'failed to process invoice request',
+    ])
+  ) {
+    return invoiceErrors.actionFailed
   }
   if (
     match(raw, [
