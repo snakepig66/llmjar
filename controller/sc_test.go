@@ -79,6 +79,13 @@ func newSCTestRouter() *gin.Engine {
 	growth := api.Group("/growth", middleware.RootAuth())
 	growth.GET("/review-config", GetReviewRewardConfig)
 	growth.PUT("/review-config", UpdateReviewRewardConfig)
+
+	channelReviewConfig := api.Group("/channel-review", middleware.RootAuth())
+	channelReviewConfig.GET("/config", GetChannelReviewConfig)
+	channelReviewConfig.PUT("/config", UpdateChannelReviewConfig)
+
+	channelReviewUser := api.Group("/channel-review", middleware.UserAuth())
+	channelReviewUser.POST("/reviews/:id/remove-sc", RemoveChannelReviewWithSC)
 	return router
 }
 
@@ -119,6 +126,7 @@ func setupSCTestEnv(t *testing.T, kind, dsn string) *scTestEnv {
 	common.BatchUpdateEnabled = false
 	common.SessionSecret = "sc-test-secret"
 	common.IsMasterNode = true
+	marketplace.SetAnonSecret("sc-review-test-secret")
 	require.NoError(t, i18n.Init())
 	require.NoError(t, db.AutoMigrate(
 		&model.User{},
@@ -137,6 +145,7 @@ func setupSCTestEnv(t *testing.T, kind, dsn string) *scTestEnv {
 	common.OptionMap = map[string]string{}
 	common.OptionMapRWMutex.Unlock()
 	t.Cleanup(func() {
+		marketplace.SetAnonSecret("")
 		common.OptionMapRWMutex.Lock()
 		common.OptionMap = previousOptionMap
 		common.OptionMapRWMutex.Unlock()
@@ -234,14 +243,51 @@ func scReloadOrder(t *testing.T, orderID int64) model.SCOrder {
 
 func scCreateReview(t *testing.T, buyerID, sellerID, listingID int64) marketplace.ListingReview {
 	t.Helper()
+	return scCreateReviewWith(t, buyerID, sellerID, listingID, 5, marketplace.ReviewStatusVisible)
+}
+
+// scCreateReviewWith seeds one review row directly. sellerID is the owner of
+// the listing the review belongs to, buyerID its author, and status the
+// moderation state (visible or hidden).
+func scCreateReviewWith(t *testing.T, buyerID, sellerID, listingID int64, rating int, status string) marketplace.ListingReview {
+	t.Helper()
 	now := time.Now()
 	review := marketplace.ListingReview{
 		ListingID: listingID, SellerID: sellerID, BuyerUserID: buyerID,
-		Model: "deepseek-flash", Rating: 5, Content: "review", Images: "[]",
-		Status: "visible", CreatedAt: now, UpdatedAt: now,
+		Model: "deepseek-flash", Rating: rating, Content: "review", Images: "[]",
+		Status: status, CreatedAt: now, UpdatedAt: now,
 	}
 	require.NoError(t, model.DB.Create(&review).Error)
 	return review
+}
+
+// channelReviewRemovalResponse mirrors the contract of
+// POST /api/channel-review/reviews/:id/remove-sc: the hidden seller-facing
+// review view plus the seller's SC balance and the charged cost.
+type channelReviewRemovalResponse struct {
+	Review struct {
+		ID        int64    `json:"id"`
+		ListingID int64    `json:"listing_id"`
+		Model     string   `json:"model"`
+		Rating    int      `json:"rating"`
+		Content   string   `json:"content"`
+		Images    []string `json:"images"`
+		Status    string   `json:"status"`
+		BuyerCode string   `json:"buyer_code"`
+	} `json:"review"`
+	Balance int64 `json:"balance"`
+	Cost    int64 `json:"cost"`
+}
+
+func channelReviewRemovePath(reviewID int64) string {
+	return fmt.Sprintf("/api/channel-review/reviews/%d/remove-sc", reviewID)
+}
+
+func scReloadReviewStatus(t *testing.T, reviewID int64) string {
+	t.Helper()
+	var review marketplace.ListingReview
+	require.NoError(t, model.DB.First(&review, reviewID).Error)
+	return review.Status
 }
 
 func scPurchaseResponseOf(t *testing.T, env *scTestEnv, token string, itemID int64, quantity int) scPurchaseResponse {
@@ -710,6 +756,122 @@ func TestSCReviewRewardConfigValidation(t *testing.T) {
 	assert.Equal(t, model.ReviewRewardConfig{}, model.GetReviewRewardConfig())
 	fallback := adSlotsDecodeSuccess[model.ReviewRewardConfig](t, adSlotsRequest(env.router, http.MethodGet, "/api/growth/review-config", root, ""))
 	assert.Equal(t, model.ReviewRewardConfig{}, fallback)
+}
+
+// Channel review removal config: root-only GET/PUT, strict validation, option
+// persistence with OptionMap sync, an audit carrying the key only, and
+// malformed stored values degrading to the disabled defaults.
+func TestChannelReviewConfig(t *testing.T) {
+	for _, dialect := range adSlotsTestDialects() {
+		t.Run(dialect.name, func(t *testing.T) {
+			dsn := os.Getenv(dialect.env)
+			if dialect.env != "" && dsn == "" {
+				t.Skip("set " + dialect.env + " to run the " + dialect.name + " channel review config checks")
+			}
+			runChannelReviewConfig(t, dialect, dsn)
+		})
+	}
+}
+
+func runChannelReviewConfig(t *testing.T, dialect adSlotsTestDialect, dsn string) {
+	env := setupSCTestEnv(t, dialect.name, dsn)
+	root, admin, buyer := env.rootToken, env.adminToken, env.buyerToken
+	defaults := model.ChannelReviewConfig{SCRemoveBadCost: 0, BadRatingThreshold: 3}
+
+	assert.Equal(t, defaults, adSlotsDecodeSuccess[model.ChannelReviewConfig](t,
+		adSlotsRequest(env.router, http.MethodGet, "/api/channel-review/config", root, "")))
+
+	// Root only: anonymous 401, common user and admin 403, and nothing persists.
+	for _, tc := range []struct{ method, body string }{
+		{http.MethodGet, ""},
+		{http.MethodPut, `{"sc_remove_bad_cost":10}`},
+	} {
+		adSlotsExpectStatus(t, adSlotsRequest(env.router, tc.method, "/api/channel-review/config", "", tc.body), http.StatusUnauthorized)
+		for _, token := range []string{buyer, admin} {
+			envelope := adSlotsExpectStatus(t, adSlotsRequest(env.router, tc.method, "/api/channel-review/config", token, tc.body), http.StatusForbidden)
+			assert.Equal(t, "Unauthorized, insufficient privileges", envelope.Message)
+		}
+	}
+	var optionCount int64
+	require.NoError(t, model.DB.Model(&model.Option{}).Where(&model.Option{Key: model.ChannelReviewConfigOptionKey}).Count(&optionCount).Error)
+	assert.Zero(t, optionCount, "denied writes must not persist the option")
+
+	invalid := []struct {
+		name, body, message string
+	}{
+		{name: "malformed json", body: `{`, message: "Invalid channel review config payload"},
+		{name: "null payload", body: `null`, message: "Invalid channel review config payload"},
+		{name: "wrong cost type", body: `{"sc_remove_bad_cost":"x"}`, message: "Invalid channel review config payload"},
+		{name: "fractional cost", body: `{"sc_remove_bad_cost":1.5}`, message: "Invalid channel review config payload"},
+		{name: "fractional threshold", body: `{"bad_rating_threshold":2.5}`, message: "Invalid channel review config payload"},
+		{name: "negative cost", body: `{"sc_remove_bad_cost":-1}`, message: "sc_remove_bad_cost must not be negative"},
+		{name: "cost over limit", body: fmt.Sprintf(`{"sc_remove_bad_cost":%d}`, model.ChannelReviewMaxRemoveBadCost+1), message: "sc_remove_bad_cost must not exceed 1000000000000"},
+		{name: "negative threshold", body: `{"sc_remove_bad_cost":10,"bad_rating_threshold":-1}`, message: "bad_rating_threshold must not be negative"},
+		{name: "threshold over limit", body: `{"sc_remove_bad_cost":10,"bad_rating_threshold":6}`, message: "bad_rating_threshold must not exceed 5"},
+	}
+	for _, tc := range invalid {
+		t.Run(tc.name, func(t *testing.T) {
+			adSlotsExpectError(t, adSlotsRequest(env.router, http.MethodPut, "/api/channel-review/config", root, tc.body),
+				http.StatusBadRequest, tc.message)
+		})
+	}
+	require.NoError(t, model.DB.Model(&model.Option{}).Where(&model.Option{Key: model.ChannelReviewConfigOptionKey}).Count(&optionCount).Error)
+	assert.Zero(t, optionCount, "rejected configs must not persist the option")
+	assert.Equal(t, defaults, model.GetChannelReviewConfig())
+
+	// A cost alone enables the feature; the omitted threshold defaults to 3 stars.
+	saved := adSlotsDecodeSuccess[model.ChannelReviewConfig](t, adSlotsRequest(env.router, http.MethodPut,
+		"/api/channel-review/config", root, `{"sc_remove_bad_cost":50}`))
+	assert.Equal(t, model.ChannelReviewConfig{SCRemoveBadCost: 50, BadRatingThreshold: 3}, saved)
+	var stored model.Option
+	require.NoError(t, model.DB.Where(&model.Option{Key: model.ChannelReviewConfigOptionKey}).First(&stored).Error)
+	var storedConfig model.ChannelReviewConfig
+	require.NoError(t, common.UnmarshalJsonStr(stored.Value, &storedConfig))
+	assert.Equal(t, saved, storedConfig)
+	common.OptionMapRWMutex.RLock()
+	inMemory := common.OptionMap[model.ChannelReviewConfigOptionKey]
+	common.OptionMapRWMutex.RUnlock()
+	assert.Equal(t, stored.Value, inMemory)
+	assert.Equal(t, saved, adSlotsDecodeSuccess[model.ChannelReviewConfig](t,
+		adSlotsRequest(env.router, http.MethodGet, "/api/channel-review/config", root, "")))
+
+	// Boundary values and an explicit threshold 0 are accepted; unknown fields
+	// are ignored and never stored.
+	boundary := adSlotsDecodeSuccess[model.ChannelReviewConfig](t, adSlotsRequest(env.router, http.MethodPut,
+		"/api/channel-review/config", root,
+		fmt.Sprintf(`{"sc_remove_bad_cost":%d,"bad_rating_threshold":0,"unknown":true}`, model.ChannelReviewMaxRemoveBadCost)))
+	assert.Equal(t, model.ChannelReviewConfig{SCRemoveBadCost: model.ChannelReviewMaxRemoveBadCost, BadRatingThreshold: 0}, boundary)
+	require.NoError(t, model.DB.Where(&model.Option{Key: model.ChannelReviewConfigOptionKey}).First(&stored).Error)
+	assert.NotContains(t, stored.Value, "unknown")
+	threshold5 := adSlotsDecodeSuccess[model.ChannelReviewConfig](t, adSlotsRequest(env.router, http.MethodPut,
+		"/api/channel-review/config", root, `{"sc_remove_bad_cost":0,"bad_rating_threshold":5}`))
+	assert.Equal(t, model.ChannelReviewConfig{SCRemoveBadCost: 0, BadRatingThreshold: 5}, threshold5)
+
+	// The operator write is audited as option.update carrying the key only,
+	// never the configured cost or threshold.
+	var audit model.AuditLog
+	require.NoError(t, model.DB.Where("action = ?", "option.update").Order("id DESC").First(&audit).Error)
+	assert.True(t, audit.Success)
+	assert.Contains(t, audit.Content, model.ChannelReviewConfigOptionKey)
+	require.NotNil(t, audit.Other.Op)
+	assert.Equal(t, model.ChannelReviewConfigOptionKey, adSlotsAuditParam(t, audit.Other.Op.Params, "key"))
+	auditJSON, err := common.Marshal(audit.Other)
+	require.NoError(t, err)
+	assert.NotContains(t, string(auditJSON), "sc_remove_bad_cost")
+	assert.NotContains(t, string(auditJSON), "bad_rating_threshold")
+
+	// A stored malformed value degrades to the disabled default; missing or
+	// out-of-range stored fields fall back field by field.
+	require.NoError(t, model.UpdateOption(model.ChannelReviewConfigOptionKey, `{"sc_remove_bad_cost":"oops"}`))
+	assert.Equal(t, defaults, model.GetChannelReviewConfig())
+	require.NoError(t, model.UpdateOption(model.ChannelReviewConfigOptionKey, `{"sc_remove_bad_cost":50}`))
+	assert.Equal(t, model.ChannelReviewConfig{SCRemoveBadCost: 50, BadRatingThreshold: 3}, model.GetChannelReviewConfig())
+	require.NoError(t, model.UpdateOption(model.ChannelReviewConfigOptionKey, `{"sc_remove_bad_cost":50,"bad_rating_threshold":0}`))
+	assert.Equal(t, model.ChannelReviewConfig{SCRemoveBadCost: 50, BadRatingThreshold: 0}, model.GetChannelReviewConfig())
+	require.NoError(t, model.UpdateOption(model.ChannelReviewConfigOptionKey, `{"sc_remove_bad_cost":-5,"bad_rating_threshold":9}`))
+	assert.Equal(t, defaults, model.GetChannelReviewConfig())
+	fallback := adSlotsDecodeSuccess[model.ChannelReviewConfig](t, adSlotsRequest(env.router, http.MethodGet, "/api/channel-review/config", root, ""))
+	assert.Equal(t, defaults, fallback)
 }
 
 // ---------------------------------------------------------------------------
@@ -1189,6 +1351,269 @@ func runSCReviewReward(t *testing.T, dialect adSlotsTestDialect, dsn string) {
 	assert.False(t, rewarded)
 	assert.Equal(t, int64(65), scAccountBalance(t, otherID))
 	assert.EqualValues(t, 3, scLedgerCount(t, otherID))
+}
+
+// ---------------------------------------------------------------------------
+// SC bad-review removal: seller ownership, rating threshold, atomic SC debit
+// and review hide, error contracts, audit and ledger accounting.
+// ---------------------------------------------------------------------------
+
+func TestChannelReviewRemoveWithSC(t *testing.T) {
+	for _, dialect := range adSlotsTestDialects() {
+		t.Run(dialect.name, func(t *testing.T) {
+			dsn := os.Getenv(dialect.env)
+			if dialect.env != "" && dsn == "" {
+				t.Skip("set " + dialect.env + " to run the " + dialect.name + " channel review removal checks")
+			}
+			runChannelReviewRemoveWithSC(t, dialect, dsn)
+		})
+	}
+}
+
+func runChannelReviewRemoveWithSC(t *testing.T, dialect adSlotsTestDialect, dsn string) {
+	env := setupSCTestEnv(t, dialect.name, dsn)
+	root, seller, sellerID := env.rootToken, env.buyerToken, env.buyerID
+	authorID, otherToken := env.otherID, env.otherToken
+
+	// Default config (cost 0) disables the feature: no SC, no ledger, no hide.
+	bad := scCreateReviewWith(t, authorID, sellerID, 101, 2, marketplace.ReviewStatusVisible)
+	adSlotsExpectError(t, adSlotsRequest(env.router, http.MethodPost, channelReviewRemovePath(bad.ID), seller, ""),
+		http.StatusBadRequest, "SC review removal is not enabled")
+	adSlotsExpectStatus(t, adSlotsRequest(env.router, http.MethodPost, channelReviewRemovePath(bad.ID), "", ""), http.StatusUnauthorized)
+	assert.Equal(t, marketplace.ReviewStatusVisible, scReloadReviewStatus(t, bad.ID))
+	assert.Equal(t, int64(0), scAccountBalance(t, sellerID))
+	assert.Zero(t, scLedgerCount(t, sellerID))
+	var auditCount int64
+	require.NoError(t, model.DB.Model(&model.AuditLog{}).Where("action = ?", "channel_review.remove_sc").Count(&auditCount).Error)
+	assert.Zero(t, auditCount)
+
+	saved := adSlotsDecodeSuccess[model.ChannelReviewConfig](t, adSlotsRequest(env.router, http.MethodPut,
+		"/api/channel-review/config", root, `{"sc_remove_bad_cost":50,"bad_rating_threshold":3}`))
+	assert.Equal(t, model.ChannelReviewConfig{SCRemoveBadCost: 50, BadRatingThreshold: 3}, saved)
+	scAdjust(t, env, sellerID, 500, "seller credits")
+
+	// Success: the bad review becomes hidden, exactly 50 SC is debited, the
+	// ledger row carries reason=review_remove/ref=review:<id>, and the response
+	// exposes the anonymous buyer code only.
+	w := adSlotsRequest(env.router, http.MethodPost, channelReviewRemovePath(bad.ID), seller, "")
+	resp := adSlotsDecodeSuccess[channelReviewRemovalResponse](t, w)
+	assert.Equal(t, bad.ID, resp.Review.ID)
+	assert.Equal(t, int64(101), resp.Review.ListingID)
+	assert.Equal(t, "deepseek-flash", resp.Review.Model)
+	assert.Equal(t, 2, resp.Review.Rating)
+	assert.Equal(t, "review", resp.Review.Content)
+	assert.Equal(t, []string{}, resp.Review.Images)
+	assert.Equal(t, marketplace.ReviewStatusHidden, resp.Review.Status)
+	code, err := marketplace.AnonBuyerCode(sellerID, authorID)
+	require.NoError(t, err)
+	assert.Equal(t, code, resp.Review.BuyerCode)
+	assert.Equal(t, int64(450), resp.Balance)
+	assert.Equal(t, int64(50), resp.Cost)
+	body := w.Body.String()
+	assert.NotContains(t, body, "buyer_user_id")
+	assert.NotContains(t, body, "buyer_email")
+	assert.NotContains(t, body, "seller_id")
+	assert.NotContains(t, body, "user_id")
+	var storedReview marketplace.ListingReview
+	require.NoError(t, model.DB.First(&storedReview, bad.ID).Error)
+	assert.Equal(t, marketplace.ReviewStatusHidden, storedReview.Status)
+	assert.Equal(t, "review", storedReview.Content, "removal hides the review without rewriting its content")
+	assert.Equal(t, 2, storedReview.Rating)
+	assert.Equal(t, int64(450), scAccountBalance(t, sellerID))
+	ledger := scLedgerRows(t, sellerID)
+	require.Len(t, ledger, 2)
+	assert.Equal(t, int64(500), ledger[0].Delta)
+	assert.Equal(t, model.SCReasonAdminAdjust, ledger[0].Reason)
+	removalEntry := ledger[1]
+	assert.Equal(t, int64(-50), removalEntry.Delta)
+	assert.Equal(t, model.SCReasonReviewRemove, removalEntry.Reason)
+	assert.Equal(t, fmt.Sprintf("review:%d", bad.ID), removalEntry.Ref)
+	assert.Contains(t, removalEntry.Note, fmt.Sprintf("#%d", bad.ID))
+	assert.Positive(t, removalEntry.CreatedAt)
+
+	// Audit records review_id/listing_id/cost/balance_after for the seller and no
+	// buyer identity.
+	var audit model.AuditLog
+	require.NoError(t, model.DB.Where("action = ?", "channel_review.remove_sc").Order("id ASC").First(&audit).Error)
+	assert.Equal(t, sellerID, int64(audit.UserId))
+	assert.Equal(t, common.RoleCommonUser, audit.ActorRole)
+	assert.Equal(t, model.AuditCategoryOperation, audit.Category)
+	assert.True(t, audit.Success)
+	assert.Contains(t, audit.Content, fmt.Sprintf("Removed review #%d on listing #101 with SC (cost 50 SC)", bad.ID))
+	require.NotNil(t, audit.Other.Op)
+	assert.Equal(t, fmt.Sprintf("%d", bad.ID), adSlotsAuditParam(t, audit.Other.Op.Params, "review_id"))
+	assert.Equal(t, "101", adSlotsAuditParam(t, audit.Other.Op.Params, "listing_id"))
+	assert.Equal(t, "50", adSlotsAuditParam(t, audit.Other.Op.Params, "cost"))
+	assert.Equal(t, "450", adSlotsAuditParam(t, audit.Other.Op.Params, "balance_after"))
+	auditJSON, err := common.Marshal(audit.Other)
+	require.NoError(t, err)
+	assert.NotContains(t, string(auditJSON), "buyer")
+
+	// Boundary rating: with threshold 3 a 3-star review is still a bad review.
+	boundary := scCreateReviewWith(t, authorID, sellerID, 102, 3, marketplace.ReviewStatusVisible)
+	boundaryResp := adSlotsDecodeSuccess[channelReviewRemovalResponse](t,
+		adSlotsRequest(env.router, http.MethodPost, channelReviewRemovePath(boundary.ID), seller, ""))
+	assert.Equal(t, marketplace.ReviewStatusHidden, boundaryResp.Review.Status)
+	assert.Equal(t, int64(400), boundaryResp.Balance)
+
+	// A 4-star review is above the threshold: 400 and no debit/hide.
+	good4 := scCreateReviewWith(t, authorID, sellerID, 103, 4, marketplace.ReviewStatusVisible)
+	adSlotsExpectError(t, adSlotsRequest(env.router, http.MethodPost, channelReviewRemovePath(good4.ID), seller, ""),
+		http.StatusBadRequest, "Only bad reviews can be removed with SC")
+	assert.Equal(t, int64(400), scAccountBalance(t, sellerID))
+	assert.EqualValues(t, 3, scLedgerCount(t, sellerID))
+	assert.Equal(t, marketplace.ReviewStatusVisible, scReloadReviewStatus(t, good4.ID))
+
+	// Raising the threshold to 5 makes a 5-star review removable too.
+	raised := adSlotsDecodeSuccess[model.ChannelReviewConfig](t, adSlotsRequest(env.router, http.MethodPut,
+		"/api/channel-review/config", root, `{"sc_remove_bad_cost":50,"bad_rating_threshold":5}`))
+	assert.Equal(t, model.ChannelReviewConfig{SCRemoveBadCost: 50, BadRatingThreshold: 5}, raised)
+	good5 := scCreateReviewWith(t, authorID, sellerID, 104, 5, marketplace.ReviewStatusVisible)
+	good5Resp := adSlotsDecodeSuccess[channelReviewRemovalResponse](t,
+		adSlotsRequest(env.router, http.MethodPost, channelReviewRemovePath(good5.ID), seller, ""))
+	assert.Equal(t, marketplace.ReviewStatusHidden, good5Resp.Review.Status)
+	assert.Equal(t, int64(350), good5Resp.Balance)
+	assert.EqualValues(t, 4, scLedgerCount(t, sellerID))
+
+	// A non-seller and an unknown review id answer the identical 404, so
+	// ownership can never be probed; the root account is not the seller either.
+	beforeBalance := scAccountBalance(t, sellerID)
+	foreign := adSlotsExpectError(t, adSlotsRequest(env.router, http.MethodPost, channelReviewRemovePath(good4.ID), otherToken, ""),
+		http.StatusNotFound, "Review not found")
+	missing := adSlotsExpectError(t, adSlotsRequest(env.router, http.MethodPost, channelReviewRemovePath(999999), seller, ""),
+		http.StatusNotFound, "Review not found")
+	assert.Equal(t, foreign.Message, missing.Message)
+	assert.Equal(t, foreign.MessageKey, missing.MessageKey)
+	adSlotsExpectError(t, adSlotsRequest(env.router, http.MethodPost, channelReviewRemovePath(good4.ID), root, ""),
+		http.StatusNotFound, "Review not found")
+	adSlotsExpectError(t, adSlotsRequest(env.router, http.MethodPost, "/api/channel-review/reviews/not-a-number/remove-sc", seller, ""),
+		http.StatusBadRequest, "Invalid review ID")
+	assert.Equal(t, beforeBalance, scAccountBalance(t, sellerID))
+	assert.EqualValues(t, 4, scLedgerCount(t, sellerID))
+	assert.Equal(t, marketplace.ReviewStatusVisible, scReloadReviewStatus(t, good4.ID))
+
+	// A self-review (seller is also the author) cannot be removed.
+	selfReview := scCreateReviewWith(t, sellerID, sellerID, 105, 1, marketplace.ReviewStatusVisible)
+	adSlotsExpectError(t, adSlotsRequest(env.router, http.MethodPost, channelReviewRemovePath(selfReview.ID), seller, ""),
+		http.StatusBadRequest, "Cannot remove your own review")
+	assert.Equal(t, beforeBalance, scAccountBalance(t, sellerID))
+	assert.Equal(t, marketplace.ReviewStatusVisible, scReloadReviewStatus(t, selfReview.ID))
+
+	// An already hidden review (operator-hidden or removed) answers 409 and
+	// never debits; repeating a successful removal is a 409 too.
+	hidden := scCreateReviewWith(t, authorID, sellerID, 106, 1, marketplace.ReviewStatusHidden)
+	adSlotsExpectError(t, adSlotsRequest(env.router, http.MethodPost, channelReviewRemovePath(hidden.ID), seller, ""),
+		http.StatusConflict, "Review has already been removed")
+	adSlotsExpectError(t, adSlotsRequest(env.router, http.MethodPost, channelReviewRemovePath(bad.ID), seller, ""),
+		http.StatusConflict, "Review has already been removed")
+	assert.Equal(t, beforeBalance, scAccountBalance(t, sellerID))
+	assert.EqualValues(t, 4, scLedgerCount(t, sellerID))
+
+	// Insufficient SC answers 402 with code insufficient_sc and leaves the
+	// review visible, the balance untouched and the ledger without a row.
+	poor := scCreateReviewWith(t, authorID, sellerID, 107, 1, marketplace.ReviewStatusVisible)
+	scSetBalance(t, sellerID, 10)
+	insufficient := adSlotsExpectError(t, adSlotsRequest(env.router, http.MethodPost, channelReviewRemovePath(poor.ID), seller, ""),
+		http.StatusPaymentRequired, "Insufficient sharer credits for this review removal.")
+	assert.Equal(t, "insufficient_sc", insufficient.Code)
+	assert.Equal(t, int64(10), scAccountBalance(t, sellerID))
+	assert.EqualValues(t, 4, scLedgerCount(t, sellerID))
+	assert.Equal(t, marketplace.ReviewStatusVisible, scReloadReviewStatus(t, poor.ID))
+
+	// Only the three successful removals were audited.
+	require.NoError(t, model.DB.Model(&model.AuditLog{}).Where("action = ?", "channel_review.remove_sc").Count(&auditCount).Error)
+	assert.EqualValues(t, 3, auditCount)
+}
+
+// Concurrent double removal debits SC once; a failure after the debit rolls
+// the SC ledger/balance back so the review stays visible and can be retried.
+func TestChannelReviewRemoveConcurrencyAndRollback(t *testing.T) {
+	for _, dialect := range adSlotsTestDialects() {
+		t.Run(dialect.name, func(t *testing.T) {
+			dsn := os.Getenv(dialect.env)
+			if dialect.env != "" && dsn == "" {
+				t.Skip("set " + dialect.env + " to run the " + dialect.name + " channel review removal concurrency checks")
+			}
+			runChannelReviewRemoveConcurrencyAndRollback(t, dialect, dsn)
+		})
+	}
+}
+
+func runChannelReviewRemoveConcurrencyAndRollback(t *testing.T, dialect adSlotsTestDialect, dsn string) {
+	env := setupSCTestEnv(t, dialect.name, dsn)
+	root, seller, sellerID := env.rootToken, env.buyerToken, env.buyerID
+	authorID := env.otherID
+
+	saved := adSlotsDecodeSuccess[model.ChannelReviewConfig](t, adSlotsRequest(env.router, http.MethodPut,
+		"/api/channel-review/config", root, `{"sc_remove_bad_cost":50,"bad_rating_threshold":3}`))
+	require.Equal(t, model.ChannelReviewConfig{SCRemoveBadCost: 50, BadRatingThreshold: 3}, saved)
+	scAdjust(t, env, sellerID, 500, "seller credits")
+
+	// 4 concurrent removals of the same bad review: exactly one wins and is
+	// debited; the losers see 409 and change nothing.
+	review := scCreateReviewWith(t, authorID, sellerID, 201, 1, marketplace.ReviewStatusVisible)
+	recorders := make([]*httptest.ResponseRecorder, 4)
+	var wg sync.WaitGroup
+	for i := range recorders {
+		wg.Go(func() {
+			recorders[i] = adSlotsRequest(env.router, http.MethodPost, channelReviewRemovePath(review.ID), seller, "")
+		})
+	}
+	wg.Wait()
+	successes := 0
+	for _, recorder := range recorders {
+		if recorder.Code == http.StatusOK {
+			successes++
+			continue
+		}
+		adSlotsExpectError(t, recorder, http.StatusConflict, "Review has already been removed")
+	}
+	require.Equal(t, 1, successes, "exactly one concurrent removal may win")
+	assert.Equal(t, marketplace.ReviewStatusHidden, scReloadReviewStatus(t, review.ID))
+	assert.Equal(t, int64(450), scAccountBalance(t, sellerID), "the review is debited exactly once")
+	assert.EqualValues(t, 2, scLedgerCount(t, sellerID), "adjustment + one removal debit")
+	var removalRows int64
+	require.NoError(t, model.DB.Model(&model.SCLedger{}).
+		Where("user_id = ? AND reason = ? AND ref = ?", sellerID, model.SCReasonReviewRemove, fmt.Sprintf("review:%d", review.ID)).
+		Count(&removalRows).Error)
+	assert.EqualValues(t, 1, removalRows)
+	var removalAudits int64
+	require.NoError(t, model.DB.Model(&model.AuditLog{}).Where("action = ?", "channel_review.remove_sc").Count(&removalAudits).Error)
+	assert.EqualValues(t, 1, removalAudits)
+
+	// Force the review-hide UPDATE to fail after the SC debit inside the same
+	// transaction: the debit and the ledger row must roll back and no success
+	// audit may be written.
+	rollbackReview := scCreateReviewWith(t, authorID, sellerID, 202, 1, marketplace.ReviewStatusVisible)
+	const failHideCallback = "test:fail_review_hide_update"
+	require.NoError(t, model.DB.Callback().Update().Before("gorm:update").Register(failHideCallback, func(tx *gorm.DB) {
+		if tx.Statement.Table == "mp_listing_reviews" {
+			tx.AddError(errors.New("forced review hide failure"))
+		}
+	}))
+	hooked := true
+	t.Cleanup(func() {
+		if hooked {
+			_ = model.DB.Callback().Update().Remove(failHideCallback)
+		}
+	})
+	adSlotsExpectError(t, adSlotsRequest(env.router, http.MethodPost, channelReviewRemovePath(rollbackReview.ID), seller, ""),
+		http.StatusInternalServerError, "Failed to remove review with SC")
+	require.NoError(t, model.DB.Callback().Update().Remove(failHideCallback))
+	hooked = false
+	assert.Equal(t, marketplace.ReviewStatusVisible, scReloadReviewStatus(t, rollbackReview.ID), "the review stays visible when the hide fails")
+	assert.Equal(t, int64(450), scAccountBalance(t, sellerID), "a failed hide rolls the SC debit back")
+	assert.EqualValues(t, 2, scLedgerCount(t, sellerID), "the review_remove ledger row rolls back with the transaction")
+	require.NoError(t, model.DB.Model(&model.AuditLog{}).Where("action = ?", "channel_review.remove_sc").Count(&removalAudits).Error)
+	assert.EqualValues(t, 1, removalAudits, "a failed removal is not audited as a successful removal")
+
+	// The rolled-back ledger ref is reusable: retrying the same review succeeds
+	// once and debits exactly one cost.
+	retry := adSlotsDecodeSuccess[channelReviewRemovalResponse](t,
+		adSlotsRequest(env.router, http.MethodPost, channelReviewRemovePath(rollbackReview.ID), seller, ""))
+	assert.Equal(t, marketplace.ReviewStatusHidden, retry.Review.Status)
+	assert.Equal(t, int64(400), retry.Balance)
+	assert.EqualValues(t, 3, scLedgerCount(t, sellerID))
 }
 
 // ---------------------------------------------------------------------------

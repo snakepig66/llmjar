@@ -247,6 +247,20 @@ func TestSCAccessTokenScopes(t *testing.T) {
 	}
 }
 
+func TestChannelReviewAccessTokenScopes(t *testing.T) {
+	expected := map[string]string{
+		"GET /api/channel-review/config":                 "option:read",
+		"PUT /api/channel-review/config":                 "option:write",
+		"POST /api/channel-review/reviews/:id/remove-sc": "wallet:write",
+	}
+	for key, scope := range expected {
+		rule, ok := middleware.AccessTokenRouteRule(key)
+		require.True(t, ok, "channel review route %s has no access token rule", key)
+		assert.Equal(t, "scope", rule.Kind(), key)
+		assert.Equal(t, scope, rule.Scope(), key)
+	}
+}
+
 func TestAccessTokenVerificationScopesAreAllListed(t *testing.T) {
 	files, err := filepath.Glob("../service/*.go")
 	require.NoError(t, err)

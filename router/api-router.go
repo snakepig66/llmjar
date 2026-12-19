@@ -371,6 +371,19 @@ func SetApiRouter(router *gin.Engine) {
 			growthRoute.GET("/review-config", controller.GetReviewRewardConfig)
 			growthRoute.PUT("/review-config", controller.UpdateReviewRewardConfig)
 		}
+		// Channel review removal: operator config (root only) and the seller
+		// endpoint that hides a bad review in exchange for SC.
+		channelReviewConfigRoute := apiRouter.Group("/channel-review")
+		channelReviewConfigRoute.Use(middleware.RootAuth())
+		{
+			channelReviewConfigRoute.GET("/config", controller.GetChannelReviewConfig)
+			channelReviewConfigRoute.PUT("/config", controller.UpdateChannelReviewConfig)
+		}
+		channelReviewUserRoute := apiRouter.Group("/channel-review")
+		channelReviewUserRoute.Use(middleware.UserAuth())
+		{
+			channelReviewUserRoute.POST("/reviews/:id/remove-sc", controller.RemoveChannelReviewWithSC)
+		}
 		performanceRoute := apiRouter.Group("/performance")
 		performanceRoute.Use(middleware.RootAuth())
 		{

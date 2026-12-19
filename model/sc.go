@@ -66,6 +66,8 @@ const (
 	SCReasonShopPurchase = "shop_purchase"
 	// SCReasonShopRefund marks a cancelled order refund.
 	SCReasonShopRefund = "shop_refund"
+	// SCReasonReviewRemove marks an SC debit for a seller removing a bad review.
+	SCReasonReviewRemove = "review_remove"
 
 	// SCOrderStatusPending is a paid order waiting for operator fulfilment.
 	SCOrderStatusPending = "pending"
@@ -76,6 +78,17 @@ const (
 
 	// ReviewRewardConfigOptionKey stores the JSON review reward configuration.
 	ReviewRewardConfigOptionKey = "growth.review_config"
+
+	// ChannelReviewConfigOptionKey stores the JSON channel review removal
+	// configuration (SC cost and bad-review rating threshold).
+	ChannelReviewConfigOptionKey = "channel_review.config"
+	// ChannelReviewMaxRemoveBadCost bounds the SC cost of removing one review.
+	ChannelReviewMaxRemoveBadCost int64 = 1_000_000_000_000
+	// ChannelReviewDefaultBadRatingThreshold is the default highest rating
+	// (inclusive) that counts as a bad review: 1..3 stars are bad, 4..5 are good.
+	ChannelReviewDefaultBadRatingThreshold = 3
+	// ChannelReviewMaxBadRatingThreshold is the highest rating value (5 stars).
+	ChannelReviewMaxBadRatingThreshold = 5
 )
 
 var (
@@ -89,6 +102,10 @@ var (
 	ErrSCOrderNotFound        = errors.New("sc shop order not found")
 	ErrSCOrderNotPending      = errors.New("sc shop order is not pending")
 	ErrSCRefundAlreadyApplied = errors.New("sc refund already applied")
+	// ErrSCReviewRemovalAlreadyApplied means the (user_id, reason="review_remove",
+	// ref="review:<id>") ledger row already exists, so this removal must not
+	// debit again.
+	ErrSCReviewRemovalAlreadyApplied = errors.New("sc review removal already applied")
 )
 
 // SCAccount is the SC balance of one user. UserId is the primary key, so a
@@ -180,6 +197,15 @@ type SCShopItemUpdate struct {
 type ReviewRewardConfig struct {
 	DailyReviewsPerChannel int   `json:"daily_reviews_per_channel"`
 	SCReviewReward         int64 `json:"sc_review_reward"`
+}
+
+// ChannelReviewConfig is stored at channel_review.config and controls the
+// "remove a bad review with SC" feature. SCRemoveBadCost is the SC cost of one
+// removal (0 disables the feature); BadRatingThreshold is the highest rating
+// (inclusive) still treated as a bad review. Both default to 0 / 3.
+type ChannelReviewConfig struct {
+	SCRemoveBadCost    int64 `json:"sc_remove_bad_cost"`
+	BadRatingThreshold int   `json:"bad_rating_threshold"`
 }
 
 // SCAdjustResult is returned to the operator after a manual SC adjustment.
@@ -437,6 +463,89 @@ func SaveReviewRewardConfig(config ReviewRewardConfig) (ReviewRewardConfig, erro
 	return validated, nil
 }
 
+// GetChannelReviewConfig reads channel_review.config from the in-memory option
+// map. A missing or malformed value falls back to the disabled defaults
+// (cost 0, threshold 3 stars) so the feature never runs on a corrupt config.
+func GetChannelReviewConfig() ChannelReviewConfig {
+	common.OptionMapRWMutex.RLock()
+	raw := common.OptionMap[ChannelReviewConfigOptionKey]
+	common.OptionMapRWMutex.RUnlock()
+	return parseChannelReviewConfig(raw)
+}
+
+func parseChannelReviewConfig(raw string) ChannelReviewConfig {
+	config := ChannelReviewConfig{BadRatingThreshold: ChannelReviewDefaultBadRatingThreshold}
+	if strings.TrimSpace(raw) == "" {
+		return config
+	}
+	// Pointer fields distinguish an absent threshold (default 3) from an
+	// explicit 0, which is a valid operator setting meaning "no rating is bad".
+	var stored struct {
+		SCRemoveBadCost    *int64 `json:"sc_remove_bad_cost"`
+		BadRatingThreshold *int   `json:"bad_rating_threshold"`
+	}
+	if err := common.UnmarshalJsonStr(raw, &stored); err != nil {
+		return ChannelReviewConfig{BadRatingThreshold: ChannelReviewDefaultBadRatingThreshold}
+	}
+	if stored.SCRemoveBadCost != nil {
+		config.SCRemoveBadCost = *stored.SCRemoveBadCost
+	}
+	if stored.BadRatingThreshold != nil {
+		config.BadRatingThreshold = *stored.BadRatingThreshold
+	}
+	if config.SCRemoveBadCost < 0 {
+		config.SCRemoveBadCost = 0
+	}
+	if config.SCRemoveBadCost > ChannelReviewMaxRemoveBadCost {
+		config.SCRemoveBadCost = ChannelReviewMaxRemoveBadCost
+	}
+	if config.BadRatingThreshold < 0 || config.BadRatingThreshold > ChannelReviewMaxBadRatingThreshold {
+		config.BadRatingThreshold = ChannelReviewDefaultBadRatingThreshold
+	}
+	return config
+}
+
+// ValidateChannelReviewConfig enforces the strict write-side contract of the
+// operator channel review removal configuration.
+func ValidateChannelReviewConfig(config ChannelReviewConfig) (ChannelReviewConfig, error) {
+	if config.SCRemoveBadCost < 0 {
+		return ChannelReviewConfig{}, common.NewMessage("sc_remove_bad_cost must not be negative")
+	}
+	if config.SCRemoveBadCost > ChannelReviewMaxRemoveBadCost {
+		return ChannelReviewConfig{}, common.NewMessage("sc_remove_bad_cost must not exceed {{max}}", map[string]any{"max": ChannelReviewMaxRemoveBadCost})
+	}
+	if config.BadRatingThreshold < 0 {
+		return ChannelReviewConfig{}, common.NewMessage("bad_rating_threshold must not be negative")
+	}
+	if config.BadRatingThreshold > ChannelReviewMaxBadRatingThreshold {
+		return ChannelReviewConfig{}, common.NewMessage("bad_rating_threshold must not exceed {{max}}", map[string]any{"max": ChannelReviewMaxBadRatingThreshold})
+	}
+	return config, nil
+}
+
+// SaveChannelReviewConfig validates and persists the channel review removal
+// config through the shared option path so the database and OptionMap stay in
+// sync.
+func SaveChannelReviewConfig(config ChannelReviewConfig) (ChannelReviewConfig, error) {
+	validated, err := ValidateChannelReviewConfig(config)
+	if err != nil {
+		return ChannelReviewConfig{}, err
+	}
+	encoded, err := common.Marshal(validated)
+	if err != nil {
+		return ChannelReviewConfig{}, common.NewMessage("Failed to save channel review config")
+	}
+	if err := UpdateOption(ChannelReviewConfigOptionKey, string(encoded)); err != nil {
+		var message *common.Message
+		if errors.As(err, &message) {
+			return ChannelReviewConfig{}, message
+		}
+		common.SysError(common.LogText("failed to save channel review config: %s", err.Error()))
+		return ChannelReviewConfig{}, common.NewMessage("Failed to save channel review config")
+	}
+	return validated, nil
+}
+
 // RewardReviewSC credits the configured review reward to buyerUserID for one
 // newly created review. It returns true only when this call actually inserted
 // the ledger row and credited the account.
@@ -542,6 +651,44 @@ func RewardReviewSC(reviewID, buyerUserID, listingID, sellerID int64) (bool, err
 		return false, err
 	}
 	return rewarded, nil
+}
+
+// DebitSCForReviewRemovalTx subtracts cost from userID's SC account inside the
+// caller's transaction and records the review_remove ledger row keyed by
+// ref "review:<reviewID>". It locks the account row, inserts the ledger row
+// first (the unique (user_id, reason, ref) index rejects a second removal of
+// the same review with ErrSCReviewRemovalAlreadyApplied), then debits with the
+// shared conditional balance >= cost UPDATE so the balance can never go
+// negative. It returns the committed-in-transaction balance after the debit.
+//
+// The caller owns the transaction and must roll it back on any later failure,
+// so a failed review hide can never leave SC debited without the removal.
+func DebitSCForReviewRemovalTx(tx *gorm.DB, userID, reviewID, cost, now int64) (int64, error) {
+	if userID <= 0 || reviewID <= 0 || cost <= 0 || cost > SCMaxBalance {
+		return 0, common.NewMessage("Invalid SC review removal")
+	}
+	if _, err := lockSCAccountForUpdateTx(tx, userID, now); err != nil {
+		return 0, err
+	}
+	ledger := SCLedger{
+		UserId:    userID,
+		Delta:     -cost,
+		Reason:    SCReasonReviewRemove,
+		Ref:       fmt.Sprintf("review:%d", reviewID),
+		Note:      fmt.Sprintf("Removed review #%d with SC", reviewID),
+		CreatedAt: now,
+	}
+	inserted := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&ledger)
+	if inserted.Error != nil {
+		return 0, inserted.Error
+	}
+	if inserted.RowsAffected != 1 {
+		return 0, ErrSCReviewRemovalAlreadyApplied
+	}
+	if err := debitSCAccountTx(tx, userID, cost, now); err != nil {
+		return 0, err
+	}
+	return scBalanceTx(tx, userID)
 }
 
 // ListSCShopItems returns shop items ordered by sort_order, id. Buyers only see

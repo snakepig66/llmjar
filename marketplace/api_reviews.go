@@ -54,6 +54,25 @@ const (
 	reviewBuyerDisplayName = "匿名买家"
 )
 
+// Errors returned by RemoveReviewWithSC; the HTTP layer maps them to statuses
+// and English messages.
+var (
+	// ErrReviewNotFound hides both a missing review and a review owned by
+	// another seller, so ownership can never be probed.
+	ErrReviewNotFound = errors.New("review not found")
+	// ErrReviewAlreadyRemoved means the review is already hidden (by an operator
+	// or by an earlier SC removal).
+	ErrReviewAlreadyRemoved = errors.New("review has already been removed")
+	// ErrReviewNotBad means the review rating is above the configured threshold.
+	ErrReviewNotBad = errors.New("only bad reviews can be removed with SC")
+	// ErrReviewSelfRemoval means the caller is also the review's author.
+	ErrReviewSelfRemoval = errors.New("cannot remove your own review")
+	// ErrReviewRemovalDisabled means sc_remove_bad_cost is 0 or unset.
+	ErrReviewRemovalDisabled = errors.New("SC review removal is not enabled")
+	// ErrReviewRemovalUnavailable means the review/SC store is not initialized.
+	ErrReviewRemovalUnavailable = errors.New("review store is not initialized")
+)
+
 // RegisterReviewRoutes mounts the buyer and seller review endpoints on g. g
 // must already carry middleware.UserAuth() (built by the router seam, §4.4).
 func RegisterReviewRoutes(g *gin.RouterGroup) { registerReviewRoutes(g) }
@@ -553,6 +572,113 @@ func listSellerListingReviews(c *gin.Context) {
 	pageInfo.SetTotal(int(total))
 	pageInfo.SetItems(items)
 	common.ApiSuccess(c, pageInfo)
+}
+
+// ReviewRemovalResult is the response of a successful SC review removal: the
+// updated seller-facing review (hidden, anonymous buyer code only), the
+// seller's SC balance after the debit and the SC cost charged. ReviewID and
+// ListingID carry audit metadata and are never serialized.
+type ReviewRemovalResult struct {
+	Review    sellerReviewView `json:"review"`
+	Balance   int64            `json:"balance"`
+	Cost      int64            `json:"cost"`
+	ReviewID  int64            `json:"-"`
+	ListingID int64            `json:"-"`
+}
+
+// RemoveReviewWithSC hides one bad review of the seller's own listing and
+// debits the configured SC cost from the seller's SC account in a single
+// transaction, returning the hidden review view, the balance after the debit
+// and the cost charged.
+//
+// Contract:
+//   - sc_remove_bad_cost 0 (or an unset/malformed config) disables the feature
+//     with ErrReviewRemovalDisabled; the threshold defaults to 3 stars, so only
+//     reviews rated at or below it (<= 3 by default) are eligible;
+//   - a missing review and a review owned by another seller both return
+//     ErrReviewNotFound, so a seller can never probe other sellers' reviews;
+//   - an already hidden review returns ErrReviewAlreadyRemoved (an operator
+//     hidden row stays hidden, and a second SC removal is refused);
+//   - a review written by the caller for their own listing returns
+//     ErrReviewSelfRemoval;
+//   - an insufficient SC balance returns model.ErrSCInsufficientBalance.
+//
+// Atomicity and concurrency: the review row is locked (SELECT ... FOR UPDATE on
+// MySQL/PostgreSQL; SQLite serializes writers), the SC ledger row
+// (user_id, reason="review_remove", ref="review:<id>") is inserted before the
+// debit so its unique index rejects a concurrent second removal, the account is
+// debited with a conditional balance >= cost UPDATE, and only then the review
+// is flipped to hidden with a status='visible' compare-and-swap. Any failure
+// rolls the whole transaction back, so SC is never debited without the review
+// being hidden.
+func RemoveReviewWithSC(sellerID, reviewID int64) (*ReviewRemovalResult, error) {
+	if model.DB == nil {
+		return nil, ErrReviewRemovalUnavailable
+	}
+	config := model.GetChannelReviewConfig()
+	if config.SCRemoveBadCost <= 0 {
+		return nil, ErrReviewRemovalDisabled
+	}
+	if sellerID <= 0 || reviewID <= 0 {
+		return nil, ErrReviewNotFound
+	}
+	nowTime := time.Now()
+	now := nowTime.Unix()
+	var result ReviewRemovalResult
+	err := model.DB.Transaction(func(tx *gorm.DB) error {
+		var review ListingReview
+		if err := lockForUpdate(tx).Where("id = ?", reviewID).Take(&review).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrReviewNotFound
+			}
+			return err
+		}
+		if review.SellerID != sellerID {
+			return ErrReviewNotFound
+		}
+		if review.BuyerUserID == sellerID {
+			return ErrReviewSelfRemoval
+		}
+		if review.Status != ReviewStatusVisible {
+			return ErrReviewAlreadyRemoved
+		}
+		if review.Rating > config.BadRatingThreshold {
+			return ErrReviewNotBad
+		}
+		balance, err := model.DebitSCForReviewRemovalTx(tx, sellerID, reviewID, config.SCRemoveBadCost, now)
+		if err != nil {
+			if errors.Is(err, model.ErrSCReviewRemovalAlreadyApplied) {
+				return ErrReviewAlreadyRemoved
+			}
+			return err
+		}
+		hidden := tx.Model(&ListingReview{}).
+			Where("id = ? AND status = ?", reviewID, ReviewStatusVisible).
+			Updates(map[string]any{"status": ReviewStatusHidden, "updated_at": nowTime})
+		if hidden.Error != nil {
+			return hidden.Error
+		}
+		if hidden.RowsAffected != 1 {
+			return ErrReviewAlreadyRemoved
+		}
+		review.Status = ReviewStatusHidden
+		review.UpdatedAt = nowTime
+		// Building the view inside the transaction keeps an unconfigured
+		// anonymous-code secret from failing after the debit committed.
+		view, err := sellerReviewViewOf(review)
+		if err != nil {
+			return err
+		}
+		result = ReviewRemovalResult{
+			Review: view, Balance: balance, Cost: config.SCRemoveBadCost,
+			ReviewID: review.ID, ListingID: review.ListingID,
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &result, nil
 }
 
 // listModelReviews serves

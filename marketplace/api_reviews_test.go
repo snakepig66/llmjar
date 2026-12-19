@@ -1072,3 +1072,127 @@ func TestReviewRewardSC(t *testing.T) {
 	assert.Len(t, reviewSCLedgerRows(t, f.db, f.buyerC), 1)
 	assert.Equal(t, int64(40), reviewSCBalance(t, f.db, f.buyerC))
 }
+
+// SC bad-review removal through the marketplace domain: hiding the review and
+// debiting the seller's SC commit together, the public list and rating
+// aggregates drop the hidden row, while the seller and operator views still
+// see it with the anonymous buyer code only. The HTTP contract/error mapping,
+// audit, concurrency and rollback cases live in controller/sc_test.go.
+func TestReviewSCRemovalVisibility(t *testing.T) {
+	f := newReviewFixture(t)
+
+	// RemoveReviewWithSC reads the option map and model.DB; point both at the
+	// review fixture and restore them afterwards so other review tests stay
+	// hermetic.
+	oldModelDB := model.DB
+	model.DB = f.db
+	t.Cleanup(func() { model.DB = oldModelDB })
+	require.NoError(t, f.db.AutoMigrate(&model.Option{}, &model.SCAccount{}, &model.SCLedger{}))
+	common.OptionMapRWMutex.Lock()
+	oldOptionMap := common.OptionMap
+	common.OptionMap = map[string]string{}
+	common.OptionMapRWMutex.Unlock()
+	t.Cleanup(func() {
+		common.OptionMapRWMutex.Lock()
+		common.OptionMap = oldOptionMap
+		common.OptionMapRWMutex.Unlock()
+	})
+
+	listing := f.addListing(t, f.sellerA, SeedVendorDeepSeek, []string{"deepseek-flash"}, ListingLive)
+	f.seedRequest(t, f.buyerA, listing, RequestSuccess)
+	f.seedRequest(t, f.buyerB, listing, RequestSuccess)
+	bad := f.submitReview(t, f.buyerA, listing, "deepseek-flash", 2, "bad service")
+	good := f.submitReview(t, f.buyerB, listing, "deepseek-flash", 5, "good service")
+	badID := apiNum(t, bad["review"].(map[string]any), "id")
+	goodID := apiNum(t, good["review"].(map[string]any), "id")
+
+	// A configured cost is required: 0/unset disables the feature.
+	_, err := RemoveReviewWithSC(f.sellerA, badID)
+	require.ErrorIs(t, err, ErrReviewRemovalDisabled)
+	saved, err := model.SaveChannelReviewConfig(model.ChannelReviewConfig{SCRemoveBadCost: 50, BadRatingThreshold: 3})
+	require.NoError(t, err)
+	assert.Equal(t, int64(50), saved.SCRemoveBadCost)
+	require.NoError(t, f.db.Create(&model.SCAccount{UserId: f.sellerA, Balance: 500, UpdatedAt: common.GetTimestamp()}).Error)
+
+	// Before removal: two visible reviews, aggregate (2+5)/2 = 3.5.
+	w := f.do(t, http.MethodGet, "/api/marketplace/square/models/deepseek-flash", 0, 0, nil)
+	require.Equal(t, http.StatusOK, w.Code, "body: %s", w.Body.String())
+	before := apiData(t, decodeAPIBody(t, w))
+	assert.InDelta(t, 3.5, apiFloat(t, before, "rating_avg"), 1e-9)
+	assert.Equal(t, int64(2), apiNum(t, before, "rating_count"))
+
+	// A non-seller gets the same not-found error as a missing review; a review
+	// above the threshold is rejected without debiting.
+	_, err = RemoveReviewWithSC(f.sellerB, badID)
+	require.ErrorIs(t, err, ErrReviewNotFound)
+	_, err = RemoveReviewWithSC(f.sellerA, goodID)
+	require.ErrorIs(t, err, ErrReviewNotBad)
+	assert.Equal(t, int64(500), reviewSCBalance(t, f.db, f.sellerA))
+	assert.Empty(t, reviewSCLedgerRows(t, f.db, f.sellerA))
+	var stillVisible ListingReview
+	require.NoError(t, f.db.First(&stillVisible, badID).Error)
+	assert.Equal(t, ReviewStatusVisible, stillVisible.Status)
+
+	result, err := RemoveReviewWithSC(f.sellerA, badID)
+	require.NoError(t, err)
+	assert.Equal(t, badID, result.ReviewID)
+	assert.Equal(t, listing.ID, result.ListingID)
+	assert.Equal(t, ReviewStatusHidden, result.Review.Status)
+	assert.Equal(t, "bad service", result.Review.Content)
+	assert.Equal(t, int64(50), result.Cost)
+	assert.Equal(t, int64(450), result.Balance)
+	codeA, err := AnonBuyerCode(f.sellerA, f.buyerA)
+	require.NoError(t, err)
+	assert.Equal(t, codeA, result.Review.BuyerCode)
+	assert.Equal(t, int64(450), reviewSCBalance(t, f.db, f.sellerA))
+	ledger := reviewSCLedgerRows(t, f.db, f.sellerA)
+	require.Len(t, ledger, 1)
+	assert.Equal(t, int64(-50), ledger[0].Delta)
+	assert.Equal(t, model.SCReasonReviewRemove, ledger[0].Reason)
+	assert.Equal(t, fmt.Sprintf("review:%d", badID), ledger[0].Ref)
+
+	// A duplicate removal is refused and never debits a second time.
+	_, err = RemoveReviewWithSC(f.sellerA, badID)
+	require.ErrorIs(t, err, ErrReviewAlreadyRemoved)
+	assert.Equal(t, int64(450), reviewSCBalance(t, f.db, f.sellerA))
+	assert.Len(t, reviewSCLedgerRows(t, f.db, f.sellerA), 1)
+
+	// Public list drops the hidden review; public aggregates exclude it.
+	w = f.do(t, http.MethodGet, "/api/marketplace/square/models/deepseek-flash/reviews", 0, 0, nil)
+	require.Equal(t, http.StatusOK, w.Code, "body: %s", w.Body.String())
+	assert.NotContains(t, w.Body.String(), "bad service")
+	assertNoBuyerIdentity(t, w.Body.String(), f.buyerA, f.buyerB)
+	publicPage := apiData(t, decodeAPIBody(t, w))
+	assert.Equal(t, int64(1), apiNum(t, publicPage, "total"))
+	assert.Equal(t, "good service", apiPageItems(t, publicPage)[0].(map[string]any)["content"])
+
+	w = f.do(t, http.MethodGet, "/api/marketplace/square/models/deepseek-flash", 0, 0, nil)
+	require.Equal(t, http.StatusOK, w.Code, "body: %s", w.Body.String())
+	after := apiData(t, decodeAPIBody(t, w))
+	assert.InDelta(t, 5.0, apiFloat(t, after, "rating_avg"), 1e-9)
+	assert.Equal(t, int64(1), apiNum(t, after, "rating_count"))
+
+	// Seller view still lists both: the removed one is hidden and carries the
+	// seller-scoped anonymous buyer code.
+	w = f.do(t, http.MethodGet, fmt.Sprintf("/api/marketplace/seller/listings/%d/reviews", listing.ID), f.sellerA, 0, nil)
+	require.Equal(t, http.StatusOK, w.Code, "body: %s", w.Body.String())
+	sellerPage := apiData(t, decodeAPIBody(t, w))
+	assert.Equal(t, int64(2), apiNum(t, sellerPage, "total"))
+	hiddenRow := findReviewByContent(t, apiPageItems(t, sellerPage), "bad service")
+	assert.Equal(t, ReviewStatusHidden, hiddenRow["status"])
+	assert.Equal(t, codeA, hiddenRow["buyer_code"])
+
+	// Operator moderation still sees the hidden review and its listing/seller,
+	// without the buyer's real identity.
+	w = f.do(t, http.MethodGet, "/api/marketplace/admin/reviews?status=hidden", 1, common.RoleAdminUser, nil)
+	require.Equal(t, http.StatusOK, w.Code, "body: %s", w.Body.String())
+	assertNoBuyerIdentity(t, w.Body.String(), f.buyerA, f.buyerB)
+	adminPage := apiData(t, decodeAPIBody(t, w))
+	assert.Equal(t, int64(1), apiNum(t, adminPage, "total"))
+	adminRow := apiPageItems(t, adminPage)[0].(map[string]any)
+	assert.Equal(t, badID, apiNum(t, adminRow, "id"))
+	assert.Equal(t, listing.ID, apiNum(t, adminRow, "listing_id"))
+	assert.Equal(t, f.sellerA, apiNum(t, adminRow, "seller_id"))
+	assert.Equal(t, ReviewStatusHidden, adminRow["status"])
+	assert.Equal(t, codeA, adminRow["buyer_code"])
+}

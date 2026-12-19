@@ -235,6 +235,10 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"POST /api/admin/sc/adjust":                  accessTokenScopeRule("option:write"),
 	"GET /api/growth/review-config":              accessTokenScopeRule("option:read"),
 	"PUT /api/growth/review-config":              accessTokenScopeRule("option:write"),
+	// router/api-router.go: /api/channel-review (SC bad-review removal)
+	"GET /api/channel-review/config":                 accessTokenScopeRule("option:read"),
+	"PUT /api/channel-review/config":                 accessTokenScopeRule("option:write"),
+	"POST /api/channel-review/reviews/:id/remove-sc": accessTokenScopeRule("wallet:write"),
 
 	// router/api-router.go: /api/performance, /api/system-task, /api/system-info
 	"GET /api/performance/stats":                   accessTokenScopeRule("ops:read"),
