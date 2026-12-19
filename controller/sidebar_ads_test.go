@@ -305,7 +305,9 @@ func TestSidebarAdsPublicRead(t *testing.T) {
 		data := decodeSidebarAdsSuccess(t, sidebarAdsRequest(router, http.MethodGet, "", ""))
 		require.Len(t, data.Images, 3)
 		assert.Equal(t, SidebarAdsImage{}, data.Images[0])
-		assert.Equal(t, SidebarAdsImage{Image: "/img/a.png", URL: "/go"}, data.Images[1])
+		// image_2 carried a past manual expiry, so its content is taken offline
+		// together with the dropped timestamp.
+		assert.Equal(t, SidebarAdsImage{}, data.Images[1])
 		assert.Equal(t, SidebarAdsImage{}, data.Images[2])
 		require.Len(t, data.Texts, 3)
 		assert.Equal(t, SidebarAdsText{Text: "hello", URL: "https://example.com"}, data.Texts[0])

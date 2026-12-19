@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"fmt"
 	"maps"
 	"net/http"
 	"net/url"
@@ -118,9 +119,20 @@ func isSafeSidebarAdsURL(raw string) bool {
 // content is dropped instead of failing the public request.
 func normalizeSidebarAds(raw SidebarAds, now time.Time) SidebarAds {
 	normalized := emptySidebarAds()
+	nowUnix := now.Unix()
+	// An expired manual expiry takes the slot offline: its content is not
+	// returned even though the expired timestamp itself is dropped from the
+	// map. A malformed non-positive timestamp is treated the same way.
+	expiredSlot := func(slot string) bool {
+		expires, ok := raw.ManualExpires[slot]
+		return ok && expires <= nowUnix
+	}
 	for i := range sidebarAdsSlotCount {
 		if i >= len(raw.Images) {
 			break
+		}
+		if expiredSlot(fmt.Sprintf("image_%d", i+1)) {
+			continue
 		}
 		image := strings.TrimSpace(raw.Images[i].Image)
 		link := strings.TrimSpace(raw.Images[i].URL)
@@ -132,13 +144,15 @@ func normalizeSidebarAds(raw SidebarAds, now time.Time) SidebarAds {
 		if i >= len(raw.Texts) {
 			break
 		}
+		if expiredSlot(fmt.Sprintf("text_%d", i+1)) {
+			continue
+		}
 		text := strings.TrimSpace(raw.Texts[i].Text)
 		link := strings.TrimSpace(raw.Texts[i].URL)
 		if text != "" && utf8.RuneCountInString(text) <= sidebarAdsMaxTextRunes && isSafeSidebarAdsURL(link) {
 			normalized.Texts[i] = SidebarAdsText{Text: text, URL: link}
 		}
 	}
-	nowUnix := now.Unix()
 	for slot, expires := range raw.ManualExpires {
 		if isValidSidebarAdsSlot(slot) && expires > nowUnix {
 			normalized.ManualExpires[slot] = expires
