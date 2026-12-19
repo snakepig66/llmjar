@@ -116,6 +116,7 @@ describe('console navigation', () => {
       '广告租位',
       'SC 商店',
       'IP 直连',
+      'WAF 封禁',
       '团体工具',
       '系统设置',
       '任务插件',
@@ -136,6 +137,7 @@ describe('console navigation', () => {
     expect(ops?.items.map((item) => item.to)).toContain('/console/ops/ad-slots')
     expect(ops?.items.map((item) => item.to)).toContain('/console/ops/sc-shop')
     expect(ops?.items.map((item) => item.to)).toContain('/console/ops/direct-ip')
+    expect(ops?.items.map((item) => item.to)).toContain('/console/ops/waf')
     expect(ops?.items.map((item) => item.to)).toContain('/console/ops/subscriptions')
     expect(ops?.items.map((item) => item.to)).toContain('/console/ops/oauth-providers')
     expect(ops?.items.map((item) => item.to)).toContain('/console/ops/orders')

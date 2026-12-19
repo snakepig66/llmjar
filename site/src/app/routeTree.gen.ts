@@ -94,6 +94,7 @@ import { Route as ConsoleOpsToolsRouteImport } from './routes/console/ops/tools'
 import { Route as ConsoleOpsTraceRouteImport } from './routes/console/ops/trace'
 import { Route as ConsoleOpsTrustPoolRouteImport } from './routes/console/ops/trust-pool'
 import { Route as ConsoleOpsUsersRouteImport } from './routes/console/ops/users'
+import { Route as ConsoleOpsWafRouteImport } from './routes/console/ops/waf'
 import { Route as ConsoleOpsPricingIndexRouteImport } from './routes/console/ops/pricing/index'
 import { Route as ConsoleOpsPricingPerCallRouteImport } from './routes/console/ops/pricing/per-call'
 import { Route as ConsoleOpsReviewIndexRouteImport } from './routes/console/ops/review/index'
@@ -530,6 +531,11 @@ const ConsoleOpsUsersRoute = ConsoleOpsUsersRouteImport.update({
   path: '/users',
   getParentRoute: () => ConsoleOpsRoute,
 } as any)
+const ConsoleOpsWafRoute = ConsoleOpsWafRouteImport.update({
+  id: '/waf',
+  path: '/waf',
+  getParentRoute: () => ConsoleOpsRoute,
+} as any)
 const ConsoleOpsPricingIndexRoute = ConsoleOpsPricingIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -655,6 +661,7 @@ export interface FileRoutesByFullPath {
   '/console/ops/trace': typeof ConsoleOpsTraceRoute
   '/console/ops/trust-pool': typeof ConsoleOpsTrustPoolRoute
   '/console/ops/users': typeof ConsoleOpsUsersRoute
+  '/console/ops/waf': typeof ConsoleOpsWafRoute
   '/console/earnings/': typeof ConsoleEarningsIndexRoute
   '/console/keys/': typeof ConsoleKeysIndexRoute
   '/console/listings/': typeof ConsoleListingsIndexRoute
@@ -742,6 +749,7 @@ export interface FileRoutesByTo {
   '/console/ops/trace': typeof ConsoleOpsTraceRoute
   '/console/ops/trust-pool': typeof ConsoleOpsTrustPoolRoute
   '/console/ops/users': typeof ConsoleOpsUsersRoute
+  '/console/ops/waf': typeof ConsoleOpsWafRoute
   '/console/earnings': typeof ConsoleEarningsIndexRoute
   '/console/keys': typeof ConsoleKeysIndexRoute
   '/console/listings': typeof ConsoleListingsIndexRoute
@@ -838,6 +846,7 @@ export interface FileRoutesById {
   '/console/ops/trace': typeof ConsoleOpsTraceRoute
   '/console/ops/trust-pool': typeof ConsoleOpsTrustPoolRoute
   '/console/ops/users': typeof ConsoleOpsUsersRoute
+  '/console/ops/waf': typeof ConsoleOpsWafRoute
   '/console/earnings/': typeof ConsoleEarningsIndexRoute
   '/console/keys/': typeof ConsoleKeysIndexRoute
   '/console/listings/': typeof ConsoleListingsIndexRoute
@@ -935,6 +944,7 @@ export interface FileRouteTypes {
     | '/console/ops/trace'
     | '/console/ops/trust-pool'
     | '/console/ops/users'
+    | '/console/ops/waf'
     | '/console/earnings/'
     | '/console/keys/'
     | '/console/listings/'
@@ -1022,6 +1032,7 @@ export interface FileRouteTypes {
     | '/console/ops/trace'
     | '/console/ops/trust-pool'
     | '/console/ops/users'
+    | '/console/ops/waf'
     | '/console/earnings'
     | '/console/keys'
     | '/console/listings'
@@ -1117,6 +1128,7 @@ export interface FileRouteTypes {
     | '/console/ops/trace'
     | '/console/ops/trust-pool'
     | '/console/ops/users'
+    | '/console/ops/waf'
     | '/console/earnings/'
     | '/console/keys/'
     | '/console/listings/'
@@ -1753,6 +1765,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ConsoleOpsUsersRouteImport
       parentRoute: typeof ConsoleOpsRoute
     }
+    '/console/ops/waf': {
+      id: '/console/ops/waf'
+      path: '/waf'
+      fullPath: '/console/ops/waf'
+      preLoaderRoute: typeof ConsoleOpsWafRouteImport
+      parentRoute: typeof ConsoleOpsRoute
+    }
     '/console/ops/pricing/': {
       id: '/console/ops/pricing/'
       path: '/'
@@ -1944,6 +1963,7 @@ interface ConsoleOpsRouteChildren {
   ConsoleOpsTraceRoute: typeof ConsoleOpsTraceRoute
   ConsoleOpsTrustPoolRoute: typeof ConsoleOpsTrustPoolRoute
   ConsoleOpsUsersRoute: typeof ConsoleOpsUsersRoute
+  ConsoleOpsWafRoute: typeof ConsoleOpsWafRoute
   ConsoleOpsIndexRoute: typeof ConsoleOpsIndexRoute
 }
 
@@ -1979,6 +1999,7 @@ const ConsoleOpsRouteChildren: ConsoleOpsRouteChildren = {
   ConsoleOpsTraceRoute: ConsoleOpsTraceRoute,
   ConsoleOpsTrustPoolRoute: ConsoleOpsTrustPoolRoute,
   ConsoleOpsUsersRoute: ConsoleOpsUsersRoute,
+  ConsoleOpsWafRoute: ConsoleOpsWafRoute,
   ConsoleOpsIndexRoute: ConsoleOpsIndexRoute,
 }
 

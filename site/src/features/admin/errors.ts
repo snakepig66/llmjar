@@ -24,6 +24,7 @@ const scConfigValidation = copy.pages.adminScShop.reviewConfig.validation
 const reviewRemovalErrors = copy.pages.adminReviews.removalConfig.errors
 const directIpErrors = copy.pages.adminDirectIp.errors
 const invoiceErrors = copy.pages.adminInvoices.errors
+const wafErrors = copy.pages.adminWaf.errors
 const CJK = /[\u4e00-\u9fff]/
 
 function match(raw: string, needles: string[]): boolean {
@@ -193,6 +194,103 @@ export function adminErrorMessage(error: unknown): string {
     ])
   ) {
     return adSlotErrors.actionFailed
+  }
+  // WAF 封禁台账：先匹配封禁相关文案，避免 reason/minutes 等通用措辞
+  // 被其他模块的规则先行截获（例如 SC 调整原因的 reason must not exceed）。
+  if (match(raw, ['waf config'])) {
+    if (match(raw, ['invalid', 'payload', 'malformed'])) return wafErrors.invalidConfigPayload
+    if (match(raw, ['load'])) return wafErrors.loadConfig
+    if (match(raw, ['save', 'failed'])) return wafErrors.saveConfigFailed
+  }
+  if (match(raw, ['default_ban_minutes'])) return wafErrors.defaultMinutesInvalid
+  if (match(raw, ['already banned'])) return wafErrors.alreadyBanned
+  if (match(raw, ['ip address is blocked', 'ip address blocked'])) {
+    return wafErrors.ipBlocked
+  }
+  if (match(raw, ['ban is not active', 'only active ip bans', 'only active waf bans'])) {
+    return wafErrors.notActive
+  }
+  if (match(raw, ['ban not found', 'ip ban does not exist', 'waf ban does not exist'])) {
+    return wafErrors.notFound
+  }
+  if (match(raw, ['invalid waf ban id', 'invalid ip ban id', 'invalid ban id'])) {
+    return wafErrors.invalidId
+  }
+  if (
+    match(raw, [
+      'invalid waf ban status',
+      'invalid ip ban status',
+      'invalid ban status',
+      'ban status must be',
+    ])
+  ) {
+    return wafErrors.invalidStatus
+  }
+  if (
+    match(raw, [
+      'invalid waf ban payload',
+      'invalid ip ban payload',
+      'invalid ban payload',
+      'invalid waf ban request',
+      'invalid ip ban request',
+    ])
+  ) {
+    return wafErrors.invalidBody
+  }
+  if (match(raw, ['failed to load']) && match(raw, ['ban'])) return wafErrors.loadBans
+  if (
+    match(raw, ['failed to create ip ban', 'failed to ban', 'failed to lift', 'failed to unban'])
+  ) {
+    return wafErrors.actionFailed
+  }
+  if (
+    match(raw, [
+      'ip must be a valid',
+      'ip must be valid',
+      'ip must not be empty',
+      'ip is required',
+      'ip is invalid',
+      'ip address is required',
+      'ip address is invalid',
+      'ip address must be',
+      'invalid ip address',
+    ])
+  ) {
+    return wafErrors.invalidIp
+  }
+  if (
+    match(raw, [
+      'minutes must be between 1 and 43200',
+      'minutes must be 1 to 43200',
+      'minutes must be in the range',
+      'minutes must not exceed 43200',
+      'invalid ban minutes',
+    ])
+  ) {
+    return wafErrors.minutesInvalid
+  }
+  if (
+    match(raw, [
+      'reason must not exceed 255',
+      'reason must be 1 to 255',
+      'reason must be between 1 and 255',
+      'ban reason must',
+    ])
+  ) {
+    return wafErrors.reasonTooLong
+  }
+  if (
+    match(raw, [
+      'reason is required',
+      'reason cannot be empty',
+      'ban reason is required',
+      'ban reason cannot be empty',
+    ])
+  ) {
+    return wafErrors.reasonRequired
+  }
+  if (match(raw, ['failed to process']) && match(raw, ['ban'])) {
+    return wafErrors.actionFailed
   }
   if (match(raw, ['failed to load sc shop items'])) return scErrors.loadItems
   if (match(raw, ['failed to load sc shop orders'])) return scErrors.loadOrders

@@ -447,6 +447,15 @@ export function getConsoleNavIcon(to: string): ReactNode {
         </svg>
       )
 
+    case '/console/ops/waf':
+      // WAF 封禁: shield with a blocked mark
+      return (
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M10 2.5 3.5 5.5v5c0 4.25 2.75 8.25 6.5 9.5 3.75-1.25 6.5-5.25 6.5-9.5v-5L10 2.5Z" />
+          <path d="m7.8 8 4.4 4.4M12.2 8l-4.4 4.4" />
+        </svg>
+      )
+
     case '/console/invoices':
       // 我的发票: receipt with a currency mark
       return (

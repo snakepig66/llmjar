@@ -8,7 +8,7 @@ const page = copy.pages.adminAudit
 const CJK = /[\u4e00-\u9fff]/
 
 // 后端已落盘的运营动作标识（controller/channel_review.go、invoice.go、
-// direct_ip.go、ad_slots.go）；新增动作时同步补充中文映射与此列表。
+// direct_ip.go、ad_slots.go、waf.go）；新增动作时同步补充中文映射与此列表。
 const NEW_OPERATION_ACTIONS = [
   'channel_review.remove_sc',
   'invoice.request',
@@ -21,6 +21,8 @@ const NEW_OPERATION_ACTIONS = [
   'direct_ip.reject',
   'ad_order.approve',
   'ad_order.reject',
+  'waf.ban',
+  'waf.unban',
 ] as const
 
 describe('auditActionLabel', () => {

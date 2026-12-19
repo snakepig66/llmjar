@@ -138,6 +138,7 @@ describe('ConsoleSidebar', () => {
       '/console/ops/ad-slots',
       '/console/ops/sc-shop',
       '/console/ops/direct-ip',
+      '/console/ops/waf',
       '/console/ops/invoices',
       '/console/ops/orders',
       '/console/ops/site-ledger',
