@@ -93,6 +93,8 @@ describe('ConsoleSidebar', () => {
       '/console/ops/notices',
       '/console/ops/orders',
       '/console/ops/site-ledger',
+      '/console/ops/redemptions',
+      '/console/ops/audit',
     ]
 
     for (const route of routes) {

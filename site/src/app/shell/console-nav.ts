@@ -65,17 +65,24 @@ export function consoleGroups({
             label: '运营',
             collapsible: true,
             items: [
-              // Read-only monitoring is open to every administrator.
+              // Live metrics, log lookup, user/top-up management and
+              // redemption-code management are open to every administrator.
               { to: '/console/ops/live', label: '实时面板' },
               { to: '/console/ops/metrics', label: '运营看板' },
               { to: '/console/ops/logs', label: '日志排查' },
               { to: '/console/ops/users', label: '用户与充值' },
+              {
+                to: '/console/ops/redemptions',
+                label: copy.pages.adminCommon.nav.redemptions,
+              },
               { to: '/console/ops/gateway', label: '内置网关' },
-              // Supply, pricing, review, tools, settings and task plugins are
-              // root-only on the API side; showing them to a plain admin only
-              // leads to a 403 page, so they are listed for root alone.
+              // Audit logs (authz AuditRead), supply, pricing, review, tools,
+              // settings and task plugins are root-only on the API side;
+              // showing them to a plain admin only leads to a 403 page, so
+              // they are listed for root alone.
               ...(isRoot
                 ? [
+                    { to: '/console/ops/audit', label: copy.pages.adminCommon.nav.audit },
                     { to: '/console/ops/channels', label: '广场渠道' },
                     { to: '/console/ops/models', label: '供给与定价' },
                     { to: '/console/ops/plaza', label: '广场上架' },

@@ -10,6 +10,8 @@ const subscriptionErrors = copy.pages.adminSubscriptions.errors
 const oauthErrors = copy.pages.adminOAuth.form.errors
 const noticeErrors = copy.pages.adminNotices.errors
 const orderErrors = copy.pages.adminOrders.errors
+const redemptionErrors = copy.pages.adminRedemptions.errors
+const auditErrors = copy.pages.adminAudit.errors
 const ledgerErrors = copy.pages.adminSiteLedger.errors
 
 describe('adminErrorMessage', () => {
@@ -52,7 +54,7 @@ describe('adminErrorMessage', () => {
           'Payment, redemption, subscription, and invitation reward features are disabled.',
         ),
       ),
-    ).toBe(subscriptionErrors.complianceDisabled)
+    ).toBe(errors.complianceDisabled)
     expect(
       adminErrorMessage(
         new ApiError(400, undefined, 'Custom reset cycle must be greater than 0 seconds'),
@@ -218,5 +220,57 @@ describe('adminErrorMessage', () => {
     expect(
       adminErrorMessage(new ApiError(500, undefined, 'Failed to delete category')),
     ).toBe(ledgerErrors.deleteFailed)
+  })
+
+  it('translates redemption code validation, generation and batch failures', () => {
+    expect(
+      adminErrorMessage(
+        new ApiError(400, undefined, 'Redemption code name length must be between 1-20'),
+      ),
+    ).toBe(redemptionErrors.nameLength)
+    expect(
+      adminErrorMessage(
+        new ApiError(400, undefined, 'Maximum 100 redemption codes can be generated at once'),
+      ),
+    ).toBe(redemptionErrors.countInvalid)
+    expect(
+      adminErrorMessage(new ApiError(400, undefined, 'Redemption quota must be positive')),
+    ).toBe(redemptionErrors.quotaInvalid)
+    expect(
+      adminErrorMessage(new ApiError(400, undefined, 'wallet quota exceeds 9007199254740991')),
+    ).toBe(redemptionErrors.quotaExceeded)
+    expect(
+      adminErrorMessage(
+        new ApiError(400, undefined, 'Expiration time cannot be earlier than current time'),
+      ),
+    ).toBe(redemptionErrors.expiredInvalid)
+    expect(
+      adminErrorMessage(
+        new ApiError(400, undefined, 'Used redemption code cannot be modified or re-enabled'),
+      ),
+    ).toBe(redemptionErrors.usedImmutable)
+    expect(
+      adminErrorMessage(
+        new ApiError(200, undefined, 'Failed to create redemption code, please try again later'),
+      ),
+    ).toBe(redemptionErrors.createFailed)
+    expect(
+      adminErrorMessage(new ApiError(400, undefined, 'select between 1 and 1000 redemption codes')),
+    ).toBe(redemptionErrors.batchInvalid)
+  })
+
+  it('translates audit log filter and pagination failures', () => {
+    expect(
+      adminErrorMessage(new ApiError(400, undefined, 'Invalid audit pagination')),
+    ).toBe(auditErrors.paginationInvalid)
+    expect(adminErrorMessage(new ApiError(400, undefined, 'Invalid audit filters'))).toBe(
+      auditErrors.filtersInvalid,
+    )
+    expect(adminErrorMessage(new ApiError(400, undefined, 'Invalid audit time range'))).toBe(
+      auditErrors.timeRangeInvalid,
+    )
+    expect(adminErrorMessage(new ApiError(400, undefined, 'Invalid audit result'))).toBe(
+      auditErrors.resultInvalid,
+    )
   })
 })

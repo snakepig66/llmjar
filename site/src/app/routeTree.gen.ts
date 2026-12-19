@@ -59,6 +59,7 @@ import { Route as ConsoleListingsIndexRouteImport } from './routes/console/listi
 import { Route as ConsoleListingsIdRouteImport } from './routes/console/listings/$id'
 import { Route as ConsoleListingsNewRouteImport } from './routes/console/listings/new'
 import { Route as ConsoleOpsIndexRouteImport } from './routes/console/ops/index'
+import { Route as ConsoleOpsAuditRouteImport } from './routes/console/ops/audit'
 import { Route as ConsoleOpsChannelsRouteImport } from './routes/console/ops/channels'
 import { Route as ConsoleOpsGatewayRouteImport } from './routes/console/ops/gateway'
 import { Route as ConsoleOpsLiveRouteImport } from './routes/console/ops/live'
@@ -71,6 +72,7 @@ import { Route as ConsoleOpsOrdersRouteImport } from './routes/console/ops/order
 import { Route as ConsoleOpsPayloadLogsRouteImport } from './routes/console/ops/payload-logs'
 import { Route as ConsoleOpsPlazaRouteImport } from './routes/console/ops/plaza'
 import { Route as ConsoleOpsPricingRouteImport } from './routes/console/ops/pricing'
+import { Route as ConsoleOpsRedemptionsRouteImport } from './routes/console/ops/redemptions'
 import { Route as ConsoleOpsRequestPoliciesRouteImport } from './routes/console/ops/request-policies'
 import { Route as ConsoleOpsReviewRouteImport } from './routes/console/ops/review'
 import { Route as ConsoleOpsReviewsRouteImport } from './routes/console/ops/reviews'
@@ -342,6 +344,11 @@ const ConsoleOpsIndexRoute = ConsoleOpsIndexRouteImport.update({
   path: '/',
   getParentRoute: () => ConsoleOpsRoute,
 } as any)
+const ConsoleOpsAuditRoute = ConsoleOpsAuditRouteImport.update({
+  id: '/audit',
+  path: '/audit',
+  getParentRoute: () => ConsoleOpsRoute,
+} as any)
 const ConsoleOpsChannelsRoute = ConsoleOpsChannelsRouteImport.update({
   id: '/channels',
   path: '/channels',
@@ -401,6 +408,11 @@ const ConsoleOpsPlazaRoute = ConsoleOpsPlazaRouteImport.update({
 const ConsoleOpsPricingRoute = ConsoleOpsPricingRouteImport.update({
   id: '/pricing',
   path: '/pricing',
+  getParentRoute: () => ConsoleOpsRoute,
+} as any)
+const ConsoleOpsRedemptionsRoute = ConsoleOpsRedemptionsRouteImport.update({
+  id: '/redemptions',
+  path: '/redemptions',
   getParentRoute: () => ConsoleOpsRoute,
 } as any)
 const ConsoleOpsRequestPoliciesRoute =
@@ -554,6 +566,7 @@ export interface FileRoutesByFullPath {
   '/console/keys/$id': typeof ConsoleKeysIdRoute
   '/console/listings/$id': typeof ConsoleListingsIdRoute
   '/console/listings/new': typeof ConsoleListingsNewRoute
+  '/console/ops/audit': typeof ConsoleOpsAuditRoute
   '/console/ops/channels': typeof ConsoleOpsChannelsRoute
   '/console/ops/gateway': typeof ConsoleOpsGatewayRoute
   '/console/ops/live': typeof ConsoleOpsLiveRoute
@@ -566,6 +579,7 @@ export interface FileRoutesByFullPath {
   '/console/ops/payload-logs': typeof ConsoleOpsPayloadLogsRoute
   '/console/ops/plaza': typeof ConsoleOpsPlazaRoute
   '/console/ops/pricing': typeof ConsoleOpsPricingRouteWithChildren
+  '/console/ops/redemptions': typeof ConsoleOpsRedemptionsRoute
   '/console/ops/request-policies': typeof ConsoleOpsRequestPoliciesRoute
   '/console/ops/review': typeof ConsoleOpsReviewRouteWithChildren
   '/console/ops/reviews': typeof ConsoleOpsReviewsRoute
@@ -633,6 +647,7 @@ export interface FileRoutesByTo {
   '/console/keys/$id': typeof ConsoleKeysIdRoute
   '/console/listings/$id': typeof ConsoleListingsIdRoute
   '/console/listings/new': typeof ConsoleListingsNewRoute
+  '/console/ops/audit': typeof ConsoleOpsAuditRoute
   '/console/ops/channels': typeof ConsoleOpsChannelsRoute
   '/console/ops/gateway': typeof ConsoleOpsGatewayRoute
   '/console/ops/live': typeof ConsoleOpsLiveRoute
@@ -644,6 +659,7 @@ export interface FileRoutesByTo {
   '/console/ops/orders': typeof ConsoleOpsOrdersRoute
   '/console/ops/payload-logs': typeof ConsoleOpsPayloadLogsRoute
   '/console/ops/plaza': typeof ConsoleOpsPlazaRoute
+  '/console/ops/redemptions': typeof ConsoleOpsRedemptionsRoute
   '/console/ops/request-policies': typeof ConsoleOpsRequestPoliciesRoute
   '/console/ops/reviews': typeof ConsoleOpsReviewsRoute
   '/console/ops/risk': typeof ConsoleOpsRiskRoute
@@ -715,6 +731,7 @@ export interface FileRoutesById {
   '/console/keys/$id': typeof ConsoleKeysIdRoute
   '/console/listings/$id': typeof ConsoleListingsIdRoute
   '/console/listings/new': typeof ConsoleListingsNewRoute
+  '/console/ops/audit': typeof ConsoleOpsAuditRoute
   '/console/ops/channels': typeof ConsoleOpsChannelsRoute
   '/console/ops/gateway': typeof ConsoleOpsGatewayRoute
   '/console/ops/live': typeof ConsoleOpsLiveRoute
@@ -727,6 +744,7 @@ export interface FileRoutesById {
   '/console/ops/payload-logs': typeof ConsoleOpsPayloadLogsRoute
   '/console/ops/plaza': typeof ConsoleOpsPlazaRoute
   '/console/ops/pricing': typeof ConsoleOpsPricingRouteWithChildren
+  '/console/ops/redemptions': typeof ConsoleOpsRedemptionsRoute
   '/console/ops/request-policies': typeof ConsoleOpsRequestPoliciesRoute
   '/console/ops/review': typeof ConsoleOpsReviewRouteWithChildren
   '/console/ops/reviews': typeof ConsoleOpsReviewsRoute
@@ -801,6 +819,7 @@ export interface FileRouteTypes {
     | '/console/keys/$id'
     | '/console/listings/$id'
     | '/console/listings/new'
+    | '/console/ops/audit'
     | '/console/ops/channels'
     | '/console/ops/gateway'
     | '/console/ops/live'
@@ -813,6 +832,7 @@ export interface FileRouteTypes {
     | '/console/ops/payload-logs'
     | '/console/ops/plaza'
     | '/console/ops/pricing'
+    | '/console/ops/redemptions'
     | '/console/ops/request-policies'
     | '/console/ops/review'
     | '/console/ops/reviews'
@@ -880,6 +900,7 @@ export interface FileRouteTypes {
     | '/console/keys/$id'
     | '/console/listings/$id'
     | '/console/listings/new'
+    | '/console/ops/audit'
     | '/console/ops/channels'
     | '/console/ops/gateway'
     | '/console/ops/live'
@@ -891,6 +912,7 @@ export interface FileRouteTypes {
     | '/console/ops/orders'
     | '/console/ops/payload-logs'
     | '/console/ops/plaza'
+    | '/console/ops/redemptions'
     | '/console/ops/request-policies'
     | '/console/ops/reviews'
     | '/console/ops/risk'
@@ -961,6 +983,7 @@ export interface FileRouteTypes {
     | '/console/keys/$id'
     | '/console/listings/$id'
     | '/console/listings/new'
+    | '/console/ops/audit'
     | '/console/ops/channels'
     | '/console/ops/gateway'
     | '/console/ops/live'
@@ -973,6 +996,7 @@ export interface FileRouteTypes {
     | '/console/ops/payload-logs'
     | '/console/ops/plaza'
     | '/console/ops/pricing'
+    | '/console/ops/redemptions'
     | '/console/ops/request-policies'
     | '/console/ops/review'
     | '/console/ops/reviews'
@@ -1376,6 +1400,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ConsoleOpsIndexRouteImport
       parentRoute: typeof ConsoleOpsRoute
     }
+    '/console/ops/audit': {
+      id: '/console/ops/audit'
+      path: '/audit'
+      fullPath: '/console/ops/audit'
+      preLoaderRoute: typeof ConsoleOpsAuditRouteImport
+      parentRoute: typeof ConsoleOpsRoute
+    }
     '/console/ops/channels': {
       id: '/console/ops/channels'
       path: '/channels'
@@ -1458,6 +1489,13 @@ declare module '@tanstack/react-router' {
       path: '/pricing'
       fullPath: '/console/ops/pricing'
       preLoaderRoute: typeof ConsoleOpsPricingRouteImport
+      parentRoute: typeof ConsoleOpsRoute
+    }
+    '/console/ops/redemptions': {
+      id: '/console/ops/redemptions'
+      path: '/redemptions'
+      fullPath: '/console/ops/redemptions'
+      preLoaderRoute: typeof ConsoleOpsRedemptionsRouteImport
       parentRoute: typeof ConsoleOpsRoute
     }
     '/console/ops/request-policies': {
@@ -1704,6 +1742,7 @@ const ConsoleOpsToolsRouteWithChildren = ConsoleOpsToolsRoute._addFileChildren(
 )
 
 interface ConsoleOpsRouteChildren {
+  ConsoleOpsAuditRoute: typeof ConsoleOpsAuditRoute
   ConsoleOpsChannelsRoute: typeof ConsoleOpsChannelsRoute
   ConsoleOpsGatewayRoute: typeof ConsoleOpsGatewayRoute
   ConsoleOpsLiveRoute: typeof ConsoleOpsLiveRoute
@@ -1716,6 +1755,7 @@ interface ConsoleOpsRouteChildren {
   ConsoleOpsPayloadLogsRoute: typeof ConsoleOpsPayloadLogsRoute
   ConsoleOpsPlazaRoute: typeof ConsoleOpsPlazaRoute
   ConsoleOpsPricingRoute: typeof ConsoleOpsPricingRouteWithChildren
+  ConsoleOpsRedemptionsRoute: typeof ConsoleOpsRedemptionsRoute
   ConsoleOpsRequestPoliciesRoute: typeof ConsoleOpsRequestPoliciesRoute
   ConsoleOpsReviewRoute: typeof ConsoleOpsReviewRouteWithChildren
   ConsoleOpsReviewsRoute: typeof ConsoleOpsReviewsRoute
@@ -1732,6 +1772,7 @@ interface ConsoleOpsRouteChildren {
 }
 
 const ConsoleOpsRouteChildren: ConsoleOpsRouteChildren = {
+  ConsoleOpsAuditRoute: ConsoleOpsAuditRoute,
   ConsoleOpsChannelsRoute: ConsoleOpsChannelsRoute,
   ConsoleOpsGatewayRoute: ConsoleOpsGatewayRoute,
   ConsoleOpsLiveRoute: ConsoleOpsLiveRoute,
@@ -1744,6 +1785,7 @@ const ConsoleOpsRouteChildren: ConsoleOpsRouteChildren = {
   ConsoleOpsPayloadLogsRoute: ConsoleOpsPayloadLogsRoute,
   ConsoleOpsPlazaRoute: ConsoleOpsPlazaRoute,
   ConsoleOpsPricingRoute: ConsoleOpsPricingRouteWithChildren,
+  ConsoleOpsRedemptionsRoute: ConsoleOpsRedemptionsRoute,
   ConsoleOpsRequestPoliciesRoute: ConsoleOpsRequestPoliciesRoute,
   ConsoleOpsReviewRoute: ConsoleOpsReviewRouteWithChildren,
   ConsoleOpsReviewsRoute: ConsoleOpsReviewsRoute,

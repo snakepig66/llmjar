@@ -13,6 +13,8 @@ const subscriptionErrors = copy.pages.adminSubscriptions.errors
 const oauthErrors = copy.pages.adminOAuth.form.errors
 const noticeErrors = copy.pages.adminNotices.errors
 const orderErrors = copy.pages.adminOrders.errors
+const redemptionErrors = copy.pages.adminRedemptions.errors
+const auditErrors = copy.pages.adminAudit.errors
 const ledgerErrors = copy.pages.adminSiteLedger.errors
 const CJK = /[\u4e00-\u9fff]/
 
@@ -103,6 +105,38 @@ export function adminErrorMessage(error: unknown): string {
     return orderErrors.quotaExceeded
   }
   if (match(raw, ['failed to search top-up records'])) return orderErrors.searchFailed
+  if (match(raw, ['used redemption code cannot be modified or re-enabled'])) {
+    return redemptionErrors.usedImmutable
+  }
+  if (match(raw, ['redemption code name length must be between'])) {
+    return redemptionErrors.nameLength
+  }
+  if (
+    match(raw, [
+      'redemption code count must be greater than 0',
+      'maximum 100 redemption codes can be generated at once',
+    ])
+  ) {
+    return redemptionErrors.countInvalid
+  }
+  if (match(raw, ['redemption quota must be positive'])) return redemptionErrors.quotaInvalid
+  if (match(raw, ['wallet quota exceeds'])) return redemptionErrors.quotaExceeded
+  if (match(raw, ['expiration time cannot be earlier than current time'])) {
+    return redemptionErrors.expiredInvalid
+  }
+  if (match(raw, ['failed to create redemption code'])) return redemptionErrors.createFailed
+  if (
+    match(raw, [
+      'select between 1 and 1000 redemption codes',
+      'redemption ids must be positive',
+    ])
+  ) {
+    return redemptionErrors.batchInvalid
+  }
+  if (match(raw, ['invalid audit pagination'])) return auditErrors.paginationInvalid
+  if (match(raw, ['invalid audit filters'])) return auditErrors.filtersInvalid
+  if (match(raw, ['invalid audit time range'])) return auditErrors.timeRangeInvalid
+  if (match(raw, ['invalid audit result'])) return auditErrors.resultInvalid
   if (match(raw, ['category name must not exceed 100 characters'])) {
     return ledgerErrors.nameTooLong
   }
@@ -157,7 +191,7 @@ export function adminErrorMessage(error: unknown): string {
     return subscriptionErrors.resetCustomSecondsInvalid
   }
   if (match(raw, ['payment, redemption, subscription, and invitation'])) {
-    return subscriptionErrors.complianceDisabled
+    return errors.complianceDisabled
   }
   if (match(raw, ['subscription plan is not enabled'])) {
     return subscriptionErrors.planDisabled

@@ -90,7 +90,9 @@ describe('console navigation', () => {
       '运营看板',
       '日志排查',
       '用户与充值',
+      '兑换码管理',
       '内置网关',
+      '审计日志',
       '广场渠道',
       '供给与定价',
       '广场上架',
@@ -116,6 +118,8 @@ describe('console navigation', () => {
     expect(ops?.items.map((item) => item.to)).toContain('/console/ops/oauth-providers')
     expect(ops?.items.map((item) => item.to)).toContain('/console/ops/orders')
     expect(ops?.items.map((item) => item.to)).toContain('/console/ops/site-ledger')
+    expect(ops?.items.map((item) => item.to)).toContain('/console/ops/redemptions')
+    expect(ops?.items.map((item) => item.to)).toContain('/console/ops/audit')
 
     // A plain administrator keeps the read-only monitoring pages but not the
     // root-only supply/pricing/settings pages, which answer 403.
@@ -126,7 +130,9 @@ describe('console navigation', () => {
       '运营看板',
       '日志排查',
       '用户与充值',
+      '兑换码管理',
       '内置网关',
     ])
+    expect(adminOps?.items.map((item) => item.to)).not.toContain('/console/ops/audit')
   })
 })

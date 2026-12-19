@@ -393,6 +393,27 @@ export function getConsoleNavIcon(to: string): ReactNode {
         </svg>
       )
 
+    case '/console/ops/redemptions':
+      // 兑换码管理: ticket / voucher with a perforated stub
+      return (
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h11A1.5 1.5 0 0 1 17 7.5v1a2 2 0 0 0 0 4v1A1.5 1.5 0 0 1 15.5 15h-11A1.5 1.5 0 0 1 3 13.5v-1a2 2 0 0 0 0-4v-1Z" />
+          <path d="M9 7v.8M9 9.7v1M9 12.2v.8" />
+          <path d="M11.5 9.5h2.5M11.5 11.5h2.5" />
+        </svg>
+      )
+
+    case '/console/ops/audit':
+      // 审计日志: clipboard with a clock badge
+      return (
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="4" y="3.5" width="12" height="13" rx="1.5" />
+          <path d="M7.5 7.5h5M7.5 10.2h3.2" />
+          <circle cx="13" cy="13.2" r="2.7" />
+          <path d="M13 12v1.3l.9.6" />
+        </svg>
+      )
+
     default:
       return null
   }
