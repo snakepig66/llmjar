@@ -98,6 +98,15 @@ export function getConsoleNavIcon(to: string): ReactNode {
         </svg>
       )
 
+    case '/console/sc-shop':
+      // SC 商店: a coin marked with an S
+      return (
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="10" cy="10" r="7" />
+          <path d="M12.4 7.4H8.7a1.8 1.8 0 0 0 0 3.6h2.6a1.8 1.8 0 0 1 0 3.6H7.6" />
+        </svg>
+      )
+
     case '/console/records#sales':
       // 被调用记录: inbound calls (arrow into tray) — deliberately distinct
       // from the outbound 使用记录 document icon.
@@ -403,6 +412,17 @@ export function getConsoleNavIcon(to: string): ReactNode {
           <path d="M6.5 12v2.4a1 1 0 0 0 2 .3l.7-1.9" />
           <circle cx="15.5" cy="12.5" r="3" />
           <path d="M15.5 11v1.8l1.2.8" />
+        </svg>
+      )
+
+    case '/console/ops/sc-shop':
+      // SC 商店运营: a shopping bag with a coin badge
+      return (
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M4 7.5h12l-1 9H5l-1-9Z" />
+          <path d="M7.2 7.5a2.8 2.8 0 0 1 5.6 0" />
+          <circle cx="10" cy="12" r="2.2" />
+          <path d="M10.8 10.9h-1.3a.7.7 0 0 0 0 1.4h1a.7.7 0 0 1 0 1.4H9.2" />
         </svg>
       )
 

@@ -22,6 +22,7 @@ describe('console navigation', () => {
     expect(labels(groups)).toContain('使用记录')
     expect(labels(groups)).toContain('我的评价')
     expect(labels(groups)).toContain('我的广告')
+    expect(labels(groups)).toContain('SC 商店')
     expect(labels(groups)).toContain('Playground')
     expect(labels(groups)).toContain('钱包')
     expect(labels(groups)).toContain('分享渠道')
@@ -102,6 +103,7 @@ describe('console navigation', () => {
       '系统公告',
       '侧栏广告',
       '广告租位',
+      'SC 商店',
       '团体工具',
       '系统设置',
       '任务插件',
@@ -119,6 +121,7 @@ describe('console navigation', () => {
     expect(ops?.items.map((item) => item.to)).toContain('/console/ops/notices')
     expect(ops?.items.map((item) => item.to)).toContain('/console/ops/sidebar-ads')
     expect(ops?.items.map((item) => item.to)).toContain('/console/ops/ad-slots')
+    expect(ops?.items.map((item) => item.to)).toContain('/console/ops/sc-shop')
     expect(ops?.items.map((item) => item.to)).toContain('/console/ops/subscriptions')
     expect(ops?.items.map((item) => item.to)).toContain('/console/ops/oauth-providers')
     expect(ops?.items.map((item) => item.to)).toContain('/console/ops/orders')

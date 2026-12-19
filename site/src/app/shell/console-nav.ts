@@ -38,6 +38,7 @@ export function consoleGroups({
         { to: '/console/records', label: nav.records },
         { to: '/console/reviews', label: nav.reviews },
         { to: '/console/ads', label: nav.ads },
+        { to: '/console/sc-shop', label: nav.scShop },
         { to: '/playground', label: copy.nav.playground },
       ],
     },
@@ -97,6 +98,10 @@ export function consoleGroups({
                     {
                       to: '/console/ops/ad-slots',
                       label: copy.pages.adminCommon.nav.adSlots,
+                    },
+                    {
+                      to: '/console/ops/sc-shop',
+                      label: copy.pages.adminCommon.nav.scShop,
                     },
                     { to: '/console/ops/tools', label: '团体工具' },
                     { to: '/console/ops/settings', label: '系统设置' },

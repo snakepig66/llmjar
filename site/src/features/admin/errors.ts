@@ -19,6 +19,8 @@ const ledgerErrors = copy.pages.adminSiteLedger.errors
 const sidebarAdsErrors = copy.pages.adminSidebarAds.errors
 const adSlotErrors = copy.pages.adminAdSlots.errors
 const adSlotConfigValidation = copy.pages.adminAdSlots.config.validation
+const scErrors = copy.pages.adminScShop.errors
+const scConfigValidation = copy.pages.adminScShop.reviewConfig.validation
 const CJK = /[\u4e00-\u9fff]/
 
 function match(raw: string, needles: string[]): boolean {
@@ -30,6 +32,7 @@ export function adminErrorMessage(error: unknown): string {
   const apiError = error instanceof ApiError ? error : null
   const raw = apiError?.message ?? (error instanceof Error ? error.message : '')
   if (raw && CJK.test(raw)) return raw
+  const normalized = raw.trim().toLowerCase()
 
   if (match(raw, ['root privileges', 'root auth'])) return errors.forbidden
   if (
@@ -187,6 +190,84 @@ export function adminErrorMessage(error: unknown): string {
     ])
   ) {
     return adSlotErrors.actionFailed
+  }
+  if (match(raw, ['failed to load sc shop items'])) return scErrors.loadItems
+  if (match(raw, ['failed to load sc shop orders'])) return scErrors.loadOrders
+  if (match(raw, ['failed to load review reward config'])) {
+    return scErrors.loadReviewConfig
+  }
+  if (match(raw, ['sc shop item has pending orders'])) {
+    return scErrors.itemHasPendingOrders
+  }
+  if (match(raw, ['sc shop item not found'])) return scErrors.itemNotFound
+  if (match(raw, ['invalid sc shop item id'])) return scErrors.invalidItemId
+  if (match(raw, ['invalid sc shop item payload'])) return scErrors.invalidItemPayload
+  // SC item name messages are shared with other resources through the generic
+  // `name` wording, so match them exactly instead of by substring.
+  if (normalized === 'name is required') return scErrors.nameRequired
+  if (normalized === 'name must not exceed 100 characters') return scErrors.nameTooLong
+  if (match(raw, ['description must not exceed 500 characters'])) {
+    return scErrors.descriptionTooLong
+  }
+  if (match(raw, ['price_sc must be between'])) return scErrors.priceRange
+  if (match(raw, ['stock must be between -1 and 1000000000'])) return scErrors.stockRange
+  if (match(raw, ['sort_order must be between 0 and 1000000'])) {
+    return scErrors.sortOrderRange
+  }
+  if (match(raw, ['image_url must be an http(s) url or a site-relative path'])) {
+    return scErrors.imageUrlInvalid
+  }
+  if (match(raw, ['image_url must not exceed 500 characters'])) {
+    return scErrors.imageUrlTooLong
+  }
+  if (match(raw, ['failed to save sc shop item'])) return scErrors.saveItemFailed
+  if (match(raw, ['failed to delete sc shop item'])) return scErrors.deleteItemFailed
+  if (match(raw, ['invalid sc order status'])) return scErrors.invalidOrderStatus
+  if (match(raw, ['invalid sc shop order payload'])) return scErrors.invalidOrderPayload
+  if (match(raw, ['invalid sc shop order id'])) return scErrors.invalidOrderId
+  if (match(raw, ['sc shop order not found'])) return scErrors.orderNotFound
+  if (match(raw, ['only pending sc orders can be fulfilled'])) {
+    return scErrors.notPendingFulfill
+  }
+  if (match(raw, ['only pending sc orders can be cancelled'])) {
+    return scErrors.notPendingCancel
+  }
+  if (match(raw, ['sc shop order has already been refunded'])) {
+    return scErrors.refundAlreadyApplied
+  }
+  if (match(raw, ['failed to fulfill sc shop order'])) return scErrors.fulfillFailed
+  if (match(raw, ['failed to cancel sc shop order'])) return scErrors.cancelFailed
+  if (match(raw, ['failed to process sc request'])) return scErrors.actionFailed
+  if (match(raw, ['user not found'])) return scErrors.userNotFound
+  if (match(raw, ['invalid sc adjustment payload'])) return scErrors.invalidAdjustPayload
+  if (match(raw, ['user_id must be a positive integer'])) return scErrors.userIdInvalid
+  if (match(raw, ['delta must not be zero'])) return scErrors.deltaZero
+  if (match(raw, ['delta is out of range'])) return scErrors.deltaRange
+  if (match(raw, ['reason must not exceed'])) return scErrors.reasonTooLong
+  if (match(raw, ['insufficient sc balance'])) return scErrors.insufficientBalance
+  if (match(raw, ['sc balance limit exceeded'])) return scErrors.balanceLimit
+  if (match(raw, ['failed to adjust sc balance'])) return scErrors.adjustFailed
+  if (match(raw, ['invalid review reward config payload'])) {
+    return scErrors.invalidReviewConfig
+  }
+  if (
+    match(raw, [
+      'daily_reviews_per_channel must not be negative',
+      'daily_reviews_per_channel must not exceed',
+    ])
+  ) {
+    return scConfigValidation.dailyInvalid
+  }
+  if (
+    match(raw, [
+      'sc_review_reward must not be negative',
+      'sc_review_reward must not exceed',
+    ])
+  ) {
+    return scConfigValidation.rewardInvalid
+  }
+  if (match(raw, ['failed to save review reward config'])) {
+    return scErrors.saveReviewConfigFailed
   }
   if (
     match(raw, [
