@@ -1631,3 +1631,63 @@ T+7（已按 T+7 实现）；流式截断不收费（已实现）；改倍率不
 ### 第二十六批门禁
 - `go build ./...` ✅；`go vet ./...` ✅；三方言日志聚合矩阵 ✅；controller/model/router/middleware 目标集 ✅。
 - `cd site && bun run typecheck && bun run test && bun run build` ✅（1437 tests）。
+
+---
+
+## ShareLLM 全量对齐 · 第二十七批（2026-12-19）
+
+### 成长等级与成长值（task-52）
+- 新增表 `mp_growth_tiers`（level unique、name、min_growth、benefits、时间戳）；注册 AutoMigrate；表空时幂等写入默认 5 档（Lv.1..Lv.5，min_growth 0/100/500/2000/10000，benefits 空串；不覆盖运营修改）。
+- 成长值口径：仅本人 `TopUp.status='success'` 的 `money`（decimal 精确转分）；每笔 `growth=floor(money_cents/100)`（每满 ¥1 = 1 成长值，单笔不足 ¥1 不计；不跨单合并）；总成长=各笔之和；以 TopUp 为事实源，无独立 ledger。
+- API：
+  - `GET /api/growth/tiers`（UserAuth，PAT `wallet:read`）→ `{tiers:[...]}` 按 level 升序；
+  - `GET /api/user/growth` → `{growth, tier|null, next_tier|null, progress:{current,span,remaining,to_next,percent}}`（tier=min_growth<=growth 最高档；最高档 percent=100；无 tier/next 为 0）；
+  - `GET /api/user/growth/history?page=&page_size=`（兼容 p，上限 100）→ PageInfo items `{id,trade_no,money_cents,growth,created_at}`，仅本人 success TopUp，按 create_time DESC,id DESC；
+  - `PUT /api/growth/tiers`（RootAuth，PAT `option:write`）：1..20 档；level 1..99 严格升序唯一；首档 min_growth=0、后续严格递增且 0..1e12；name 1..50；benefits ≤500；事务内删多余档/就地更新/新增；审计 `growth.tiers.update`（仅 count/levels，不含权益全文）。
+- 三方言实测 SQLite 3.50.4 / MySQL 8.0.46 / PostgreSQL 16.16（临时 Docker 清理）：`TestGrowth*`（种子幂等/不覆盖、24 类非法、PUT 替换/审计、成长值与进度边界 0/99/100/250.50/500/2000/10000/12345.67、history 分页、权限/PAT、迁移 fresh/upgrade 两次与旧数据保留）全部通过（32.6s）；`go build ./...`、`go vet` 目标通过。
+- 遗留：本批仅等级/成长值/权益说明配置；benefits 仅展示，不自动发放免费模型窗口/勋章/奖章；无 growth ledger；未跑 controller 全量套件（按收尾指令只跑目标集）。
+
+### 成长与权益页及等级配置页（task-53）
+- 用户 `/console/growth`（登录可见；资金组；`console.tsx` scopeGroups 让买家/分享者资金组可见）：当前成长值/等级/下一档进度（progress 字段、最高档提示、无 tier 处理）、等级阶梯（level/name/min_growth/benefits，当前档标注，benefits 空显示未配置说明，不虚构权益）、成长记录分页（充值单/金额/成长值/时间）、说明成长值来源与链接钱包充值；明确告知不含免费模型窗口/荣誉勋章。
+- 运营 `/console/ops/growth-tiers`（root-only；ops 导航）：档位列表增删/编辑（level、name、min_growth、benefits），前端校验与后端一致（1..20、level 1..99 唯一升序、首档 0、min_growth 严格递增 0..1e12、name 1..50、benefits ≤500）；保存 `PUT /api/growth/tiers`、错误中文化、成功 toast+刷新；说明等级按成长值自动匹配、不自动发放额外权益。
+- 新增 40 例左右测试（用户页 8 项、运营 UI 11 项、校验 13 项、错误 2 项、root 守卫 2 项等）；site 全量 191 文件 / 1473 测试通过；typecheck/build 通过（最后修复 `name at index` 与发票错误映射冲突后已复跑全量 test + build 成功）。
+- 备注：两个未使用文案 key 保留（`adminGrowth.emptyRowLevel`、`consoleGrowth.overview.nextRemaining`）；管理端 `name at index N...` 统一映射为等级名称错误；未做真实浏览器视觉验收。
+
+### 第二十七批门禁
+- `go build ./...` ✅；`go vet ./model ./controller ./router ./middleware` ✅；三方言成长矩阵 ✅；router growth scope ✅。
+- `cd site && bun run typecheck && bun run test && bun run build` ✅（1473 tests）。
+
+---
+
+## 暂停点与后续待办（2026-12-19 当前工作树提交）
+
+当前分支 `feature/sharellm-parity` 已累计提交 27 批对齐工作；本批提交后按用户要求暂停，下次继续。剩余未对齐的大项（建议按此顺序推进）：
+
+### 1) 成长/权益深化
+- 免费模型窗口（5 小时/周窗口）与计费联动：需先明确免费模型/平台补贴口径，改动 marketplace 预冻结/结算与窗口配额；当前仅有等级与成长值（来自成功充值）。
+- 荣誉/勋章、奖章商店（SC 支付/履约/发货）、成长值来源扩展与管理员调整（`/api/user/growth/adjust`）、自动转换（`auto-convert`）、窗口重置/续期/加成（`free-benefit/reset|renew-quote|renew`）等。
+
+### 2) 渠道靓号（Vanity Numbers）
+- 7 档定价 option（`vanity_setting.*_price_sc`）、号码模式识别（豹子/顺子/ABAB/回文/谐音/整百等）、SC 购买扣款/占用、绑定卖家渠道/展示到调用方与公开页、我的靓号页、运营配置页；需先定“渠道编号”在当前 listing/vendor 模型中的落点。
+
+### 3) 卖家/分享者侧剩余
+- Codex/Claude/Gemini/Grok/Antigravity 等 OAuth 凭据接入（当前仅 WorkBuddy OAuth + API Key/多 Key 分组；Codex 仅有渠道级 refresh 代码，未接入 marketplace 供给）。
+- 共享看板/账号广场（Account Square）/共享钱包/诚信保证金（Fidelity Deposit）/证书池公开页（当前 trust pool 仅运营侧）；多 Key 凭据的独立增删/覆写/测活页面（当前 listing 分组 + 编辑键）。
+- Chat Presets（ShareLLM 为可配置聊天客户端预设）、Route Center（Key 路由池/权重/模型映射）、Site Smart GM 增强。
+
+### 4) 视频/其他网关协议
+- 视频生成（ShareLLM 按分辨率/秒计价；当前仅图片/音频按次、文本/嵌入/重排/Gemini/Responses/Messages）；如要支持需扩展按秒/分辨率计费与异步任务查询/回调。
+- 独立 `/v1/tools/search` / `/v1/tools/fetch` 市场按次端点（当前仅模型内置 search/fetch 工具费，DeepSeek 独立工具 API 尚未接入 marketplace 模型池与验真）。
+- 模型目录扩充（当前 22 个标准模型/5 官方渠道；目标对齐 ShareLLM 155+ 模型与 24 厂商，需补官方价目与渠道模型映射，避免臆造价格）。
+
+### 5) 运营后台剩余
+- Growth Tiers 已做；Contributors（分享者/贡献者管理）、Proxies（代理池/渠道代理选择；当前渠道仅单 proxy URL）、Auto Router、WAF 外部同步（Cloudflare/RainYun；当前仅本地台账+本地 403 中间件）、系统通知/邮件通道管理、性能/磁盘缓存页等。
+
+### 6) 认证/安全与国际化
+- Telegram/QQ 机器人（当前仅 Telegram 登录/绑定相关）；邮箱策略前端提示与更多登录方式；站点多语言（site 当前仅中文 copy，ShareLLM 有 i18n 切换；需先建 i18n 基础设施再逐步翻译）。
+
+### 7) 已知工程遗留（与本批无关但记录）
+- `site` 无 lint 脚本（仅 typecheck/vitest/build）；部分测试存在并行负载下偶发（如 `new.test.tsx`、`site-ledger-page.test.tsx` 秒数 00 时 datetime-local 归一化），单跑或重跑通过。
+- 三方言验证仅覆盖各批目标矩阵；根模块全量测试为 SQLite；ClickHouse 日志库未实机验证。
+- 管理员根路径 `/api/admin` 与 relay 被 WAF 本地中间件拦截（root 自封需换 IP/改库或等 OptionMap 重载）；Cloudflare 不同步。
+- 多实例下部分唯一性依赖进程内互斥（invoice_no、SC 等目标）；跨实例并发需后续加 DB 锁/唯一索引。
