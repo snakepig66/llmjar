@@ -1450,3 +1450,23 @@ T+7（已按 T+7 实现）；流式截断不收费（已实现）；改倍率不
 ### 第十七批门禁
 - `go build ./...` ✅；`go vet ./...` ✅；三方言 SC/review 矩阵 ✅；marketplace/controller/model/router/middleware 全量 SQLite ✅。
 - `cd site && bun run typecheck && bun run test && bun run build` ✅（973 tests）。
+
+---
+
+## ShareLLM 全量对齐 · 第十八批（2026-12-19）
+
+### SC 删除差评与评价移除配置（task-37）
+- 配置 option `channel_review.config`：`{sc_remove_bad_cost:int, bad_rating_threshold:int}`，默认 `{0,3}`（cost 0 关闭；threshold 0..5，缺省 3）；`GET/PUT /api/channel-review/config`（RootAuth；PAT `option:read/write`；PUT 严格校验、写 DB+OptionMap、审计仅 key）；读取侧对损坏/越界值逐字段归一。
+- `POST /api/channel-review/reviews/:id/remove-sc`（UserAuth；PAT `wallet:write`）：评价存在且 callers=卖家（非卖家/不存在统一 404 不泄露存在性）、非自评（400）、仅差评 rating<=threshold（400）、已隐藏/重复 409、成本未启用 400、余额不足 402 `code:insufficient_sc`；单事务锁评价行→锁 SC 账户→ledger `review_remove/review:<id>` 唯一 ref→条件扣款→条件隐藏 `status=hidden WHERE status='visible'`；任一失败整体回滚；返回 `{review,balance,cost}`（卖家视图匿名码，无买家身份）；审计 `channel_review.remove_sc`（review/listing/cost/balance_after，不含买家）。
+- 测试：配置 9 类非法/边界、权限、审计、阈值边界（2/3 星可、4/5 不可、阈值调 5 后可）、非卖家/自评/已隐藏/余额不足、并发 4 次仅 1 次成功 1 次扣款、隐藏失败回滚与重试、评分聚合/公开/卖家/管理可见性回归；SQLite/MySQL 8.0.46/PostgreSQL 16.16 目标集通过（临时 Docker 清理）；`go test ./marketplace -count=1`（137.7s）、controller/router/middleware 全量 SQLite 通过；build/vet/staticcheck/lint 通过。
+- 遗留：未加 hidden_by/hidden_reason 列（仅 status=hidden；原因记录在 SC ledger 与审计）；一评价仅可 SC 移除一次（ledger ref 唯一，运营重新 show 后再移除 409 不二次扣款）；`MP_ENABLED=false` 时移除接口 500（配置接口正常）；SQLite 多连接并发失败方可能 SQLITE_BUSY 500（MySQL/PG 行锁下为 409）；审计新 action 待前端中文映射；未加 RequireActiveSeller。
+
+### SC 商店、账户流水与运营配置页（task-36）
+- 用户 `/console/sc-shop`（登录可见；导航“使用→SC 商店”）：SC 余额/流水笔数，商品区（仅 enabled；stock -1 不限/0 售罄/正数剩余；安全图片 URL 失败隐藏；售罄/下架禁用购买），购买弹窗（数量 1..100、整数总价、余额/库存/上架校验、`insufficient_sc` 中文+获取提示链接、`insufficient_stock` 等映射；成功刷新所有 sc 查询），我的订单（状态筛选/分页/中文状态/数量与金额/备注/时间），SC 流水（分页、delta 正负着色、reason 中文映射、ref/note/时间）。
+- 运营 `/console/ops/sc-shop`（root-only，ops 导航）：商品列表/新建/编辑/删除（字段校验与后端一致、pending 订单 409 中文）、订单列表/筛选/分页 + fulfill/cancel（可选备注 ≤500、cancel 退款恢复库存提示、失败内联错误）、评价奖励配置 `GET/PUT /api/growth/review-config`（0..1e6、日限口径说明、0 关闭）、管理员 SC 调整（user_id/delta 非 0/原因 ≤500、余额不足/上限/用户不存在中文映射、成功显示调整后余额）。
+- 新增 90 例测试；site 全量 151 文件 / 1065 测试通过；typecheck/build 通过。
+- 备注：站点暂无独立 Growth 页，SC 获取提示链接 `/console/reviews`；后端 `note must not exceed 500 characters` 与账本共用文案；前端为 mock fetch 契约测试，真实接口/三方言由后端覆盖。
+
+### 第十八批门禁
+- `go build ./...` ✅；`go vet ./...` ✅；staticcheck/lint ✅；三方言 SC/channel-review 目标集 ✅；marketplace 全量 SQLite ✅。
+- `cd site && bun run typecheck && bun run test && bun run build` ✅（1065 tests）。
