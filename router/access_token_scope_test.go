@@ -352,6 +352,21 @@ func TestApplicationAccessTokenScopes(t *testing.T) {
 	}
 }
 
+func TestLogAnalyticsAccessTokenScopes(t *testing.T) {
+	expected := map[string]string{
+		"GET /api/log/self/analytics": "usage:read",
+		"GET /api/log/self/stat":      "usage:read",
+		"GET /api/log/self":           "usage:read",
+		"GET /api/log/self/export":    "usage:read",
+	}
+	for key, scope := range expected {
+		rule, ok := middleware.AccessTokenRouteRule(key)
+		require.True(t, ok, "log route %s has no access token rule", key)
+		assert.Equal(t, "scope", rule.Kind(), key)
+		assert.Equal(t, scope, rule.Scope(), key)
+	}
+}
+
 func TestAccessTokenVerificationScopesAreAllListed(t *testing.T) {
 	files, err := filepath.Glob("../service/*.go")
 	require.NoError(t, err)
