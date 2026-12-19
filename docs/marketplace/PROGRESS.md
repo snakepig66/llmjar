@@ -1470,3 +1470,19 @@ T+7（已按 T+7 实现）；流式截断不收费（已实现）；改倍率不
 ### 第十八批门禁
 - `go build ./...` ✅；`go vet ./...` ✅；staticcheck/lint ✅；三方言 SC/channel-review 目标集 ✅；marketplace 全量 SQLite ✅。
 - `cd site && bun run typecheck && bun run test && bun run build` ✅（1065 tests）。
+
+---
+
+## ShareLLM 全量对齐 · 第十九批（2026-12-19）
+
+### 市场音频（Speech/Transcriptions）按次计费（task-38）
+- 协议：`POST /v1/audio/speech`（JSON）、`POST /v1/audio/transcriptions`、`POST /v1/audio/translations`（multipart）；新增 endpoint kinds 与固定上游路径；仅 OpenAI adaptor 且非 WorkBuddy 渠道参与选路（DeepSeek/仅 Anthropic base 503）；重试换家继承 pin 的 per-call 单价与首冻结时刻。
+- 按次计价：每成功请求 1 call，`ceil(1 × ModelPool.PerCallPriceMicro × 有效倍率 × 系数 / 1e6)`，`OfficialCost=1×单价`，`Tier=TierFlat`、`PriceVersion=0`；缺 per-call 价 400 不回退 token 价；`QuoteInput` 新增 `CallCount`，原图片 `ImageCount` 字段/行为不变。
+- 预冻结/结算：`PrepareBilling` 走 `prepareAudioBilling`（不估算 token/max_tokens/stream_options/passthrough）；`PostAudioConsumeQuota` 加 MP-HOOK：marketplace 时用 `SettleRelay` 的微元 quota 并跳过原音频 token 价、不再因 totalTokens=0 清零；`SettleBilling` 使用同一 quota；`AudioHelper`/OpenAI audio handler 报告响应是否可用（空 body/非音频 2xx/空转写文本判失败退款）；不统计 server tools；`mp_requests.endpoint` 记录音频类型、新增 `call_count` hop（无 schema 变更）；音频 token 仅作展示；账本 `tool_debit` 承载按次费并三方对平。
+- 验真/指纹/巡检：新 `marketplace/audio_probe.go` + 内嵌 1s JFK WAV fixture（go:embed）；探针先 speech（2xx+audio/*+非空+可解析容器），400/404/405/415/422/501 或 2xx 非音频时回退 transcription multipart（2xx+非空 JSON text）；401/402/403/429/5xx 不回退；结果写 `audio_mode=speech|transcription`；指纹同输入比较模式/格式/非空结构与可选 usage（5%/≤3），模式/格式不一致/单边 usage/空数据/失败 fail-closed；巡检、健康探活/恢复、卖家新增模型、custom ping、dry-run、header 策略均按能力分流（headers 复用能力探针，speech/ASR 回退均带 candidate headers）。
+- 可售：`PerCallPriceMicro>0` 音频模型可进入 seller catalogue/listing；纯音频/按次音频走 audio 探针，token 计价的 text+audio 聊天模型仍走 chat 探针。
+- 测试：新增 `marketplace/audio_relay_test.go`（speech 按次、n/chat 字段无关、transcriptions/translations、倍率/系数/模型倍率、余额不足、缺价、500 换家退款、空响应退款、key 不回显、账本对平、不支持渠道 503）并扩展 verify/jobs/model_health/headers/custom_channel/quote/seller_models/relay_integration 测试；`go test ./marketplace/... ./relay/... ./service/... -count=1` 全通过（marketplace 184.1s）；build/vet 通过。
+- 遗留：ASR 依赖真实语音 fixture（个别上游要求不同采样/更长音频会 fail-closed）；TTS 指纹为结构级非水印级；ASR 不比较转写字面一致；音频模式未缓存（每次先 speech 再按需回退）；TTS SSE 裸 EOF 按截断退款（fail-closed）；纯音频模型若仅配 token 价（PerCallPriceMicro=0）音频请求 400 不回退 token 扣费；前端文档/UI 待下一批。
+
+### 第十九批门禁
+- `go build ./...` ✅；`go vet ./marketplace/... ./relay/... ./service/...` ✅；`go test ./marketplace/... ./relay/... ./service/... -count=1` ✅。
