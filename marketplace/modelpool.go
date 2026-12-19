@@ -1086,6 +1086,13 @@ func (b ChannelEndpointBases) ServesEndpoint(kind relayconstant.EndpointKind) bo
 	// an Anthropic base cannot serve them.
 	case relayconstant.EndpointOpenAIImageGeneration, relayconstant.EndpointOpenAIImageEdit:
 		return strings.TrimSpace(b.ChatBase()) != ""
+	// MP-HOOK: audio speech/transcription/translation use the channel's
+	// OpenAI-compatible base with a fixed audio path; an Anthropic-only base
+	// cannot serve them.
+	case relayconstant.EndpointOpenAIAudioSpeech,
+		relayconstant.EndpointOpenAIAudioTranscription,
+		relayconstant.EndpointOpenAIAudioTranslation:
+		return strings.TrimSpace(b.ChatBase()) != ""
 	case relayconstant.EndpointAnthropicMessages:
 		return strings.TrimSpace(b.MessagesBase()) != ""
 	case relayconstant.EndpointGeminiGenerateContent:

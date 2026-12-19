@@ -410,6 +410,7 @@ func patrolOneListingWithClient(db *gorm.DB, limiter *VerifyLimiter, client *htt
 			out, _ := probeModelByCapability(ctx, client, db, l, base, m, mr.UpstreamModel, apiKey)
 			mr.OK, mr.PromptCacheSupport, mr.LatencyMs, mr.FailReason =
 				out.OK, out.PromptCache, out.LatencyMs, out.FailReason
+			mr.AudioMode = out.AudioMode
 		}
 		if mr.OK {
 			passed++

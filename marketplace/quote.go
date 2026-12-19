@@ -49,6 +49,13 @@ type QuoteInput struct {
 	// rounded up exactly once in big.Int. Token and tool counts are not billed
 	// on this path. ImageCount == 0 keeps the token/tool pricing unchanged.
 	ImageCount int64
+	// CallCount > 0 selects generic per-call pricing (audio speech and
+	// transcription are billed once per successful request): the charge is
+	// CallCount × the model's per-call price × multiplier × coefficient,
+	// rounded up exactly once in big.Int. ImageCount and CallCount are
+	// mutually exclusive; the image path keeps its ImageCount behavior
+	// byte-for-byte unchanged.
+	CallCount int64
 	// PerCallPriceMicro overrides the model-pool per-call unit price when > 0.
 	// The pre-freeze pins the unit here so a settlement re-quote charges the
 	// price that was frozen even if an operator edits the model pool mid-request.
@@ -74,6 +81,9 @@ type QuoteResult struct {
 	// token/tool quotes). The record's ToolDebit carries the per-call charge.
 	PerCallPriceMicro int64
 	ImageCount        int64
+	// CallCount is set on generic per-call quotes (audio); ImageCount stays 0
+	// and ToolDebit carries the per-call charge, matching the image path.
+	CallCount int64
 }
 
 // Quote prices one request at instant in.At (§3.2–§3.4):
@@ -120,6 +130,12 @@ func quoteWithMultiplier(db *gorm.DB, cal *Calendar, in QuoteInput, multiplier i
 	if in.ImageCount < 0 || in.ImageCount > dto.MaxImageN {
 		return QuoteResult{}, fmt.Errorf("marketplace: image count %d out of range 1..%d", in.ImageCount, dto.MaxImageN)
 	}
+	if in.CallCount < 0 || in.CallCount > dto.MaxImageN {
+		return QuoteResult{}, fmt.Errorf("marketplace: call count %d out of range 1..%d", in.CallCount, dto.MaxImageN)
+	}
+	if in.ImageCount > 0 && in.CallCount > 0 {
+		return QuoteResult{}, fmt.Errorf("%w: image count and call count are mutually exclusive", ErrMoneyNegative)
+	}
 	origin := in.OriginVendor
 	if origin == "" {
 		origin = in.Vendor
@@ -128,8 +144,8 @@ func quoteWithMultiplier(db *gorm.DB, cal *Calendar, in QuoteInput, multiplier i
 	if coefficient <= 0 {
 		coefficient = 1000
 	}
-	if in.ImageCount > 0 {
-		return quoteImagePerCall(db, in, multiplier, origin, coefficient)
+	if in.ImageCount > 0 || in.CallCount > 0 {
+		return quotePerCall(db, in, multiplier, origin, coefficient)
 	}
 	pb, err := PriceAt(db, in.Model, origin, cal.TierAt(in.At), in.At)
 	if err != nil {
@@ -204,7 +220,8 @@ func quoteWithMultiplier(db *gorm.DB, cal *Calendar, in QuoteInput, multiplier i
 	}, nil
 }
 
-// quoteImagePerCall prices one per-call image request: the billable image
+// quotePerCall prices one per-call request (image generation/editing with
+// ImageCount, or audio speech/transcription with CallCount): the billable
 // count times the model pool's official per-call price, scaled by the effective
 // multiplier and the channel coefficient, rounded up exactly once:
 //
@@ -215,7 +232,11 @@ func quoteWithMultiplier(db *gorm.DB, cal *Calendar, in QuoteInput, multiplier i
 // dto.MaxImageN and unit/mult/coefficient by their validation, so the only
 // failure mode is an amount that cannot be represented in int64. The token
 // price book is never consulted on this path.
-func quoteImagePerCall(db *gorm.DB, in QuoteInput, multiplier int64, origin string, coefficient int64) (QuoteResult, error) {
+func quotePerCall(db *gorm.DB, in QuoteInput, multiplier int64, origin string, coefficient int64) (QuoteResult, error) {
+	count := in.CallCount
+	if in.ImageCount > 0 {
+		count = in.ImageCount
+	}
 	unit := in.PerCallPriceMicro
 	if unit <= 0 {
 		pool, ok := ModelPoolByName(db, in.Model)
@@ -224,7 +245,7 @@ func quoteImagePerCall(db *gorm.DB, in QuoteInput, multiplier int64, origin stri
 		}
 		unit = pool.PerCallPriceMicro
 	}
-	official := new(big.Int).Mul(big.NewInt(in.ImageCount), big.NewInt(unit))
+	official := new(big.Int).Mul(big.NewInt(count), big.NewInt(unit))
 	scaled := new(big.Int).Mul(official, big.NewInt(multiplier))
 	scaled.Mul(scaled, big.NewInt(coefficient))
 	q, r := new(big.Int).QuoRem(scaled, big.NewInt(1000*1000), new(big.Int))
@@ -235,7 +256,7 @@ func quoteImagePerCall(db *gorm.DB, in QuoteInput, multiplier int64, origin stri
 		return QuoteResult{}, ErrMoneyOverflow
 	}
 	debit := Micro(q.Int64())
-	return QuoteResult{
+	res := QuoteResult{
 		Model:                in.Model,
 		Vendor:               in.Vendor,
 		OriginVendor:         origin,
@@ -248,8 +269,13 @@ func quoteImagePerCall(db *gorm.DB, in QuoteInput, multiplier int64, origin stri
 		TotalDebit:           debit,
 		OfficialCost:         Micro(official.Int64()),
 		PerCallPriceMicro:    unit,
-		ImageCount:           in.ImageCount,
-	}, nil
+	}
+	if in.ImageCount > 0 {
+		res.ImageCount = count
+	} else {
+		res.CallCount = count
+	}
+	return res, nil
 }
 
 // ceilScaledSum returns ceil((Σ countᵢ·priceᵢ) · mult / den) for non-negative

@@ -591,6 +591,9 @@ func newCapabilityPatrolFixture(t *testing.T, db *gorm.DB, model, capabilities, 
 	if capabilities == `["image"]` {
 		// Per-call image models are sellable without a token price book.
 		seedPerCallImageModel(t, db, model, SeedVendorDeepSeek, 2_000_000)
+	} else if capabilities == `["audio"]` {
+		// Per-call audio models are sellable without a token price book.
+		seedPerCallAudioModel(t, db, model, SeedVendorDeepSeek, 1_500_000)
 	} else {
 		seedCapabilityModel(t, db, model, SeedVendorDeepSeek, capabilities)
 	}
@@ -618,16 +621,19 @@ func newCapabilityPatrolFixture(t *testing.T, db *gorm.DB, model, capabilities, 
 // healthy input-only listing is not paused by a chat probe it cannot answer.
 func TestJobsPatrolCapabilityModels(t *testing.T) {
 	cases := []struct {
-		name       string
-		model      string
-		caps       string
-		embedCalls int32
-		rerankCall int32
-		imageCalls int32
+		name                    string
+		model                   string
+		caps                    string
+		embedCalls              int32
+		rerankCall              int32
+		imageCalls              int32
+		audioSpeechCalls        int32
+		audioTranscriptionCalls int32
 	}{
 		{name: "embedding", model: "embed-patrol", caps: `["embedding"]`, embedCalls: 1},
 		{name: "rerank", model: "rerank-patrol", caps: `["rerank"]`, rerankCall: 1},
 		{name: "image", model: "image-patrol", caps: `["image"]`, imageCalls: 1},
+		{name: "audio", model: "audio-patrol", caps: `["audio"]`, audioSpeechCalls: 1},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -649,6 +655,8 @@ func TestJobsPatrolCapabilityModels(t *testing.T) {
 			assert.Equal(t, tc.embedCalls, h.embeddingCalls.Load())
 			assert.Equal(t, tc.rerankCall, h.rerankCalls.Load())
 			assert.Equal(t, tc.imageCalls, h.imageCalls.Load())
+			assert.Equal(t, tc.audioSpeechCalls, h.audioSpeechCalls.Load())
+			assert.Equal(t, tc.audioTranscriptionCalls, h.audioTranscriptionCalls.Load())
 			assert.NotContains(t, probe.Detail, key, "§2.3: probe detail carries no key")
 		})
 	}
@@ -803,6 +811,31 @@ func TestJobsPatrolCapabilityFingerprint(t *testing.T) {
 		{
 			name: "image missing usage on one side", kind: modelProbeKindImage, model: "image-patrol-fp", caps: `["image"]`,
 			mutate:      func(h *capabilityFingerprintMock) { h.candidateNoUsage = true },
+			wantProbeOK: false, wantChecked: false, wantStatus: ListingPaused, wantStrikes: 0,
+		},
+		{
+			name: "audio TTS speech match", kind: modelProbeKindAudio, model: "audio-patrol-fp", caps: `["audio"]`,
+			mutate:      func(*capabilityFingerprintMock) {},
+			wantProbeOK: true, wantChecked: true, wantStatus: ListingLive, wantStrikes: 0,
+		},
+		{
+			name: "audio TTS format mismatch", kind: modelProbeKindAudio, model: "audio-patrol-fp", caps: `["audio"]`,
+			mutate:      func(h *capabilityFingerprintMock) { h.candidateAudioFormat = "wav" },
+			wantProbeOK: false, wantChecked: true, wantStatus: ListingLive, wantStrikes: 1,
+		},
+		{
+			name: "audio ASR transcription match", kind: modelProbeKindAudio, model: "audio-patrol-fp", caps: `["audio"]`,
+			mutate: func(h *capabilityFingerprintMock) {
+				h.officialStatus, h.candidateStatus = http.StatusNotFound, http.StatusNotFound
+			},
+			wantProbeOK: true, wantChecked: true, wantStatus: ListingLive, wantStrikes: 0,
+		},
+		{
+			name: "audio ASR usage on one side only", kind: modelProbeKindAudio, model: "audio-patrol-fp", caps: `["audio"]`,
+			mutate: func(h *capabilityFingerprintMock) {
+				h.officialStatus, h.candidateStatus = http.StatusNotFound, http.StatusNotFound
+				h.candidateTokens = 0
+			},
 			wantProbeOK: false, wantChecked: false, wantStatus: ListingPaused, wantStrikes: 0,
 		},
 	}

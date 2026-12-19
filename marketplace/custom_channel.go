@@ -32,8 +32,9 @@ package marketplace
 // /chat/completions either at the root or under /v1. The seller pastes
 // whichever base they have; validateCustomBaseURL strips a pasted endpoint
 // suffix (…/chat/completions, …/messages, …/responses, …/models,
-// …/images/generations, …/images/edits) and folds repeated /v1 segments. The
-// first successful verification then probes
+// …/images/generations, …/images/edits, …/audio/speech,
+// …/audio/transcriptions, …/audio/translations) and folds repeated /v1
+// segments. The first successful verification then probes
 // base+"/models" then base+"/v1/models" and rewrites the stored base to the
 // form that answers, with strip_v1_prefix on — the buyer's /v1 is then always
 // dropped and the upstream path is base + /chat/completions.
@@ -79,11 +80,13 @@ const MPAllowLoopbackBaseURLEnv = "MP_ALLOW_LOOPBACK_BASE_URL"
 
 // endpointSuffixes are the trailing API paths sellers paste along with a base
 // URL. They are removed so the stored base is the mount point, not one of its
-// endpoints. Image paths are included so an image-capable upstream pasted as
-// .../v1/images/generations normalizes like a chat or embedding base.
+// endpoints. Image and audio paths are included so an image- or audio-capable
+// upstream pasted as its full endpoint path normalizes like a chat or
+// embedding base.
 var endpointSuffixes = []string{
 	"/chat/completions", "/messages", "/responses", "/models",
 	"/images/generations", "/images/edits",
+	"/audio/speech", "/audio/transcriptions", "/audio/translations",
 }
 
 // validateCustomBaseURL normalizes and validates a seller-supplied upstream

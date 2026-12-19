@@ -830,6 +830,21 @@ func loadVerifiedChannels(db *gorm.DB, model string, endpointKind relayconstant.
 				continue
 			}
 		}
+		// MP-HOOK: audio speech/transcription/translation are implemented only
+		// by the OpenAI-compatible adaptor. DeepSeek and WorkBuddy cannot relay
+		// audio, so a channel that merely exposes an OpenAI chat base must not
+		// be selected for an audio endpoint.
+		if endpointKind == relayconstant.EndpointOpenAIAudioSpeech ||
+			endpointKind == relayconstant.EndpointOpenAIAudioTranscription ||
+			endpointKind == relayconstant.EndpointOpenAIAudioTranslation {
+			adaptor := strings.TrimSpace(ch.Adaptor)
+			if adaptor == "" {
+				adaptor = VendorAdaptorOpenAI
+			}
+			if adaptor != VendorAdaptorOpenAI || ch.Slug == VendorWorkBuddy {
+				continue
+			}
+		}
 		out[ch.Slug] = ch
 	}
 	return out

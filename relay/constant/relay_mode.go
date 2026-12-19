@@ -177,6 +177,13 @@ const (
 	// converted by the OpenAI-compatible channel adaptor, so its upstream is
 	// the OpenAI chat endpoint while the buyer keeps the Gemini protocol.
 	EndpointGeminiGenerateContent EndpointKind = "gemini_generate_content"
+	// MP-HOOK: OpenAI-compatible audio endpoints are per-call protocols with
+	// fixed upstream paths. Speech takes a JSON body; transcriptions and
+	// translations take multipart form data. They are appended here so every
+	// existing endpoint value stays unchanged.
+	EndpointOpenAIAudioSpeech        EndpointKind = "openai_audio_speech"
+	EndpointOpenAIAudioTranscription EndpointKind = "openai_audio_transcription"
+	EndpointOpenAIAudioTranslation   EndpointKind = "openai_audio_translation"
 )
 
 // EndpointPath returns the fixed path of an endpoint.
@@ -198,6 +205,12 @@ func EndpointPath(kind EndpointKind) string {
 		// MP-HOOK: Gemini generateContent is relayed through the
 		// OpenAI-compatible chat endpoint after protocol conversion.
 		return "/v1/chat/completions"
+	case EndpointOpenAIAudioSpeech:
+		return "/v1/audio/speech"
+	case EndpointOpenAIAudioTranscription:
+		return "/v1/audio/transcriptions"
+	case EndpointOpenAIAudioTranslation:
+		return "/v1/audio/translations"
 	default:
 		return "/v1/chat/completions"
 	}

@@ -5,10 +5,12 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"strings"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/logger"
+	"github.com/QuantumNous/new-api/marketplace"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/relaykit/dto"
@@ -37,7 +39,11 @@ func OpenaiTTSHandler(c *gin.Context, resp *http.Response, info *relaycommon.Rel
 	c.Writer.WriteHeader(resp.StatusCode)
 
 	if info.IsStream {
+		delivered := false
 		helper.StreamScannerHandler(c, resp, info, func(data string, sr *helper.StreamResult) {
+			if strings.TrimSpace(data) != "" {
+				delivered = true
+			}
 			if service.SundaySearch(data, "usage") {
 				var simpleResponse dto.SimpleResponse
 				if err := common.Unmarshal([]byte(data), &simpleResponse); err != nil {
@@ -53,10 +59,17 @@ func OpenaiTTSHandler(c *gin.Context, resp *http.Response, info *relaycommon.Rel
 				sr.Error(err)
 			}
 		})
+		// MP-HOOK: an audio stream that produced no payload is an empty
+		// response; the marketplace settles it as a failure and refunds.
+		marketplace.ObserveAudioResponse(c, delivered)
 	} else {
 		common.SetContextKey(c, constant.ContextKeyLocalCountTokens, true)
 		// 读取响应体到缓冲区
 		bodyBytes, err := io.ReadAll(resp.Body)
+		// MP-HOOK: a 2xx audio response with no usable audio bytes (empty body,
+		// or a JSON/text error body) is an empty response; the marketplace
+		// settlement treats it as a failed request and refunds.
+		marketplace.ObserveAudioResponse(c, err == nil && marketplace.AudioResponseUsable(resp.Header.Get("Content-Type"), bodyBytes))
 		if err != nil {
 			logger.LogError(c, common.LogText("failed to read TTS response body: %v", err))
 			c.Writer.WriteHeaderNow()
@@ -119,8 +132,13 @@ func OpenaiSTTHandler(c *gin.Context, resp *http.Response, info *relaycommon.Rel
 
 	responseBody, err := io.ReadAll(resp.Body)
 	if err != nil {
+		marketplace.ObserveAudioResponse(c, false)
 		return types.NewOpenAIError(err, types.ErrorCodeReadResponseBodyFailed, http.StatusInternalServerError), nil
 	}
+	// MP-HOOK: record whether the transcription response carried usable
+	// content. A 2xx with an empty body or an empty JSON `text` is an empty
+	// audio response for marketplace settlement.
+	marketplace.ObserveAudioResponse(c, audioSTTResponseUsable(responseBody, responseFormat))
 	// 写入新的 response body
 	service.IOCopyBytesGracefully(c, resp, responseBody)
 
@@ -145,4 +163,27 @@ func OpenaiSTTHandler(c *gin.Context, resp *http.Response, info *relaycommon.Rel
 	usage.CompletionTokens = 0
 	usage.TotalTokens = usage.PromptTokens + usage.CompletionTokens
 	return nil, usage
+}
+
+// audioSTTResponseUsable reports whether a transcription response carries
+// usable content. JSON response formats must decode to a non-empty `text`;
+// text-like formats (text/srt/vtt) only need a non-empty body. This is the
+// marketplace settlement's empty-response signal, not a validity gate on
+// non-marketplace relay traffic.
+func audioSTTResponseUsable(body []byte, responseFormat string) bool {
+	trimmed := bytes.TrimSpace(body)
+	if len(trimmed) == 0 {
+		return false
+	}
+	format := strings.ToLower(strings.TrimSpace(responseFormat))
+	if format == "" || format == "json" || format == "verbose_json" {
+		var payload struct {
+			Text string `json:"text"`
+		}
+		if err := common.Unmarshal(trimmed, &payload); err != nil {
+			return false
+		}
+		return strings.TrimSpace(payload.Text) != ""
+	}
+	return true
 }

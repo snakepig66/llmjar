@@ -192,6 +192,40 @@ func TestPerCallImageModelSellableAndListing(t *testing.T) {
 	assert.Contains(t, listing.Models, "gpt-image-sell")
 }
 
+// TestPerCallAudioModelSellableAndListing proves the shared seller catalogue
+// and listing validation accept a per-call audio model (capabilities ["audio"],
+// PerCallPriceMicro set, no token price book row), which is the sellable path
+// the OpenAI-adaptor audio relay relies on.
+func TestPerCallAudioModelSellableAndListing(t *testing.T) {
+	f := newSellerAPIFixture(t)
+	seedPerCallAudioModel(t, f.db, "gpt-audio-sell", SeedVendorDeepSeek, 1_500_000)
+
+	mp, ok := sellableModelPrice(f.db, "gpt-audio-sell", time.Now())
+	require.True(t, ok, "a per-call audio model is sellable without a token price book")
+	assert.Equal(t, int64(1_500_000), mp.PerCallPriceMicro)
+
+	pool := sellablePoolModels(f.db, time.Now())
+	var found *poolModelView
+	for i := range pool {
+		if pool[i].Model == "gpt-audio-sell" {
+			found = &pool[i]
+			break
+		}
+	}
+	require.NotNil(t, found, "the per-call audio model must be in the seller catalogue")
+	assert.EqualValues(t, 1_500_000, found.PerCallPriceMicro)
+
+	listing, err := CreateListing(f.db, CreateListingInput{
+		SellerID:        f.sellerID,
+		VendorID:        SeedVendorDeepSeek,
+		APIKey:          uniqueTestKey("sk-percall-audio-create"),
+		Models:          []string{"gpt-audio-sell"},
+		MultiplierMilli: 400,
+	})
+	require.NoError(t, err)
+	assert.Contains(t, listing.Models, "gpt-audio-sell")
+}
+
 // TestSellerModelsPerCallPricePreviewAndCap proves the per-call price preview
 // uses the same single-rounding Quote the image relay settles with (per-model
 // multiplier × channel coefficient, round up once), that effective_multiplier

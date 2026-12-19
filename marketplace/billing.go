@@ -730,7 +730,7 @@ func PreFreezeQuoteForListing(db *gorm.DB, cal *Calendar, listing Listing, model
 // coefficient, rounded up once by Quote. The returned QuoteResult pins the
 // per-call unit price so settlement re-quotes the price that was frozen.
 func PreFreezeImageQuoteForListing(db *gorm.DB, cal *Calendar, listing Listing, modelName string, imageCount int64, at time.Time) (QuoteResult, error) {
-	return preFreezeImageQuoteForListing(db, cal, listing, modelName, imageCount, 0, at)
+	return preFreezePerCallQuoteForListing(db, cal, listing, modelName, imageCount, 0, 0, at)
 }
 
 // preFreezeImageQuoteForListing is PreFreezeImageQuoteForListing with an
@@ -739,6 +739,31 @@ func PreFreezeImageQuoteForListing(db *gorm.DB, cal *Calendar, listing Listing, 
 // every retry hop) prices at one per-call price even if an operator edits the
 // model pool mid-request; 0 looks the price up from the pool.
 func preFreezeImageQuoteForListing(db *gorm.DB, cal *Calendar, listing Listing, modelName string, imageCount, perCallPriceMicro int64, at time.Time) (QuoteResult, error) {
+	return preFreezePerCallQuoteForListing(db, cal, listing, modelName, imageCount, 0, perCallPriceMicro, at)
+}
+
+// PreFreezeAudioQuoteForListing prices one per-call audio request for one
+// listing at the pricing instant at. Audio speech/transcription is billed once
+// per successful request from ModelPool.PerCallPriceMicro, never from token
+// usage. The returned QuoteResult pins the per-call unit price so settlement
+// re-quotes the price that was frozen.
+func PreFreezeAudioQuoteForListing(db *gorm.DB, cal *Calendar, listing Listing, modelName string, at time.Time) (QuoteResult, error) {
+	return preFreezePerCallQuoteForListing(db, cal, listing, modelName, 0, 1, 0, at)
+}
+
+// preFreezeAudioQuoteForListing is PreFreezeAudioQuoteForListing with an
+// explicit call count and an optional pinned per-call unit price, used by retry
+// re-quotes so the whole request chain keeps the unit frozen at the first
+// pre-freeze.
+func preFreezeAudioQuoteForListing(db *gorm.DB, cal *Calendar, listing Listing, modelName string, callCount, perCallPriceMicro int64, at time.Time) (QuoteResult, error) {
+	return preFreezePerCallQuoteForListing(db, cal, listing, modelName, 0, callCount, perCallPriceMicro, at)
+}
+
+// preFreezePerCallQuoteForListing is the shared per-call pre-freeze for one
+// listing: image requests pass imageCount, audio requests pass callCount, and
+// exactly one of the two is non-zero. Both use the same Quote function, model
+// pool unit, listing multiplier and channel coefficient.
+func preFreezePerCallQuoteForListing(db *gorm.DB, cal *Calendar, listing Listing, modelName string, imageCount, callCount, perCallPriceMicro int64, at time.Time) (QuoteResult, error) {
 	if listingModelDisabled(db, listing.ID, modelName) {
 		return QuoteResult{}, ErrModelDisabled
 	}
@@ -752,6 +777,7 @@ func preFreezeImageQuoteForListing(db *gorm.DB, cal *Calendar, listing Listing, 
 		ModelMultiplierMilli: listingMultiplier(db, listing, modelName),
 		At:                   at,
 		ImageCount:           imageCount,
+		CallCount:            callCount,
 		PerCallPriceMicro:    perCallPriceMicro,
 	})
 }

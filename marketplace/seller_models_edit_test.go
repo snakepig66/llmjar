@@ -167,3 +167,34 @@ func TestAddListingImageModelUsesCapabilityProbe(t *testing.T) {
 	assert.Equal(t, int32(1), h.imageCalls.Load())
 	assert.Zero(t, h.chatCalls.Load())
 }
+
+// TestAddListingAudioModelUsesCapabilityProbe proves a per-call audio model
+// (no token price book) can be added to an existing listing and is verified on
+// the audio speech endpoint: the model becomes routable only after the audio
+// probe passes, and chat is never called.
+func TestAddListingAudioModelUsesCapabilityProbe(t *testing.T) {
+	db := newListingTestDB(t)
+	seedPerCallAudioModel(t, db, "audio-added", SeedVendorDeepSeek, 1_500_000)
+	l := createTestListing(t, db, 7007, uniqueTestKey("sk-add-audio"))
+	added, err := AddListingModels(db, l.ID, 7007, []sellerModelConfig{{Model: "audio-added"}}, time.Now())
+	require.NoError(t, err)
+	require.Equal(t, []string{"audio-added"}, added)
+
+	h := &capabilityMock{models: []string{"audio-added"}, chatStatus: http.StatusNotFound}
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	target, err := url.Parse(srv.URL)
+	require.NoError(t, err)
+	restore := setSellerVerifyClientForTest(&http.Client{Transport: rewriteTransport{target: target}})
+	defer restore()
+
+	verifyAddedListingModels(db, l.ID, []string{"audio-added"})
+
+	var row ListingModel
+	require.NoError(t, db.Where("listing_id = ? AND model = ?", l.ID, "audio-added").Take(&row).Error)
+	assert.True(t, row.Enabled, "a verified audio model becomes routable")
+	assert.Empty(t, row.VerifyState)
+	assert.Equal(t, int32(1), h.audioSpeechCalls.Load())
+	assert.Zero(t, h.audioTranscriptionCalls.Load())
+	assert.Zero(t, h.chatCalls.Load())
+}

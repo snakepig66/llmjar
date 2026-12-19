@@ -10,6 +10,7 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/logger"
+	"github.com/QuantumNous/new-api/marketplace"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
@@ -314,6 +315,11 @@ func CalcOpenRouterCacheCreateTokens(usage dto.Usage, priceData types.PriceData)
 }
 
 func PostAudioConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, usage *dto.Usage, extraContent []*common.Message) {
+	// MP-HOOK: marketplace audio is billed per call by the marketplace Quote
+	// (service.PostTextConsumeQuota carries the same seam for chat/text). The
+	// upstream audio token price below must never charge a marketplace request
+	// a second time.
+	marketplaceRequest := marketplace.IsRelayRequest(ctx)
 	if usage == nil {
 		usage = &dto.Usage{PromptTokens: relayInfo.GetEstimatePromptTokens(), TotalTokens: relayInfo.GetEstimatePromptTokens()}
 	}
@@ -368,10 +374,20 @@ func PostAudioConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, u
 		GroupRatio: groupRatio,
 	}
 
-	quota, clamp := calculateAudioQuota(quotaInfo)
-	noteQuotaClamp(relayInfo, clamp)
-	if tieredOk {
-		quota = tieredQuota
+	quota := 0
+	var clamp *common.QuotaClamp
+	if marketplaceRequest {
+		// MP-HOOK: SettleRelay prices the successful request once from the
+		// marketplace pre-freeze (per-call unit × effective multiplier ×
+		// coefficient) and writes mp_requests/mp_ledger. The upstream audio
+		// token usage is display data only and never becomes the charge.
+		quota = marketplace.SettleRelay(ctx, relayInfo, usage)
+	} else {
+		quota, clamp = calculateAudioQuota(quotaInfo)
+		noteQuotaClamp(relayInfo, clamp)
+		if tieredOk {
+			quota = tieredQuota
+		}
 	}
 
 	totalTokens := usage.TotalTokens
@@ -392,7 +408,10 @@ func PostAudioConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, u
 	}
 
 	// record all the consume log even if quota is 0
-	if totalTokens == 0 && !fixedPriceBilling {
+	// MP-HOOK: a marketplace audio settlement is per call, so an upstream that
+	// reports no usage (or no audio tokens) must still be charged once; only
+	// the legacy token-priced path zeroes quota on an empty usage.
+	if totalTokens == 0 && !fixedPriceBilling && !marketplaceRequest {
 		// in this case, must be some error happened
 		// we cannot just return, because we may have to return the pre-consumed quota
 		quota = 0

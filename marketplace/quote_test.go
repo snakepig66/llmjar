@@ -591,3 +591,128 @@ func TestQuotePerCallImage(t *testing.T) {
 		assert.ErrorIs(t, err, ErrMoneyOverflow)
 	})
 }
+
+// TestQuotePerCallAudio pins the generic per-call path used by audio speech and
+// transcription: one call times the model pool's per-call price, scaled by the
+// effective multiplier and channel coefficient and rounded up exactly once.
+// It keeps the image path (ImageCount) unchanged: audio sets CallCount and
+// leaves ImageCount zero, and token/tool inputs never enter the charge.
+func TestQuotePerCallAudio(t *testing.T) {
+	db, cal := newQuoteFixture(t)
+	at := shTime(2026, time.December, 19, 12, 0, 0)
+	require.NoError(t, db.Create(&ModelPool{
+		Name: "gpt-audio-test", OriginVendor: "openai", Capabilities: `["audio"]`,
+		Aliases: `[]`, VerifyPrompt: "", Status: PoolStatusActive,
+		PerCallPriceMicro: 1_500_000, PlazaMultiplierMilli: 1000,
+	}).Error)
+	require.NoError(t, db.Create(&ModelPool{
+		Name: "gpt-audio-round", OriginVendor: "openai", Capabilities: `["audio"]`,
+		Aliases: `[]`, VerifyPrompt: "", Status: PoolStatusActive,
+		PerCallPriceMicro: 333, PlazaMultiplierMilli: 1000,
+	}).Error)
+	require.NoError(t, db.Create(&ModelPool{
+		Name: "gpt-audio-huge", OriginVendor: "openai", Capabilities: `["audio"]`,
+		Aliases: `[]`, VerifyPrompt: "", Status: PoolStatusActive,
+		PerCallPriceMicro: int64(1) << 60, PlazaMultiplierMilli: 1000,
+	}).Error)
+
+	base := QuoteInput{
+		Model: "gpt-audio-test", Vendor: "openai", OriginVendor: "openai",
+		MultiplierMilli: 1000, At: at, CallCount: 1, PerCallPriceMicro: 1_500_000,
+	}
+
+	t.Run("one call at official price", func(t *testing.T) {
+		res, err := Quote(db, cal, base)
+		require.NoError(t, err)
+		assert.Equal(t, Micro(0), res.TokenDebit)
+		assert.Equal(t, Micro(1_500_000), res.ToolDebit)
+		assert.Equal(t, Micro(1_500_000), res.TotalDebit)
+		assert.Equal(t, Micro(1_500_000), res.OfficialCost)
+		assert.Equal(t, TierFlat, res.Tier)
+		assert.Zero(t, res.PriceVersion)
+		assert.Equal(t, int64(1_500_000), res.PerCallPriceMicro)
+		assert.Equal(t, int64(1), res.CallCount)
+		assert.Zero(t, res.ImageCount, "audio quotes leave the image quantity zero")
+	})
+
+	t.Run("multiplier times coefficient", func(t *testing.T) {
+		in := base
+		in.MultiplierMilli = 800
+		in.CoefficientMilli = 500
+		res, err := Quote(db, cal, in)
+		require.NoError(t, err)
+		// ceil(1 × 1_500_000 × 800 × 500 / 1_000_000) = 600_000.
+		assert.Equal(t, Micro(600_000), res.ToolDebit)
+		assert.Equal(t, Micro(600_000), res.TotalDebit)
+		assert.Equal(t, Micro(1_500_000), res.OfficialCost)
+		assert.Equal(t, int64(1), res.CallCount)
+	})
+
+	t.Run("single ceil rounding", func(t *testing.T) {
+		res, err := Quote(db, cal, QuoteInput{
+			Model: "gpt-audio-round", Vendor: "openai", OriginVendor: "openai",
+			MultiplierMilli: 333, CoefficientMilli: 333, At: at,
+			CallCount: 1, PerCallPriceMicro: 333,
+		})
+		require.NoError(t, err)
+		// 333 × 333 × 333 / 1e6 = 36.926037 → ceil once = 37; official = 333.
+		assert.Equal(t, Micro(37), res.ToolDebit)
+		assert.Equal(t, Micro(333), res.OfficialCost)
+	})
+
+	t.Run("token and tool inputs are ignored", func(t *testing.T) {
+		in := base
+		in.InputTokens = 1_000_000
+		in.OutputTokens = 1_000_000
+		in.CacheReadTokens = 1_000_000
+		in.CacheWriteTokens = 1_000_000
+		in.SearchCount = 5
+		in.FetchCount = 5
+		res, err := Quote(db, cal, in)
+		require.NoError(t, err)
+		assert.Equal(t, Micro(0), res.TokenDebit, "per-call audio does not bill tokens")
+		assert.Equal(t, Micro(1_500_000), res.ToolDebit, "per-call audio does not bill tool counts either")
+		assert.Equal(t, Micro(1_500_000), res.TotalDebit)
+	})
+
+	t.Run("pinned unit price works without a pool row", func(t *testing.T) {
+		res, err := Quote(db, cal, QuoteInput{
+			Model: "pinned-audio", Vendor: "openai", OriginVendor: "openai",
+			MultiplierMilli: 1000, At: at, CallCount: 1, PerCallPriceMicro: 500_000,
+		})
+		require.NoError(t, err)
+		assert.Equal(t, Micro(500_000), res.ToolDebit)
+		assert.Equal(t, Micro(500_000), res.OfficialCost)
+		assert.Equal(t, int64(500_000), res.PerCallPriceMicro)
+	})
+
+	t.Run("missing per-call price never falls back to tokens", func(t *testing.T) {
+		// deepseek-flash has token price rows but PerCallPriceMicro = 0.
+		_, err := Quote(db, cal, QuoteInput{
+			Model: "deepseek-flash", Vendor: SeedVendorDeepSeek, OriginVendor: SeedVendorDeepSeek,
+			MultiplierMilli: 1000, At: at, CallCount: 1,
+		})
+		assert.ErrorIs(t, err, ErrNoPerCallPrice)
+	})
+
+	t.Run("call count bounds and mutual exclusion", func(t *testing.T) {
+		for _, count := range []int64{-1, int64(dto.MaxImageN) + 1} {
+			in := base
+			in.CallCount = count
+			_, err := Quote(db, cal, in)
+			assert.Error(t, err, "call count %d must be rejected", count)
+		}
+		both := base
+		both.ImageCount = 1
+		_, err := Quote(db, cal, both)
+		assert.Error(t, err, "ImageCount and CallCount are mutually exclusive")
+	})
+
+	t.Run("overflow is rejected", func(t *testing.T) {
+		_, err := Quote(db, cal, QuoteInput{
+			Model: "gpt-audio-huge", Vendor: "openai", OriginVendor: "openai",
+			MultiplierMilli: 1000, At: at, CallCount: int64(dto.MaxImageN),
+		})
+		assert.ErrorIs(t, err, ErrMoneyOverflow)
+	})
+}

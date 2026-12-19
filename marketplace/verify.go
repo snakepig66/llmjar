@@ -56,6 +56,9 @@ type ModelVerifyResult struct {
 	PromptCacheSupport bool   `json:"prompt_cache_support"`
 	LatencyMs          int64  `json:"latency_ms"`
 	FailReason         string `json:"fail_reason,omitempty"`
+	// AudioMode records the audio protocol that certified the model: "speech"
+	// (TTS) or "transcription" (ASR). Empty for non-audio models.
+	AudioMode string `json:"audio_mode,omitempty"`
 }
 
 // VerifyResult is the outcome of one full key verification (§3.5).
@@ -340,8 +343,10 @@ func containsString(xs []string, x string) bool {
 // model's capability tags. Chat keeps the legacy max_tokens=1 chat completion
 // probe; embedding and rerank use their input-only OpenAI-compatible
 // endpoints; image sends one minimal /v1/images/generations request and checks
-// the returned image payload. A model whose capabilities do not include one of
-// these has no adapter and fails verification rather than guessing a chat call.
+// the returned image payload; audio tries one minimal /v1/audio/speech request
+// and falls back to a multipart /v1/audio/transcriptions probe for ASR models.
+// A model whose capabilities do not include one of these has no adapter and
+// fails verification rather than guessing a chat call.
 type modelProbeKind string
 
 const (
@@ -349,6 +354,7 @@ const (
 	modelProbeKindEmbedding modelProbeKind = "embedding"
 	modelProbeKindRerank    modelProbeKind = "rerank"
 	modelProbeKindImage     modelProbeKind = "image"
+	modelProbeKindAudio     modelProbeKind = "audio"
 )
 
 // embeddingProbeInput is the fixed short text the callability probe embeds.
@@ -600,10 +606,15 @@ func listingModelPoolRow(db *gorm.DB, modelName string) (ModelPool, bool) {
 // resolveListingProbeKind resolves the model's capabilities and selects the
 // minimal probe protocol. embedding, rerank and image take precedence over
 // text when a model carries several tags, because those protocols have their
-// own adapters and a chat call cannot certify them. A text model keeps the
-// legacy chat probe. A model that cannot be resolved, has no configured
-// capabilities, or only capabilities without a probe adapter fails closed with
-// a seller-readable reason instead of faking a pass.
+// own adapters and a chat call cannot certify them. Audio is special: a
+// multimodal chat model may legitimately carry the `audio` capability (for
+// example the seeded doubao-seed-evolving), so audio takes the audio probe
+// only when the model is not a text chat model or is sold per call
+// (PerCallPriceMicro > 0); a token-priced text+audio model keeps the chat
+// probe. A text model keeps the legacy chat probe. A model that cannot be
+// resolved, has no configured capabilities, or only capabilities without a
+// probe adapter fails closed with a seller-readable reason instead of faking a
+// pass.
 func resolveListingProbeKind(db *gorm.DB, modelName string) (modelProbeKind, ModelPool, string) {
 	row, found := listingModelPoolRow(db, modelName)
 	if !found {
@@ -620,6 +631,8 @@ func resolveListingProbeKind(db *gorm.DB, modelName string) (modelProbeKind, Mod
 		return modelProbeKindRerank, row, ""
 	case slices.Contains(caps, CapabilityImage):
 		return modelProbeKindImage, row, ""
+	case slices.Contains(caps, CapabilityAudio) && (!slices.Contains(caps, CapabilityText) || row.PerCallPriceMicro > 0):
+		return modelProbeKindAudio, row, ""
 	case slices.Contains(caps, CapabilityText):
 		return modelProbeKindChat, row, ""
 	default:
@@ -720,6 +733,8 @@ func probeModelByCapabilityWithHeaders(ctx context.Context, client *http.Client,
 		return probeRerankModelCall(ctx, client, baseURL, upstreamModel, apiKey, headers), kind
 	case modelProbeKindImage:
 		return probeImageModelCall(ctx, client, baseURL, upstreamModel, apiKey, headers), kind
+	case modelProbeKindAudio:
+		return probeAudioModelCall(ctx, client, baseURL, upstreamModel, apiKey, headers), kind
 	default:
 		return probeModelCallOutcomeWithHeaders(ctx, client, baseURL, upstreamModel, apiKey, headers), kind
 	}
@@ -969,6 +984,10 @@ type capabilityProbeShape struct {
 	dimension   int
 	resultCount int
 	imageItems  []imageProbeItemShape
+	// audioMode is "speech" (TTS) or "transcription" (ASR); audioFormat is the
+	// parsed container of a speech response ("wav"/"mp3"/"ogg"/"flac"/"aac").
+	audioMode   string
+	audioFormat string
 }
 
 // capabilityFingerprintSide is one channel's parsed embedding/rerank
@@ -978,20 +997,25 @@ type capabilityFingerprintSide struct {
 	shape       capabilityProbeShape
 }
 
-// capabilityFingerprintProbe performs one embedding/rerank/image fingerprint
-// call against one channel and returns its input-token count plus protocol
-// shape. The official and candidate sides receive the same verify prompt; the
-// failure text is short English and never carries a key or upstream body,
-// matching fingerprintPromptTokens' contract.
+// capabilityFingerprintProbe performs one embedding/rerank/image/audio
+// fingerprint call against one channel and returns its input-token count plus
+// protocol shape. The official and candidate sides receive the same verify
+// prompt; the failure text is short English and never carries a key or
+// upstream body, matching fingerprintPromptTokens' contract.
 //
 // The image branch is a drawing probe, not a pixel-level authenticity check:
 // both channels must draw the same prompt and return structurally valid image
 // payloads, and the comparison covers the response shape (payload count,
 // url/b64 form, PNG/JPEG pixel dimensions for b64 payloads) plus the available
-// usage token count. Identical pixels, watermarks or model identity are never
-// claimed from an image payload.
+// usage token count. The audio branch is a protocol/structure probe: TTS sides
+// compare the parsed audio container and non-empty payload, ASR sides compare a
+// non-empty transcript JSON plus optional usage tokens. Identical pixels,
+// watermarks, audio identity or model identity are never claimed from a payload.
 func capabilityFingerprintProbe(ctx context.Context, client *http.Client, kind modelProbeKind,
 	vendor Vendor, apiKey, upstreamModel, prompt string) (capabilityFingerprintSide, string) {
+	if kind == modelProbeKindAudio {
+		return audioProbeFingerprint(ctx, client, vendor, apiKey, upstreamModel, prompt)
+	}
 	var side capabilityFingerprintSide
 	bodyMap := map[string]any{"model": upstreamModel}
 	documentCount := 0
@@ -1149,22 +1173,36 @@ func capabilityFingerprintShapeMismatch(kind modelProbeKind, official, candidate
 					i, o.width, o.height, c.width, c.height)
 			}
 		}
+	case modelProbeKindAudio:
+		// Audio probes are comparable only when both channels answered with the
+		// same protocol: speech (TTS) vs transcription (ASR), and speech
+		// responses must use the same parsed audio container. Transcription
+		// responses are already required to carry non-empty JSON text by the
+		// probe; for speech the format is the structural comparison.
+		if official.audioMode != candidate.audioMode {
+			return fmt.Sprintf("audio probe mode mismatch: official %s, candidate %s", official.audioMode, candidate.audioMode)
+		}
+		if official.audioMode == string(audioProbeModeSpeech) && official.audioFormat != candidate.audioFormat {
+			return fmt.Sprintf("audio format mismatch: official %s, candidate %s", official.audioFormat, candidate.audioFormat)
+		}
 	}
 	return ""
 }
 
 // compareCapabilityFingerprint compares the official and candidate
-// embedding/rerank/image probes: usage tokens must stay within the existing
-// chat tolerance (5% relative or <=3 tokens, with the official count at least
-// fingerprintMinPromptTokens) and the protocol shape must match. It reuses
-// FingerprintResult so Passed() stays the single fail-closed verdict: an
-// incomplete call is Checked=false; a completed token or shape mismatch is
-// Checked=true with WithinTolerance=false.
+// embedding/rerank/image/audio probes: usage tokens must stay within the
+// existing chat tolerance (5% relative or <=3 tokens, with the official count
+// at least fingerprintMinPromptTokens for tokenizer-sensitive probes) and the
+// protocol shape must match. It reuses FingerprintResult so Passed() stays the
+// single fail-closed verdict: an incomplete call is Checked=false; a completed
+// token or shape mismatch is Checked=true with WithinTolerance=false.
 //
-// Embedding and rerank always require input usage. Image usage is optional
-// ("如返回"): when both channels report a count it is compared with the same
-// tolerance; when only one reports it the comparison is incomplete (fail
-// closed); when neither reports it the drawing shape comparison alone decides.
+// Embedding and rerank always require input usage. Image and audio usage is
+// optional ("如返回"): when both channels report a count it is compared with the
+// same tolerance; when only one reports it the comparison is incomplete (fail
+// closed); when neither reports it the shape comparison alone decides. Audio
+// drops the minimum-prompt-token gate because the ASR fixture is fixed (not a
+// tokenizer-sensitive text sample) and speech responses carry no body usage.
 func compareCapabilityFingerprint(ctx context.Context, client *http.Client, kind modelProbeKind,
 	official Vendor, officialKey, officialUpstreamModel string,
 	candidate Vendor, candidateKey, candidateUpstreamModel, prompt string) FingerprintResult {
@@ -1188,10 +1226,10 @@ func compareCapabilityFingerprint(ctx context.Context, client *http.Client, kind
 	}
 	officialTokens, candidateTokens := officialSide.inputTokens, candidateSide.inputTokens
 	hasOfficial, hasCandidate := officialTokens > 0, candidateTokens > 0
-	if kind == modelProbeKindImage {
+	if kind == modelProbeKindImage || kind == modelProbeKindAudio {
 		if hasOfficial != hasCandidate {
 			// Usage was reported by one side only: the token comparison could
-			// not run, so the drawing probe stays incomplete (fail closed).
+			// not run, so the capability probe stays incomplete (fail closed).
 			res.FailReason = "usage tokens present on only one side"
 			return res
 		}
@@ -1212,7 +1250,7 @@ func compareCapabilityFingerprint(ctx context.Context, client *http.Client, kind
 	}
 	res.PromptTokensOfficial = officialTokens
 	res.PromptTokensCandidate = candidateTokens
-	if officialTokens < fingerprintMinPromptTokens {
+	if kind != modelProbeKindAudio && officialTokens < fingerprintMinPromptTokens {
 		res.FailReason = "prompt too short to compare"
 		return res
 	}
@@ -1243,9 +1281,10 @@ func compareCapabilityFingerprint(ctx context.Context, client *http.Client, kind
 // candidate using the probe protocol selected by the model's capabilities.
 // Chat keeps the existing chat/completions tokenizer comparison (including
 // WorkBuddy's streamed candidate); embedding/rerank use the input-only
-// comparison; image uses the drawing probe (payload shape + optional usage).
-// Every unresolved step and incomplete comparison returns Checked=false with a
-// short reason, so callers stay fail-closed.
+// comparison; image uses the drawing probe (payload shape + optional usage);
+// audio compares the speech format/response or the transcription structure and
+// optional usage tokens. Every unresolved step and incomplete comparison
+// returns Checked=false with a short reason, so callers stay fail-closed.
 func fingerprintListingModelForListing(ctx context.Context, client *http.Client, db *gorm.DB, listing *Listing,
 	platformModel, candidateUpstreamModel string, candidate Vendor, candidateKey string) FingerprintModelResult {
 	fr := FingerprintModelResult{Model: platformModel, UpstreamModel: candidateUpstreamModel}
@@ -1282,7 +1321,7 @@ func fingerprintListingModelForListing(ctx context.Context, client *http.Client,
 		fp = compareFingerprintForListing(ctx, client, officialVendor, officialKey, officialUpstream,
 			candidate, listing, candidateKey, candidateUpstreamModel, prompt)
 	case wbCredentialOf(listing) != nil:
-		fp.FailReason = "WorkBuddy channel does not support embedding/rerank/image probing"
+		fp.FailReason = "WorkBuddy channel does not support embedding/rerank/image/audio probing"
 	default:
 		fp = compareCapabilityFingerprint(ctx, client, kind, officialVendor, officialKey, officialUpstream,
 			candidate, candidateKey, candidateUpstreamModel, prompt)
@@ -1454,10 +1493,12 @@ func VerifyListing(ctx context.Context, db *gorm.DB, client *http.Client, limite
 			out, kind := probeModelByCapability(ctx, client, db, &listing, base, m, upstreamByModel[m], apiKey)
 			mr.OK, mr.PromptCacheSupport, mr.LatencyMs, mr.FailReason =
 				out.OK, out.PromptCache, out.LatencyMs, out.FailReason
+			mr.AudioMode = out.AudioMode
 			// Certify identity for chat, not just callability: the upstream
-			// must echo the model id the listing claims. Embedding/rerank/image
-			// responses are certified by their protocol shape (and may omit
-			// the echoed model), so the chat-only echo rule is unchanged.
+			// must echo the model id the listing claims. Embedding/rerank/
+			// image/audio responses are certified by their protocol shape (and
+			// may omit the echoed model), so the chat-only echo rule is
+			// unchanged.
 			if mr.OK && kind == modelProbeKindChat && !sameAdvertisedModel(upstreamByModel[m], out.ServedModel) {
 				mr.OK = false
 				mr.FailReason = "上游返回的模型与声明不一致"
@@ -1469,6 +1510,7 @@ func VerifyListing(ctx context.Context, db *gorm.DB, client *http.Client, limite
 					mr.OK = true
 					mr.PromptCacheSupport = alt.PromptCache
 					mr.LatencyMs = alt.LatencyMs
+					mr.AudioMode = alt.AudioMode
 					mr.FailReason = ""
 					base = altBase
 					_, _ = pinCustomVendor(db, &listing, vendor, altBase)

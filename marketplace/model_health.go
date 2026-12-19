@@ -68,6 +68,9 @@ type modelProbeOutcome struct {
 	// ServedModel is the model id the upstream echoed in a successful probe.
 	// Callers that certify a listing compare it against the id they asked for.
 	ServedModel string
+	// AudioMode is the audio protocol that succeeded: "speech" (TTS) or
+	// "transcription" (ASR). Empty for non-audio probes.
+	AudioMode string
 }
 
 var modelKeyTokenPattern = regexp.MustCompile(`sk-[A-Za-z0-9_-]{8,}`)
@@ -340,7 +343,7 @@ func DisableListingModel(db *gorm.DB, listingID int64, model, reason, detail str
 
 // verifyModelAvailabilityAsync runs the platform probe after a relay
 // model-unavailable signal, following the model's capability protocol (chat /
-// embedding / rerank / image). It never uses buyer-supplied parameters.
+// embedding / rerank / image / audio). It never uses buyer-supplied parameters.
 func verifyModelAvailabilityAsync(db *gorm.DB, listingID int64, model string) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -378,8 +381,8 @@ func verifyModelAvailabilityAsync(db *gorm.DB, listingID int64, model string) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	// Probe with the model's own capability protocol: an embedding/rerank/image
-	// model must not be judged by a chat call it can never answer.
+	// Probe with the model's own capability protocol: an embedding/rerank/image/
+	// audio model must not be judged by a chat call it can never answer.
 	out, _ := probeModelByCapability(ctx, client, db, &listing, VendorOpenAIBase(vendor), model, upstreamModel, apiKey)
 	detail, err := common.Marshal(map[string]any{
 		"model":            model,
@@ -387,6 +390,7 @@ func verifyModelAvailabilityAsync(db *gorm.DB, listingID int64, model string) {
 		"status_code":      out.StatusCode,
 		"upstream_message": out.UpstreamMessage,
 		"fail_reason":      out.FailReason,
+		"audio_mode":       out.AudioMode,
 		"trigger":          "relay",
 	})
 	if err != nil {
@@ -604,6 +608,7 @@ func RestoreAutoDisabledModels(db *gorm.DB, listingID, sellerID int64, now time.
 			"status_code":      probe.out.StatusCode,
 			"upstream_message": probe.out.UpstreamMessage,
 			"fail_reason":      probe.out.FailReason,
+			"audio_mode":       probe.out.AudioMode,
 			"trigger":          "restore",
 		})
 		_ = db.Create(&Probe{

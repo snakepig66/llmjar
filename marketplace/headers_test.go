@@ -285,14 +285,19 @@ type headerCapabilityMock struct {
 	models       []string
 	requireRoute string
 
-	embeddingStatus int
-	embeddingResp   string
-	rerankStatus    int
-	rerankResp      string
-	imageStatus     int
-	imageResp       string
-	chatStatus      int
-	chatResp        string
+	embeddingStatus          int
+	embeddingResp            string
+	rerankStatus             int
+	rerankResp               string
+	imageStatus              int
+	imageResp                string
+	audioStatus              int
+	audioResp                string
+	audioEmpty               bool
+	audioTranscriptionStatus int
+	audioTranscriptionResp   string
+	chatStatus               int
+	chatResp                 string
 
 	mu     sync.Mutex
 	calls  map[string]int
@@ -342,6 +347,38 @@ func (h *headerCapabilityMock) ServeHTTP(w http.ResponseWriter, r *http.Request)
 		h.writeConfigured(w, h.rerankStatus, h.rerankResp, defaultRerankProbeResp)
 	case "/v1/images/generations":
 		h.writeConfigured(w, h.imageStatus, h.imageResp, defaultImageProbeResp)
+	case "/v1/audio/speech":
+		status := h.audioStatus
+		if status == 0 {
+			status = http.StatusOK
+		}
+		if status != http.StatusOK {
+			h.writeConfigured(w, status, h.audioResp, `{"error":{"message":"speech not supported"}}`)
+			return
+		}
+		w.Header().Set("Content-Type", "audio/mpeg")
+		w.WriteHeader(http.StatusOK)
+		if !h.audioEmpty {
+			if h.audioResp != "" {
+				_, _ = w.Write([]byte(h.audioResp))
+			} else {
+				_, _ = w.Write(testAudioPayload("mp3"))
+			}
+		}
+	case "/v1/audio/transcriptions":
+		status := h.audioTranscriptionStatus
+		if status == 0 {
+			status = http.StatusOK
+		}
+		if status != http.StatusOK {
+			h.writeConfigured(w, status, h.audioTranscriptionResp, `{"error":{"message":"transcription not supported"}}`)
+			return
+		}
+		if h.audioTranscriptionResp != "" {
+			_, _ = w.Write([]byte(h.audioTranscriptionResp))
+			return
+		}
+		_, _ = w.Write([]byte(defaultAudioASRProbeResp))
 	default:
 		w.WriteHeader(http.StatusNotFound)
 	}
@@ -384,7 +421,11 @@ func newCustomHeaderModelListing(t *testing.T, key, model, capabilities string, 
 	t.Helper()
 	db := newListingTestDB(t)
 	if perCallUnit > 0 {
-		seedPerCallImageModel(t, db, model, SeedVendorDeepSeek, perCallUnit)
+		if capabilities == `["audio"]` {
+			seedPerCallAudioModel(t, db, model, SeedVendorDeepSeek, perCallUnit)
+		} else {
+			seedPerCallImageModel(t, db, model, SeedVendorDeepSeek, perCallUnit)
+		}
 	} else {
 		seedCapabilityModel(t, db, model, SeedVendorDeepSeek, capabilities)
 	}
@@ -451,8 +492,13 @@ func TestVerifyHeadersCapabilityProbesApplyOnSuccess(t *testing.T) {
 			setup:    func(h *headerCapabilityMock) { h.imageStatus = http.StatusCreated },
 			wantBody: map[string]any{"model": "image-201", "prompt": imageProbePrompt, "n": 1},
 		},
+		{
+			name: "per-call audio speech", key: "sk-header-audio-ok-1234", model: "audio-hdr",
+			capabilities: `["audio"]`, perCallUnit: 1_500_000, probePath: "/v1/audio/speech",
+			wantBody: map[string]any{"model": "audio-hdr", "input": audioProbeInput, "voice": audioProbeVoice},
+		},
 	}
-	allPaths := []string{"/models", "/chat/completions", "/v1/embeddings", "/v1/rerank", "/v1/images/generations"}
+	allPaths := []string{"/models", "/chat/completions", "/v1/embeddings", "/v1/rerank", "/v1/images/generations", "/v1/audio/speech", "/v1/audio/transcriptions"}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			h := &headerCapabilityMock{models: []string{tc.model}, requireRoute: headerRouteValue}
@@ -560,6 +606,14 @@ func TestVerifyHeadersCapabilityProbesFailClosed(t *testing.T) {
 			wantPath: "/v1/images/generations", wantStatus: http.StatusOK, wantFail: "缺少图像数据",
 		},
 		{
+			name:  "audio empty speech on 200",
+			model: "audio-fail", capabilities: `["audio"]`, perCallUnit: 1_500_000,
+			setup: func(h *headerCapabilityMock) {
+				h.audioEmpty = true
+			},
+			wantPath: "/v1/audio/speech", wantStatus: http.StatusOK, wantFail: "音频数据为空",
+		},
+		{
 			name:  "chat model probe failure echoes key and raw body",
 			model: "chat-fail", capabilities: `["text"]`,
 			setup: func(h *headerCapabilityMock) {
@@ -579,7 +633,7 @@ func TestVerifyHeadersCapabilityProbesFailClosed(t *testing.T) {
 			wantPath: "", wantStatus: 0, wantFail: "能力标签",
 		},
 	}
-	capabilityPaths := []string{"/chat/completions", "/v1/embeddings", "/v1/rerank", "/v1/images/generations"}
+	capabilityPaths := []string{"/chat/completions", "/v1/embeddings", "/v1/rerank", "/v1/images/generations", "/v1/audio/speech", "/v1/audio/transcriptions"}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			h := &headerCapabilityMock{models: []string{tc.model}, requireRoute: headerRouteValue}
@@ -668,6 +722,50 @@ func TestVerifyHeadersCapabilityProbesFailClosed(t *testing.T) {
 	}
 }
 
+// TestVerifyHeadersAudioASRFallbackCarriesCandidateHeaders proves an ASR audio
+// listing under a header policy is verified through the speech-probe fallback:
+// the candidate headers ride on the speech attempt (which returns 404) and on
+// the multipart transcription attempt that succeeds, and the policy is applied
+// only after both carried it.
+func TestVerifyHeadersAudioASRFallbackCarriesCandidateHeaders(t *testing.T) {
+	const key = "sk-header-audio-asr-ok-1234"
+	h := &headerCapabilityMock{
+		models:       []string{"audio-asr-hdr"},
+		requireRoute: headerRouteValue,
+		audioStatus:  http.StatusNotFound,
+	}
+	useHeaderCapabilityServer(t, h)
+	db, listing := newCustomHeaderModelListing(t, key, "audio-asr-hdr", `["audio"]`, 1_500_000)
+
+	result, err := SubmitListingHeaders(db, listing.ID, listing.SellerID, map[string]string{
+		headerRouteName: headerRouteValue,
+	}, time.Now())
+	require.NoError(t, err)
+	verifyPendingHeaders(db, listing.ID, result.Version)
+
+	var raw *string
+	require.NoError(t, db.Table("channels").Select("header_override").
+		Where("id = ?", listing.ChannelID).Scan(&raw).Error)
+	require.NotNil(t, raw)
+	assert.JSONEq(t, `{"x-route":"blue-route-1234"}`, *raw, "the verified candidate becomes the live policy")
+
+	for _, path := range []string{"/v1/audio/speech", "/v1/audio/transcriptions"} {
+		n, route, auth, _ := h.snapshot(path)
+		assert.Equal(t, 1, n, "the %s endpoint must be probed once", path)
+		assert.Equal(t, headerRouteValue, route, "candidate header must ride on %s", path)
+		assert.Equal(t, "Bearer "+key, auth, "the platform key must still authorize %s", path)
+	}
+	chatCalls, _, _, _ := h.snapshot("/chat/completions")
+	assert.Zero(t, chatCalls, "an audio model must never receive a chat probe")
+	var probes []Probe
+	require.NoError(t, db.Where("listing_id = ? AND type = ?", listing.ID, ProbeTypeHeadersCheck).
+		Find(&probes).Error)
+	require.Len(t, probes, 1)
+	assert.True(t, probes[0].OK)
+	assert.NotContains(t, probes[0].Detail, key)
+	assert.NotContains(t, probes[0].Detail, headerRouteValue)
+}
+
 // TestCapabilityProbesWithoutCandidateHeadersDoNotInjectHeaders pins the
 // default (no header policy) verification path: the same capability
 // classification and minimal request bodies run and succeed, but no candidate
@@ -684,6 +782,7 @@ func TestCapabilityProbesWithoutCandidateHeadersDoNotInjectHeaders(t *testing.T)
 		{"embedding", "embed-default", `["embedding"]`, modelProbeKindEmbedding, "/v1/embeddings"},
 		{"rerank", "rerank-default", `["rerank"]`, modelProbeKindRerank, "/v1/rerank"},
 		{"image", "image-default", `["image"]`, modelProbeKindImage, "/v1/images/generations"},
+		{"audio", "audio-default", `["audio"]`, modelProbeKindAudio, "/v1/audio/speech"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -698,7 +797,7 @@ func TestCapabilityProbesWithoutCandidateHeadersDoNotInjectHeaders(t *testing.T)
 			assert.Empty(t, out.FailReason)
 			assert.Equal(t, tc.wantKind, kind)
 
-			for _, path := range []string{"/chat/completions", "/v1/embeddings", "/v1/rerank", "/v1/images/generations"} {
+			for _, path := range []string{"/chat/completions", "/v1/embeddings", "/v1/rerank", "/v1/images/generations", "/v1/audio/speech", "/v1/audio/transcriptions"} {
 				n, route, auth, _ := h.snapshot(path)
 				if path != tc.path {
 					assert.Zero(t, n, "the default %s probe must not call %s", tc.wantKind, path)

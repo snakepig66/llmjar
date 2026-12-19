@@ -202,6 +202,14 @@ func (a *Adaptor) GetRequestURL(info *relaycommon.RelayInfo) (string, error) {
 			return relayconstant.BuildEndpointURL(info.ChannelBaseUrl, relayconstant.EndpointOpenAIImageGeneration), nil
 		case relayconstant.RelayModeImagesEdits:
 			return relayconstant.BuildEndpointURL(info.ChannelBaseUrl, relayconstant.EndpointOpenAIImageEdit), nil
+		// MP-HOOK: audio speech/transcription/translation are per-call protocol
+		// endpoints with fixed upstream paths, built from the configured base.
+		case relayconstant.RelayModeAudioSpeech:
+			return relayconstant.BuildEndpointURL(info.ChannelBaseUrl, relayconstant.EndpointOpenAIAudioSpeech), nil
+		case relayconstant.RelayModeAudioTranscription:
+			return relayconstant.BuildEndpointURL(info.ChannelBaseUrl, relayconstant.EndpointOpenAIAudioTranscription), nil
+		case relayconstant.RelayModeAudioTranslation:
+			return relayconstant.BuildEndpointURL(info.ChannelBaseUrl, relayconstant.EndpointOpenAIAudioTranslation), nil
 		}
 		// MP-HOOK: a Claude-format request goes to the vendor-native Messages
 		// endpoint when pass-through is enabled or an Anthropic base is specified.

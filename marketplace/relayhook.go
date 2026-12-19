@@ -72,6 +72,10 @@ const (
 	// request. mp_requests has no image-count column, so this event is the
 	// request's audit trail for the quantity it was charged for.
 	HopEventImageCount = "image_count"
+	// HopEventCallCount records the billable call count and endpoint kind of a
+	// per-call audio request. mp_requests has no call-count column, so this
+	// event is the request's audit trail for the per-call charge.
+	HopEventCallCount = "call_count"
 	// HopEventSettleShortfall records that the buyer's balance could not cover
 	// the actual usage: the ledger charges the amount actually collected and
 	// the difference is this event's detail (H3).
@@ -172,9 +176,17 @@ type RelaySession struct {
 	imageUsageInput    int64
 	imageUsageOutput   int64
 	imageUsageObserved bool
-	preFreeze          QuoteResult
-	strippedTools      int
-	slotListingID      int64
+	// callCount is the billable call quantity frozen for the current listing on
+	// a per-call audio request (always 1 in v1). Retry re-quotes reuse it.
+	callCount int64
+	// audioDelivered/audioObserved record whether the last upstream audio
+	// attempt returned usable content. A reset at the start of every attempt
+	// makes audioObserved=false mean "this attempt never reported one".
+	audioDelivered bool
+	audioObserved  bool
+	preFreeze      QuoteResult
+	strippedTools  int
+	slotListingID  int64
 	// slotGroupID is the P4 group whose aggregate concurrency slot this
 	// attempt holds. 0 means the listing is ungrouped; a group with no
 	// configured limit never holds state, so releasing is a harmless no-op.
@@ -430,6 +442,46 @@ func (s *RelaySession) imageUsageState() (int64, int64, bool) {
 	return s.imageUsageInput, s.imageUsageOutput, s.imageUsageObserved
 }
 
+// ResetAudioAttempt clears the empty-response observation of a previous
+// attempt before the next OpenAI audio call. The audio handlers report whether
+// the upstream returned usable content through ObserveAudioResponse; the
+// marketplace settlement treats a 2xx empty response as a failed request and
+// refunds. No-op for non-marketplace requests.
+func ResetAudioAttempt(c *gin.Context) {
+	s := CurrentRelaySession(c)
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.audioDelivered = false
+	s.audioObserved = false
+	s.mu.Unlock()
+}
+
+// ObserveAudioResponse records whether an upstream audio response carried
+// usable content: a non-empty audio payload for speech or a non-empty body /
+// transcript text for transcription. A 2xx response that reports false is an
+// empty audio response (§3.7) and is not charged. No-op for non-marketplace
+// requests.
+func ObserveAudioResponse(c *gin.Context, usable bool) {
+	s := CurrentRelaySession(c)
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.audioDelivered = usable
+	s.audioObserved = true
+	s.mu.Unlock()
+}
+
+// audioResponseState returns whether the last audio attempt delivered usable
+// content and whether this attempt reported an observation.
+func (s *RelaySession) audioResponseState() (bool, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.audioDelivered, s.audioObserved
+}
+
 // addHop appends one retry-chain event. detail must never carry secrets.
 func (s *RelaySession) addHop(event, detail string) {
 	s.addHopForListing(event, detail, 0)
@@ -621,12 +673,13 @@ var ErrModelNotAddedToKey = errors.New("model is not added to this key; add it t
 
 // isMarketplaceRelayPath reports whether the path is one of the protocols
 // marketplace v1 serves (§3.10: chat / responses / messages / embeddings /
-// rerank / images / Gemini generateContent).
+// rerank / images / audio / Gemini generateContent).
 func isMarketplaceRelayPath(path string) bool {
 	switch path {
 	case "/v1/chat/completions", "/v1/completions", "/v1/responses", "/v1/messages",
 		"/v1/embeddings", "/v1/rerank",
-		"/v1/images/generations", "/v1/images/edits":
+		"/v1/images/generations", "/v1/images/edits",
+		"/v1/audio/speech", "/v1/audio/transcriptions", "/v1/audio/translations":
 		return true
 	}
 	return isGeminiGenerateContentPath(path)
@@ -638,6 +691,15 @@ func isMarketplaceRelayPath(path string) bool {
 func isImageEndpoint(kind relayconstant.EndpointKind) bool {
 	return kind == relayconstant.EndpointOpenAIImageGeneration ||
 		kind == relayconstant.EndpointOpenAIImageEdit
+}
+
+// isAudioEndpoint reports whether kind is one of the per-call OpenAI audio
+// endpoints. Audio requests are priced once per successful request from
+// ModelPool.PerCallPriceMicro and never from token/character/seconds usage.
+func isAudioEndpoint(kind relayconstant.EndpointKind) bool {
+	return kind == relayconstant.EndpointOpenAIAudioSpeech ||
+		kind == relayconstant.EndpointOpenAIAudioTranscription ||
+		kind == relayconstant.EndpointOpenAIAudioTranslation
 }
 
 // isGeminiGenerateContentPath reports whether path is the native Gemini
@@ -672,6 +734,12 @@ func endpointKindForPath(path string) relayconstant.EndpointKind {
 		return relayconstant.EndpointOpenAIImageGeneration
 	case "/v1/images/edits":
 		return relayconstant.EndpointOpenAIImageEdit
+	case "/v1/audio/speech":
+		return relayconstant.EndpointOpenAIAudioSpeech
+	case "/v1/audio/transcriptions":
+		return relayconstant.EndpointOpenAIAudioTranscription
+	case "/v1/audio/translations":
+		return relayconstant.EndpointOpenAIAudioTranslation
 	}
 	if isGeminiGenerateContentPath(path) {
 		return relayconstant.EndpointGeminiGenerateContent
@@ -1664,6 +1732,14 @@ func PrepareBilling(c *gin.Context, info *relaycommon.RelayInfo, estimateFn func
 	if isImageEndpoint(endpointKind) {
 		return s.prepareImageBilling(c, info, db, cal, listing, freezeAt)
 	}
+	// MP-HOOK: audio speech/transcription/translation is per-call priced: one
+	// successful request costs the model pool's per-call price × effective
+	// multiplier × coefficient, never a token estimate. It must not run the
+	// chat prompt-estimation / max-output / stream_options / passthrough logic
+	// below; the audio handler rebuilds the upstream body itself.
+	if isAudioEndpoint(endpointKind) {
+		return s.prepareAudioBilling(c, info, db, cal, listing, freezeAt)
+	}
 
 	meta := &types.TokenCountMeta{TokenType: types.TokenTypeTokenizer}
 	if info.Request != nil {
@@ -1883,6 +1959,73 @@ func (s *RelaySession) prepareImageBilling(c *gin.Context, info *relaycommon.Rel
 	s.searchCap = 0
 	s.fetchCap = 0
 	s.imageCount = int64(count)
+	s.preFreeze = quote
+	s.mu.Unlock()
+	DefaultSessionRegistry().Register(SessionEntry{
+		RequestID:   s.requestID,
+		ListingID:   listing.ID,
+		BuyerID:     s.buyerUserID,
+		TokenID:     s.tokenID,
+		Model:       s.model,
+		IsStream:    s.isStream,
+		FrozenMicro: int64(session.GetPreConsumedQuota()),
+		billing:     session,
+	})
+	return nil
+}
+
+// prepareAudioBilling is the per-call pre-freeze path for audio speech,
+// transcription and translation. It requires the model pool to carry a
+// positive PerCallPriceMicro (a missing per-call price fails with 400 and never
+// falls back to the token price book), quotes exactly one call at the freeze
+// instant and opens the same BillingSession as every other marketplace request.
+//
+// No prompt token estimate, max-output cap, stream_options or passthrough
+// rewrite runs here: audio is per-call priced and the OpenAI adaptor rebuilds
+// both the speech JSON body and the multipart transcription body (applying the
+// mapped upstream model id itself), so the raw buyer body is never forwarded.
+func (s *RelaySession) prepareAudioBilling(c *gin.Context, info *relaycommon.RelayInfo, db *gorm.DB, cal *Calendar, listing Listing, freezeAt time.Time) *types.NewAPIError {
+	if _, ok := info.Request.(*dto.AudioRequest); !ok {
+		return types.NewErrorWithStatusCode(fmt.Errorf("invalid request type, expected dto.AudioRequest, got %T", info.Request), types.ErrorCodeInvalidRequest, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
+	}
+	if pool, ok := ModelPoolByName(db, s.model); !ok || pool.PerCallPriceMicro <= 0 {
+		common.SysError(common.LogText("marketplace: audio model %s has no per-call price configured", s.model))
+		return types.NewError(errors.New("no covering price for this request"), types.ErrorCodeModelPriceError, types.ErrOptionWithStatusCode(http.StatusBadRequest), types.ErrOptionWithSkipRetry())
+	}
+	quote, qerr := PreFreezeAudioQuoteForListing(db, cal, listing, s.model, freezeAt)
+	if qerr != nil {
+		if errors.Is(qerr, ErrModelDisabled) {
+			return types.NewError(errors.New("model is disabled on this listing"), types.ErrorCodeGetChannelFailed, types.ErrOptionWithStatusCode(http.StatusServiceUnavailable), types.ErrOptionWithSkipRetry())
+		}
+		common.SysError(common.LogText("marketplace: audio pre-freeze quote: %s", qerr.Error()))
+		return types.NewError(errors.New("no covering price for this request"), types.ErrorCodeModelPriceError, types.ErrOptionWithStatusCode(http.StatusBadRequest), types.ErrOptionWithSkipRetry())
+	}
+	session, qerr := NewBillingSessionWithPolicy(db, int64(s.buyerUserID), quote.TotalDebit,
+		!channelAllowsGift(db, listing.Vendor))
+	if errors.Is(qerr, ErrInsufficientBalance) {
+		return types.NewOpenAIError(ErrInsufficientBalancePublic, types.ErrorCodeInsufficientUserQuota, http.StatusPaymentRequired, types.ErrOptionWithSkipRetry())
+	}
+	if qerr != nil {
+		common.SysError(common.LogText("marketplace: open audio billing session: %s", qerr.Error()))
+		return types.NewError(qerr, types.ErrorCodeModelPriceError, types.ErrOptionWithStatusCode(http.StatusServiceUnavailable), types.ErrOptionWithSkipRetry())
+	}
+	if terr := session.AttachToken(info.TokenId, info.TokenKey, info.TokenUnlimited, info.IsPlayground); terr != nil {
+		session.Refund(nil)
+		if errors.Is(terr, ErrTokenQuotaExceeded) {
+			return types.NewError(terr, types.ErrorCodePreConsumeTokenQuotaFailed, types.ErrOptionWithStatusCode(http.StatusForbidden), types.ErrOptionWithSkipRetry())
+		}
+		common.SysError(common.LogText("marketplace: attach audio token: %s", terr.Error()))
+		return types.NewError(terr, types.ErrorCodePreConsumeTokenQuotaFailed, types.ErrOptionWithStatusCode(http.StatusForbidden), types.ErrOptionWithSkipRetry())
+	}
+	info.FinalPreConsumedQuota = session.GetPreConsumedQuota()
+	info.Billing = session
+	s.mu.Lock()
+	s.billing = session
+	s.estInputTokens = 0
+	s.maxOutputTokens = 0
+	s.searchCap = 0
+	s.fetchCap = 0
+	s.callCount = 1
 	s.preFreeze = quote
 	s.mu.Unlock()
 	DefaultSessionRegistry().Register(SessionEntry{
@@ -2255,6 +2398,7 @@ func ReselectChannel(c *gin.Context, info *relaycommon.RelayInfo, setupFn func(*
 	searchCap := s.searchCap
 	fetchCap := s.fetchCap
 	imageCount := s.imageCount
+	audioCallCount := s.callCount
 	pinnedImageUnit := s.preFreeze.PerCallPriceMicro
 	s.mu.Unlock()
 
@@ -2269,12 +2413,20 @@ func ReselectChannel(c *gin.Context, info *relaycommon.RelayInfo, setupFn func(*
 		return nil, apiErr
 	}
 	var quote QuoteResult
-	if isImageEndpoint(endpointKind) {
+	switch {
+	case isImageEndpoint(endpointKind):
 		if imageCount <= 0 {
 			imageCount = 1
 		}
 		quote, err = preFreezeImageQuoteForListing(db, cal, next, modelName, imageCount, pinnedImageUnit, freezeAt)
-	} else {
+	case isAudioEndpoint(endpointKind):
+		// MP-HOOK: retry re-quotes one audio call at the pinned per-call unit;
+		// the pricing instant stays the first pre-freeze instant.
+		if audioCallCount <= 0 {
+			audioCallCount = 1
+		}
+		quote, err = preFreezeAudioQuoteForListing(db, cal, next, modelName, audioCallCount, pinnedImageUnit, freezeAt)
+	default:
 		quote, err = PreFreezeQuoteForListing(db, cal, next, modelName, estInput, maxOut, searchCap, fetchCap, freezeAt)
 	}
 	if err != nil {
@@ -2990,6 +3142,13 @@ func (s *RelaySession) rewritePassthroughBody(c *gin.Context, info *relaycommon.
 	// to rewrite. The ImageHelper seam forces conversion for this body form.
 	if s.EndpointKind() == relayconstant.EndpointOpenAIImageEdit &&
 		!strings.HasPrefix(c.GetHeader("Content-Type"), "application/json") {
+		return nil
+	}
+	// MP-HOOK: marketplace audio is always rebuilt by the OpenAI adaptor
+	// (speech JSON, or multipart transcriptions/translations with the mapped
+	// upstream model field), so there is no raw JSON body to rewrite. The
+	// multipart body is not JSON and must never be fed to the JSON rewriter.
+	if isAudioEndpoint(s.EndpointKind()) {
 		return nil
 	}
 	db, _ := relayState()

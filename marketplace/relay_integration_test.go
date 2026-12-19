@@ -205,6 +205,17 @@ func newMPHarness(t *testing.T, buyerQuota int) *mpHarness {
 	v1.POST("/images/edits", func(c *gin.Context) {
 		controller.Relay(c, types.RelayFormatOpenAIImage)
 	})
+	// Per-call audio speech/transcription/translation: production registers the
+	// same routes in router/relay-router.go and falls back to the audio relay.
+	v1.POST("/audio/speech", func(c *gin.Context) {
+		controller.Relay(c, types.RelayFormatOpenAIAudio)
+	})
+	v1.POST("/audio/transcriptions", func(c *gin.Context) {
+		controller.Relay(c, types.RelayFormatOpenAIAudio)
+	})
+	v1.POST("/audio/translations", func(c *gin.Context) {
+		controller.Relay(c, types.RelayFormatOpenAIAudio)
+	})
 	// Gemini native protocol: the model lives in the URL. The production router
 	// registers the same POST wildcard under /v1beta (router/relay-router.go).
 	v1beta := engine.Group("/v1beta")

@@ -65,6 +65,13 @@ func extractMarketplaceUsage(info *relaycommon.RelayInfo, usage *dto.Usage, kind
 	// the per-call Quote.
 	case relayconstant.EndpointOpenAIImageGeneration, relayconstant.EndpointOpenAIImageEdit:
 		return extractImageMarketplaceUsage(usage)
+	// MP-HOOK: audio speech/transcription/translation is per-call billed; the
+	// audio token usage the upstream reports is recorded for display only and
+	// never enters the per-call Quote.
+	case relayconstant.EndpointOpenAIAudioSpeech,
+		relayconstant.EndpointOpenAIAudioTranscription,
+		relayconstant.EndpointOpenAIAudioTranslation:
+		return extractAudioMarketplaceUsage(usage)
 	// MP-HOOK: Gemini generateContent is relayed through the OpenAI-compatible
 	// chat endpoint, so the usage reaching settlement is canonical chat usage
 	// (prompt/completion totals with optional cache details); it bills the
@@ -88,6 +95,24 @@ func extractMarketplaceUsage(info *relaycommon.RelayInfo, usage *dto.Usage, kind
 // data. A response with no usage reports zero tokens and is not marked
 // estimated: the pre-freeze never estimated image tokens.
 func extractImageMarketplaceUsage(usage *dto.Usage) marketplaceUsage {
+	if usage == nil {
+		return marketplaceUsage{}
+	}
+	input := int64(usage.PromptTokens)
+	if input == 0 {
+		input = int64(usage.InputTokens)
+	}
+	return marketplaceUsage{
+		inputTokens:  max(input, 0),
+		outputTokens: usageOutputTokens(usage),
+	}
+}
+
+// extractAudioMarketplaceUsage records the audio tokens the upstream reported
+// (input/output totals only; per-call billing ignores them) as display data.
+// A response with no usage reports zero tokens and is not marked estimated:
+// the pre-freeze never estimated audio tokens.
+func extractAudioMarketplaceUsage(usage *dto.Usage) marketplaceUsage {
 	if usage == nil {
 		return marketplaceUsage{}
 	}
@@ -321,6 +346,14 @@ func zeroOutputFails(kind relayconstant.EndpointKind, usage *dto.Usage, u market
 	case relayconstant.EndpointOpenAIImageGeneration,
 		relayconstant.EndpointOpenAIImageEdit:
 		return false
+	// Per-call audio also does not bill token output: a zero-output-token rule
+	// would fail every speech/transcription response that reports no usage.
+	// Empty audio responses are detected separately from the audio handler's
+	// observation (ObserveAudioResponse).
+	case relayconstant.EndpointOpenAIAudioSpeech,
+		relayconstant.EndpointOpenAIAudioTranscription,
+		relayconstant.EndpointOpenAIAudioTranslation:
+		return false
 	default:
 		// "" is the legacy /v1/completions path, billed like chat. Any other
 		// endpoint that reaches settlement keeps the conservative failure
@@ -365,9 +398,10 @@ func (s *RelaySession) imageSettlementCount(info *relaycommon.RelayInfo) int64 {
 }
 
 // SettleRelay is the settlement seam (§4.4 E), called once per request from
-// service.PostTextConsumeQuota — the single funnel shared by the chat,
-// responses and messages protocol paths, so the §3.7 zero-output protection
-// below covers all three. It returns the 微元 amount to settle into the
+// service.PostTextConsumeQuota (the single funnel shared by the chat, responses
+// and messages protocol paths) and from service.PostAudioConsumeQuota for the
+// per-call audio endpoints, so the §3.7 zero-output protection below covers all
+// token and audio paths. It returns the 微元 amount to settle into the
 // BillingSession (marketplace 微元 == quota 1:1, §4.5); the upstream quota
 // math must not charge the request again.
 //
@@ -425,6 +459,15 @@ func SettleRelay(ctx *gin.Context, info *relaycommon.RelayInfo, usage *dto.Usage
 			} else {
 				kind = relayconstant.EndpointOpenAIImageGeneration
 			}
+		case types.RelayFormatOpenAIAudio:
+			switch info.RelayMode {
+			case relayconstant.RelayModeAudioTranscription:
+				kind = relayconstant.EndpointOpenAIAudioTranscription
+			case relayconstant.RelayModeAudioTranslation:
+				kind = relayconstant.EndpointOpenAIAudioTranslation
+			default:
+				kind = relayconstant.EndpointOpenAIAudioSpeech
+			}
 		default:
 			kind = relayconstant.EndpointOpenAIChat
 		}
@@ -445,6 +488,19 @@ func SettleRelay(ctx *gin.Context, info *relaycommon.RelayInfo, usage *dto.Usage
 	if isImageEndpoint(kind) {
 		imageBillable = s.imageSettlementCount(info)
 	}
+	// MP-HOOK: per-call audio settles exactly one call per successful request.
+	// The audio handlers report through ObserveAudioResponse whether the
+	// upstream returned usable content; an observed empty response is a failed
+	// request and refunds (§3.7).
+	audioBillable := int64(0)
+	audioDelivered, audioObserved := false, false
+	if isAudioEndpoint(kind) {
+		audioBillable = 1
+		if count := s.preFreeze.CallCount; count > 0 {
+			audioBillable = count
+		}
+		audioDelivered, audioObserved = s.audioResponseState()
+	}
 
 	// §3.4: per-call counts come from the usage JSON only when they are
 	// readable (读到才计, 读不到则 0); inbound stripping (hook G) keeps
@@ -453,7 +509,8 @@ func SettleRelay(ctx *gin.Context, info *relaycommon.RelayInfo, usage *dto.Usage
 	// MP-HOOK: the Gemini generateContent conversion carries no hosted search
 	// tools to the OpenAI chat upstream, so no per-call server tool can be
 	// billed on this path even if a vendor reports server_tool_use.
-	if usage != nil && kind != relayconstant.EndpointGeminiGenerateContent && !isImageEndpoint(kind) {
+	if usage != nil && kind != relayconstant.EndpointGeminiGenerateContent &&
+		!isImageEndpoint(kind) && !isAudioEndpoint(kind) {
 		if raw, err := common.Marshal(usage); err == nil {
 			searchCount, fetchCount, _ = ExtractServerToolCounts(raw)
 		}
@@ -493,6 +550,27 @@ func SettleRelay(ctx *gin.Context, info *relaycommon.RelayInfo, usage *dto.Usage
 			failed = true
 			failEvent = HopEventZeroOutput
 		}
+	} else if isAudioEndpoint(kind) {
+		// MP-HOOK: an observed empty audio response (no bytes for speech, or
+		// no body / empty JSON `text` for transcription) is not charged. A
+		// truncated audio stream is likewise a failure; an unobserved audio
+		// attempt (an adaptor that never reports) keeps the success rule.
+		if audioObserved && !audioDelivered {
+			failed = true
+			failEvent = HopEventZeroOutput
+		}
+		if !failed && info != nil && info.IsStream && info.StreamStatus != nil {
+			switch info.StreamStatus.EndReason {
+			case relaycommon.StreamEndReasonClientGone,
+				relaycommon.StreamEndReasonTimeout,
+				relaycommon.StreamEndReasonScannerErr,
+				relaycommon.StreamEndReasonPanic,
+				relaycommon.StreamEndReasonPingFail,
+				relaycommon.StreamEndReasonEOF:
+				failed = true
+				failEvent = HopEventStreamCut
+			}
+		}
 	} else if !failed {
 		// §10-1 暂定: 流式中途断开（客户端取消）不收费; §3.7: 截断的流判失
 		// 败. The upstream stream handler returns a (possibly estimated) usage
@@ -520,6 +598,11 @@ func SettleRelay(ctx *gin.Context, info *relaycommon.RelayInfo, usage *dto.Usage
 		// mp_requests has no image-count column; the retry chain records the
 		// billable quantity the request was settled on.
 		s.addHop(HopEventImageCount, fmt.Sprintf("count=%d", imageBillable))
+	}
+	if isAudioEndpoint(kind) {
+		// mp_requests has no audio call-count column; the retry chain records
+		// the endpoint and billable call count the request was settled on.
+		s.addHop(HopEventCallCount, fmt.Sprintf("endpoint=%s count=%d", kind, audioBillable))
 	}
 	var quote QuoteResult
 	var quoteErr error
@@ -558,6 +641,22 @@ func SettleRelay(ctx *gin.Context, info *relaycommon.RelayInfo, usage *dto.Usage
 					ModelMultiplierMilli: multiplier,
 					At:                   freezeAt,
 					ImageCount:           imageBillable,
+					PerCallPriceMicro:    s.preFreeze.PerCallPriceMicro,
+				})
+			} else if isAudioEndpoint(kind) {
+				// MP-HOOK: per-call audio settlement: one call × the pinned
+				// per-call unit × effective multiplier × coefficient,
+				// re-quoted at the original freeze instant. Audio token usage
+				// is deliberately not passed to Quote.
+				quote, quoteErr = Quote(db, cal, QuoteInput{
+					Model:                s.model,
+					Vendor:               listing.Vendor,
+					OriginVendor:         origin,
+					CoefficientMilli:     coefficient,
+					MultiplierMilli:      listing.MultiplierMilli,
+					ModelMultiplierMilli: multiplier,
+					At:                   freezeAt,
+					CallCount:            audioBillable,
 					PerCallPriceMicro:    s.preFreeze.PerCallPriceMicro,
 				})
 			} else {

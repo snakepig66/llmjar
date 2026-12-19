@@ -388,3 +388,84 @@ func TestImageModelHealthProbeAndRestore(t *testing.T) {
 	assert.Equal(t, int32(3), h.imageCalls.Load())
 	assert.Zero(t, h.chatCalls.Load())
 }
+
+// TestAudioModelHealthProbeAndRestore proves the relay-triggered availability
+// probe and the restore probe follow a per-call audio model's capability: the
+// speech endpoint is called first (never chat), an ASR failure falls back to
+// transcription, a model-specific failure disables it with the truthful reason,
+// and a recovered probe re-enables it.
+func TestAudioModelHealthProbeAndRestore(t *testing.T) {
+	db := newListingTestDB(t)
+	key := uniqueTestKey("sk-audio-health")
+	seedPerCallAudioModel(t, db, "audio-health", SeedVendorDeepSeek, 1_500_000)
+	listing, err := CreateListing(db, CreateListingInput{
+		SellerID:        10023,
+		VendorID:        SeedVendorDeepSeek,
+		APIKey:          key,
+		Models:          []string{"audio-health"},
+		MultiplierMilli: 300,
+	})
+	require.NoError(t, err)
+	require.NoError(t, db.Model(&Listing{}).Where("id = ?", listing.ID).Update("status", ListingLive).Error)
+
+	h := &capabilityMock{models: []string{"audio-health"}, chatStatus: http.StatusNotFound}
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	target, err := url.Parse(srv.URL)
+	require.NoError(t, err)
+	restore := setSellerVerifyClientForTest(&http.Client{Transport: rewriteTransport{target: target}})
+	defer restore()
+
+	// Healthy audio probe: the model stays enabled, speech is called and chat is
+	// not.
+	verifyModelAvailabilityAsync(db, listing.ID, "audio-health")
+	var row ListingModel
+	require.NoError(t, db.Where("listing_id = ? AND model = ?", listing.ID, "audio-health").Take(&row).Error)
+	assert.True(t, row.Enabled)
+	assert.False(t, row.AutoDisabled)
+	assert.Equal(t, int32(1), h.audioSpeechCalls.Load())
+	assert.Zero(t, h.audioTranscriptionCalls.Load())
+	assert.Zero(t, h.chatCalls.Load())
+	var probe Probe
+	require.NoError(t, db.Where("listing_id = ? AND type = ?", listing.ID, ProbeTypeModelCheck).
+		Order("id DESC").Take(&probe).Error)
+	assert.True(t, probe.OK)
+	assert.Contains(t, probe.Detail, `"audio_mode":"speech"`)
+	assert.NotContains(t, probe.Detail, key)
+
+	// Move the probe outside the 10-minute dedup window and fail both speech and
+	// transcription: the ASR fallback is exercised and the model is auto-disabled
+	// with the truthful model-not-found reason.
+	require.NoError(t, db.Model(&Probe{}).Where("id = ?", probe.ID).
+		Update("created_at", time.Now().Add(-time.Hour)).Error)
+	h.audioSpeechStatus = http.StatusNotFound
+	h.audioSpeechResp = `{"error":{"message":"model not found"}}`
+	h.audioTranscriptionStatus = http.StatusNotFound
+	h.audioTranscriptionResp = `{"error":{"message":"model not found"}}`
+	verifyModelAvailabilityAsync(db, listing.ID, "audio-health")
+	require.NoError(t, db.Where("listing_id = ? AND model = ?", listing.ID, "audio-health").Take(&row).Error)
+	assert.False(t, row.Enabled)
+	assert.True(t, row.AutoDisabled)
+	assert.Equal(t, "model_not_found", row.DisabledReason)
+	assert.Contains(t, row.DisabledDetail, "模型不存在")
+	assert.NotContains(t, row.DisabledDetail, key)
+	assert.Equal(t, int32(2), h.audioSpeechCalls.Load())
+	assert.Equal(t, int32(1), h.audioTranscriptionCalls.Load())
+	assert.Zero(t, h.chatCalls.Load())
+
+	// Restore probes the speech endpoint again and re-enables the model.
+	h.audioSpeechStatus = 0
+	h.audioSpeechResp = ""
+	h.audioTranscriptionStatus = 0
+	h.audioTranscriptionResp = ""
+	result, err := RestoreAutoDisabledModels(db, listing.ID, listing.SellerID, time.Now())
+	require.NoError(t, err)
+	assert.Equal(t, 1, result.Restored)
+	assert.Empty(t, result.StillFailing)
+	require.NoError(t, db.Where("listing_id = ? AND model = ?", listing.ID, "audio-health").Take(&row).Error)
+	assert.True(t, row.Enabled)
+	assert.False(t, row.AutoDisabled)
+	assert.Equal(t, int32(3), h.audioSpeechCalls.Load())
+	assert.Equal(t, int32(1), h.audioTranscriptionCalls.Load())
+	assert.Zero(t, h.chatCalls.Load())
+}

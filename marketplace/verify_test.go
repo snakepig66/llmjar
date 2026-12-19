@@ -833,21 +833,33 @@ func createCapabilityListing(t *testing.T, db *gorm.DB, model string) Listing {
 	return listing
 }
 
-// seedPerCallImageModel inserts an operator-defined per-call image model
-// (capabilities ["image"], PerCallPriceMicro set) with NO token price book
-// row, so listing/verification tests exercise the per-call sellable path.
-func seedPerCallImageModel(t *testing.T, db *gorm.DB, name, vendor string, unit int64) {
+// seedPerCallModel inserts an operator-defined per-call model (capabilities
+// such as ["image"] or ["audio"], PerCallPriceMicro set) with NO token price
+// book row, so listing/verification tests exercise the per-call sellable path.
+func seedPerCallModel(t *testing.T, db *gorm.DB, name, vendor, capabilities string, unit int64) {
 	t.Helper()
 	require.NoError(t, db.Create(&ModelPool{
 		Name:                 name,
 		OriginVendor:         vendor,
-		Capabilities:         `["image"]`,
+		Capabilities:         capabilities,
 		Aliases:              `[]`,
 		VerifyPrompt:         poolVerifyPrompt,
 		Status:               PoolStatusActive,
 		PerCallPriceMicro:    unit,
 		PlazaMultiplierMilli: 1000,
 	}).Error)
+}
+
+// seedPerCallImageModel inserts a per-call image model.
+func seedPerCallImageModel(t *testing.T, db *gorm.DB, name, vendor string, unit int64) {
+	t.Helper()
+	seedPerCallModel(t, db, name, vendor, `["image"]`, unit)
+}
+
+// seedPerCallAudioModel inserts a per-call audio model.
+func seedPerCallAudioModel(t *testing.T, db *gorm.DB, name, vendor string, unit int64) {
+	t.Helper()
+	seedPerCallModel(t, db, name, vendor, `["audio"]`, unit)
 }
 
 // testPNGBytes returns the bytes of a minimal PNG header carrying width×height.
@@ -908,7 +920,27 @@ const (
 	defaultEmbeddingProbeResp = `{"object":"list","data":[{"object":"embedding","index":0,"embedding":[0.1,0.2,0.3]}],"usage":{"prompt_tokens":1,"total_tokens":1}}`
 	defaultRerankProbeResp    = `{"results":[{"index":0,"relevance_score":0.9}],"usage":{"total_tokens":3}}`
 	defaultImageProbeResp     = `{"created":1730000000,"data":[{"url":"https://cdn.example/probe.png"}],"usage":{"input_tokens":4,"output_tokens":1,"total_tokens":5}}`
+	defaultAudioASRProbeResp  = `{"text":"hello world","usage":{"prompt_tokens":12,"completion_tokens":3,"total_tokens":15}}`
 )
+
+// testMP3Payload is a minimal MP3 payload (ID3 header + one frame sync) used
+// by the audio probe mocks.
+var testMP3Payload = []byte("ID3\x04\x00\x00\x00\x00\x00\x00\xff\xfb\x90\x00\x00\x00\x00")
+
+// testAudioPayload returns a bytes payload recognized as one of the audio
+// containers the probe accepts.
+func testAudioPayload(format string) []byte {
+	switch format {
+	case "wav":
+		return []byte("RIFF\x24\x00\x00\x00WAVEfmt \x10\x00\x00\x00")
+	case "ogg":
+		return []byte("OggS\x00\x02\x00\x00\x00\x00\x00\x00")
+	case "flac":
+		return []byte("fLaC\x00\x00\x00\x00")
+	default:
+		return testMP3Payload
+	}
+}
 
 // capabilityMock is a mock OpenAI-compatible vendor for capability probes. It
 // records which endpoints and request bodies it saw so tests can prove an
@@ -918,25 +950,37 @@ type capabilityMock struct {
 	models        []string
 	allowedModels []string
 
-	embeddingStatus int
-	embeddingResp   string
-	rerankStatus    int
-	rerankResp      string
-	imageStatus     int
-	imageResp       string
-	chatStatus      int
-	chatResp        string
+	embeddingStatus          int
+	embeddingResp            string
+	rerankStatus             int
+	rerankResp               string
+	imageStatus              int
+	imageResp                string
+	audioSpeechStatus        int
+	audioSpeechResp          string
+	audioSpeechContentType   string
+	audioSpeechEmpty         bool
+	audioTranscriptionStatus int
+	audioTranscriptionResp   string
+	chatStatus               int
+	chatResp                 string
 
-	embeddingCalls atomic.Int32
-	rerankCalls    atomic.Int32
-	imageCalls     atomic.Int32
-	chatCalls      atomic.Int32
+	embeddingCalls          atomic.Int32
+	rerankCalls             atomic.Int32
+	imageCalls              atomic.Int32
+	audioSpeechCalls        atomic.Int32
+	audioTranscriptionCalls atomic.Int32
+	chatCalls               atomic.Int32
 
-	mu            sync.Mutex
-	embeddingBody map[string]any
-	rerankBody    map[string]any
-	imageBody     map[string]any
-	lastAuth      string
+	mu                        sync.Mutex
+	embeddingBody             map[string]any
+	rerankBody                map[string]any
+	imageBody                 map[string]any
+	audioSpeechBody           map[string]any
+	audioTranscriptionModel   string
+	audioTranscriptionFormat  string
+	audioTranscriptionHasFile bool
+	lastAuth                  string
 }
 
 func (h *capabilityMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -1013,6 +1057,57 @@ func (h *capabilityMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_, _ = w.Write([]byte(defaultImageProbeResp))
+	case "/v1/audio/speech":
+		h.audioSpeechCalls.Add(1)
+		body := decodeCapabilityMockBody(r)
+		h.mu.Lock()
+		h.audioSpeechBody = body
+		h.mu.Unlock()
+		if !capabilityMockAllows(h.allowedModels, body) {
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"error":{"message":"model not found"}}`))
+			return
+		}
+		contentType := h.audioSpeechContentType
+		if contentType == "" {
+			contentType = "audio/mpeg"
+		}
+		w.Header().Set("Content-Type", contentType)
+		status := h.audioSpeechStatus
+		if status == 0 {
+			status = http.StatusOK
+		}
+		w.WriteHeader(status)
+		if status == http.StatusOK && !h.audioSpeechEmpty {
+			if h.audioSpeechResp != "" {
+				_, _ = w.Write([]byte(h.audioSpeechResp))
+			} else {
+				_, _ = w.Write(testAudioPayload("mp3"))
+			}
+		}
+	case "/v1/audio/transcriptions":
+		h.audioTranscriptionCalls.Add(1)
+		_ = r.ParseMultipartForm(1 << 20)
+		h.mu.Lock()
+		h.audioTranscriptionModel = r.FormValue("model")
+		h.audioTranscriptionFormat = r.FormValue("response_format")
+		h.audioTranscriptionHasFile = r.MultipartForm != nil && len(r.MultipartForm.File["file"]) > 0
+		h.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		status := h.audioTranscriptionStatus
+		if status == 0 {
+			status = http.StatusOK
+		}
+		w.WriteHeader(status)
+		if status != http.StatusOK {
+			_, _ = w.Write([]byte(`{"error":{"message":"model not found"}}`))
+			return
+		}
+		if h.audioTranscriptionResp != "" {
+			_, _ = w.Write([]byte(h.audioTranscriptionResp))
+			return
+		}
+		_, _ = w.Write([]byte(defaultAudioASRProbeResp))
 	default:
 		w.WriteHeader(http.StatusNotFound)
 	}
@@ -1057,6 +1152,18 @@ func (h *capabilityMock) imageRequest() map[string]any {
 	return h.imageBody
 }
 
+func (h *capabilityMock) audioSpeechRequest() map[string]any {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.audioSpeechBody
+}
+
+func (h *capabilityMock) audioTranscriptionRequest() (model, responseFormat string, hasFile bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.audioTranscriptionModel, h.audioTranscriptionFormat, h.audioTranscriptionHasFile
+}
+
 func (h *capabilityMock) authHeader() string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -1076,6 +1183,10 @@ func TestResolveListingProbeKind(t *testing.T) {
 	seedCapabilityModel(t, db, "image-probe-kind", SeedVendorDeepSeek, `["image"]`)
 	seedCapabilityModel(t, db, "dual-image-probe-kind", SeedVendorDeepSeek, `["text","image"]`)
 	seedCapabilityModel(t, db, "video-probe-kind", SeedVendorDeepSeek, `["video"]`)
+	seedCapabilityModel(t, db, "audio-probe-kind", SeedVendorDeepSeek, `["audio"]`)
+	seedCapabilityModel(t, db, "chat-audio-probe-kind", SeedVendorDeepSeek, `["text","audio"]`)
+	seedPerCallAudioModel(t, db, "per-call-audio-probe-kind", SeedVendorDeepSeek, 1_500_000)
+	seedPerCallModel(t, db, "per-call-chat-audio-probe-kind", SeedVendorDeepSeek, `["text","audio"]`, 1_500_000)
 	require.NoError(t, db.Model(&ModelPool{}).Where("name = ?", "embed-probe-kind").
 		Update("aliases", `["Embed-Alias"]`).Error)
 
@@ -1092,6 +1203,13 @@ func TestResolveListingProbeKind(t *testing.T) {
 		{"dual-image-embed-kind", modelProbeKindEmbedding, "embedding takes precedence"},
 		{"image-probe-kind", modelProbeKindImage, ""},
 		{"dual-image-probe-kind", modelProbeKindImage, ""},
+		{"audio-probe-kind", modelProbeKindAudio, ""},
+		// A token-priced multimodal chat model carrying `audio` keeps the chat
+		// probe (the seeded doubao-seed-evolving case); an audio model sold per
+		// call takes the audio probe even when it also carries `text`.
+		{"chat-audio-probe-kind", modelProbeKindChat, ""},
+		{"per-call-audio-probe-kind", modelProbeKindAudio, ""},
+		{"per-call-chat-audio-probe-kind", modelProbeKindAudio, ""},
 		{"video-probe-kind", "", "暂无对应的验真探针"},
 		{"empty-probe-kind", "", "能力标签"},
 		{"not-in-pool-kind", "", "模型池"},
@@ -1367,6 +1485,166 @@ func TestVerifyListingImageProbe(t *testing.T) {
 	}
 }
 
+// TestVerifyListingAudioProbe covers per-call audio models: verification tries
+// the minimal /v1/audio/speech request first and, when that endpoint is
+// unsupported for the model (400/404/405 or a non-audio 2xx), falls back to the
+// multipart /v1/audio/transcriptions probe with the embedded WAV fixture. It
+// accepts a real audio payload (2xx + audio/* + parseable WAV/MP3/OGG/… header)
+// or a non-empty transcript JSON, records the detected protocol in
+// AudioMode/audio_mode, never calls chat/embedding/rerank/image, and fails
+// closed for empty audio, empty transcript, malformed responses and upstream
+// errors without echoing the key or upstream body.
+func TestVerifyListingAudioProbe(t *testing.T) {
+	cases := []struct {
+		name        string
+		mutate      func(*capabilityMock)
+		wantOK      bool
+		wantMode    string
+		wantReason  string
+		wantReason2 string
+		wantSpeech  int32
+		wantTrans   int32
+		wantProbed  bool
+	}{
+		{
+			name: "speech success", mutate: func(*capabilityMock) {},
+			wantOK: true, wantMode: string(audioProbeModeSpeech), wantSpeech: 1, wantProbed: true,
+		},
+		{
+			name: "ASR speech 404 falls back to transcription",
+			mutate: func(h *capabilityMock) {
+				h.audioSpeechStatus = http.StatusNotFound
+				h.audioSpeechResp = `{"error":{"message":"speech endpoint not supported"}}`
+			},
+			wantOK: true, wantMode: string(audioProbeModeTranscription), wantSpeech: 1, wantTrans: 1, wantProbed: true,
+		},
+		{
+			name: "ASR speech 400 falls back to transcription",
+			mutate: func(h *capabilityMock) {
+				h.audioSpeechStatus = http.StatusBadRequest
+			},
+			wantOK: true, wantMode: string(audioProbeModeTranscription), wantSpeech: 1, wantTrans: 1, wantProbed: true,
+		},
+		{
+			name: "both speech and transcription fail names both reasons",
+			mutate: func(h *capabilityMock) {
+				h.audioSpeechStatus = http.StatusNotFound
+				h.audioTranscriptionStatus = http.StatusNotFound
+				h.audioTranscriptionResp = `{"error":{"message":"secret upstream body must not be echoed"}}`
+			},
+			wantReason: "音频语音探针失败", wantReason2: "音频转写探针失败", wantSpeech: 1, wantTrans: 1, wantProbed: true,
+		},
+		{
+			name: "speech 2xx empty audio fails without fallback",
+			mutate: func(h *capabilityMock) {
+				h.audioSpeechEmpty = true
+			},
+			wantReason: "音频数据为空", wantSpeech: 1, wantTrans: 0, wantProbed: true,
+		},
+		{
+			name: "speech 2xx JSON error falls back then fails when ASR also fails",
+			mutate: func(h *capabilityMock) {
+				h.audioSpeechContentType = "application/json"
+				h.audioSpeechResp = `{"error":{"message":"not an audio endpoint"}}`
+				h.audioTranscriptionStatus = http.StatusNotFound
+			},
+			wantReason: "不是有效音频", wantSpeech: 1, wantTrans: 1, wantProbed: true,
+		},
+		{
+			name: "speech 500 fails without fallback",
+			mutate: func(h *capabilityMock) {
+				h.audioSpeechStatus = http.StatusInternalServerError
+				h.audioSpeechResp = `{"error":{"message":"secret upstream body must not be echoed"}}`
+			},
+			wantReason: "上游服务异常", wantSpeech: 1, wantTrans: 0, wantProbed: true,
+		},
+		{
+			name: "transcription empty text fails",
+			mutate: func(h *capabilityMock) {
+				h.audioSpeechStatus = http.StatusNotFound
+				h.audioTranscriptionResp = `{"text":"   "}`
+			},
+			wantReason: "转录文本为空", wantSpeech: 1, wantTrans: 1, wantProbed: true,
+		},
+		{
+			name: "transcription malformed body fails",
+			mutate: func(h *capabilityMock) {
+				h.audioSpeechStatus = http.StatusNotFound
+				h.audioTranscriptionResp = `not json at all`
+			},
+			wantReason: "无法解析", wantSpeech: 1, wantTrans: 1, wantProbed: true,
+		},
+		{
+			name: "model not exposed by key",
+			mutate: func(h *capabilityMock) {
+				h.models = []string{"other-model"}
+			},
+			wantReason: "可用模型列表", wantSpeech: 0, wantTrans: 0, wantProbed: false,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := &capabilityMock{models: []string{"audio-probe"}, chatStatus: http.StatusNotFound}
+			tc.mutate(h)
+			db, listing, client := newCapabilityVerifyFixture(t, h, "audio-probe", `["audio"]`)
+			res, err := VerifyListing(context.Background(), db, client,
+				NewVerifyLimiter(VerifyMaxConcurrent, VerifyPerMinute), listing.ID)
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantOK, res.OK, "fail reason: %s", res.FailReason)
+			assert.Zero(t, h.chatCalls.Load(), "an audio model must never receive a chat probe")
+			assert.Zero(t, h.embeddingCalls.Load())
+			assert.Zero(t, h.rerankCalls.Load())
+			assert.Zero(t, h.imageCalls.Load())
+			require.Len(t, res.ModelResults, 1)
+			mr := res.ModelResults[0]
+			assert.Equal(t, "audio-probe", mr.Model)
+			assert.Equal(t, tc.wantMode, mr.AudioMode)
+			assert.False(t, mr.PromptCacheSupport)
+
+			row, err := GetListing(db, listing.ID)
+			require.NoError(t, err)
+			assert.NotContains(t, res.FailReason, verifyTestKey)
+			assert.NotContains(t, res.FailReason, "secret upstream body")
+			if tc.wantOK {
+				assert.Empty(t, res.FailReason)
+				assert.True(t, mr.OK)
+				assert.Equal(t, ListingCanary, row.Status)
+			} else {
+				assert.Contains(t, res.FailReason, tc.wantReason)
+				if tc.wantReason2 != "" {
+					assert.Contains(t, res.FailReason, tc.wantReason2)
+				}
+				assert.False(t, mr.OK)
+				assert.Equal(t, ListingDraft, row.Status)
+			}
+			probes := listVerifyProbes(t, db, listing.ID)
+			require.Len(t, probes, 1)
+			assert.NotContains(t, probes[0].Detail, verifyTestKey, "§2.3: probe detail carries no key")
+			assert.NotContains(t, probes[0].Detail, "secret upstream body")
+			if tc.wantMode != "" {
+				assert.Contains(t, probes[0].Detail, `"audio_mode":"`+tc.wantMode+`"`)
+			}
+
+			assert.Equal(t, tc.wantSpeech, h.audioSpeechCalls.Load())
+			assert.Equal(t, tc.wantTrans, h.audioTranscriptionCalls.Load())
+			if tc.wantSpeech > 0 {
+				body := h.audioSpeechRequest()
+				require.NotNil(t, body)
+				assert.Equal(t, "audio-probe", body["model"])
+				assert.Equal(t, audioProbeInput, body["input"])
+				assert.Equal(t, audioProbeVoice, body["voice"])
+				assert.Equal(t, "Bearer "+verifyTestKey, h.authHeader())
+			}
+			if tc.wantTrans > 0 {
+				model, format, hasFile := h.audioTranscriptionRequest()
+				assert.Equal(t, "audio-probe", model)
+				assert.Equal(t, audioProbeTranscriptionFormat, format)
+				assert.True(t, hasFile, "the embedded WAV fixture must be uploaded as the file part")
+			}
+		})
+	}
+}
+
 // TestVerifyListingCapabilityClassificationFailsClosed proves a model without
 // usable capability tags or without a probe adapter is never probed with a
 // guessed chat call and never passes.
@@ -1435,6 +1713,17 @@ type capabilityFingerprintMock struct {
 	candidateImageBadB64    bool // fingerprint b64_json cannot be decoded
 	candidateImageNotImage  bool // fingerprint b64_json is not PNG/JPEG
 	officialNoUsage         bool
+
+	// Audio probe knobs (kind == modelProbeKindAudio). officialStatus and
+	// candidateStatus select the speech endpoint status: 0/200 means TTS is
+	// served, 400/404 means the side is an ASR model and must fall back to
+	// transcription. Audio formats default to "mp3".
+	officialAudioFormat               string
+	candidateAudioFormat              string
+	officialAudioTranscriptionStatus  int
+	candidateAudioTranscriptionStatus int
+	candidateAudioEmptySpeech         bool
+	candidateAudioEmptyText           bool
 
 	candidateBadStructure bool
 	candidateBadIndex     bool
@@ -1551,6 +1840,66 @@ func (h *capabilityFingerprintMock) ServeHTTP(w http.ResponseWriter, r *http.Req
 			return
 		}
 		_, _ = w.Write(h.imageResponsePayload(official, fingerprint))
+	case "/v1/audio/speech":
+		body := decodeCapabilityMockBody(r)
+		official := r.Header.Get("Authorization") == "Bearer "+h.officialKey
+		fingerprint := capabilityFingerprintRequest(h.kind, body)
+		if fingerprint {
+			h.fingerprintCalls.Add(1)
+			h.mu.Lock()
+			h.fingerprintBody = body
+			h.fingerprintAuth = r.Header.Get("Authorization")
+			h.mu.Unlock()
+		}
+		status := h.candidateStatus
+		if official {
+			status = h.officialStatus
+		}
+		if status != 0 && status != http.StatusOK {
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(`{"error":{"message":"upstream secret body must not be echoed"}}`))
+			return
+		}
+		w.Header().Set("Content-Type", "audio/mpeg")
+		w.WriteHeader(http.StatusOK)
+		if !official && h.candidateAudioEmptySpeech {
+			return
+		}
+		format := h.candidateAudioFormat
+		if official {
+			format = h.officialAudioFormat
+		}
+		_, _ = w.Write(testAudioPayload(format))
+	case "/v1/audio/transcriptions":
+		_ = r.ParseMultipartForm(1 << 20)
+		official := r.Header.Get("Authorization") == "Bearer "+h.officialKey
+		status := h.candidateAudioTranscriptionStatus
+		if official {
+			status = h.officialAudioTranscriptionStatus
+		}
+		if status != 0 && status != http.StatusOK {
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(`{"error":{"message":"upstream secret body must not be echoed"}}`))
+			return
+		}
+		text := "hello world"
+		tokens := h.candidateTokens
+		noUsage := h.candidateNoUsage
+		if official {
+			text = "hello world"
+			tokens = h.officialTokens
+			noUsage = h.officialNoUsage
+		}
+		if !official && h.candidateAudioEmptyText {
+			text = "   "
+		}
+		payload := map[string]any{"text": text, "model": h.model}
+		if tokens > 0 && !noUsage {
+			payload["usage"] = map[string]any{"prompt_tokens": tokens, "total_tokens": tokens}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		raw, _ := common.Marshal(payload)
+		_, _ = w.Write(raw)
 	default:
 		http.NotFound(w, r)
 	}
@@ -1626,6 +1975,9 @@ func capabilityFingerprintRequest(kind modelProbeKind, body map[string]any) bool
 	case modelProbeKindImage:
 		prompt, _ := body["prompt"].(string)
 		return prompt != imageProbePrompt
+	case modelProbeKindAudio:
+		input, _ := body["input"].(string)
+		return input != audioProbeInput
 	default:
 		return false
 	}
@@ -1840,6 +2192,160 @@ func TestVerifyListingCapabilityFingerprint(t *testing.T) {
 			}
 			assert.Contains(t, res.FailReason, tc.wantReason)
 			assert.Equal(t, ListingDraft, row.Status)
+		})
+	}
+}
+
+// TestVerifyListingAudioFingerprint drives VerifyListing with platform keys
+// configured for an audio model. TTS sides compare the parsed audio format and
+// non-empty payload; ASR sides compare the transcript structure and optional
+// usage tokens within the existing tolerance. Mode mismatches, format
+// mismatches, one-sided usage, empty transcripts and official failures all fail
+// closed without leaking a key or upstream body.
+func TestVerifyListingAudioFingerprint(t *testing.T) {
+	const officialKey = "sk-audio-platform-official"
+
+	cases := []struct {
+		name              string
+		mutate            func(*capabilityFingerprintMock)
+		wantOK            bool
+		wantChecked       bool
+		wantMatched       bool
+		wantReason        string
+		wantNoFingerprint bool
+	}{
+		{
+			name:   "TTS speech format match",
+			mutate: func(*capabilityFingerprintMock) {},
+			wantOK: true, wantChecked: true, wantMatched: true,
+		},
+		{
+			name: "TTS speech format mismatch",
+			mutate: func(h *capabilityFingerprintMock) {
+				h.officialAudioFormat, h.candidateAudioFormat = "mp3", "wav"
+			},
+			wantOK: false, wantChecked: true, wantMatched: false, wantReason: "audio format mismatch",
+		},
+		{
+			name: "TTS vs ASR mode mismatch",
+			mutate: func(h *capabilityFingerprintMock) {
+				// Official serves speech; candidate returns 404 for speech and
+				// falls back to transcription, so the protocols are not
+				// comparable.
+				h.candidateStatus = http.StatusNotFound
+			},
+			wantOK: false, wantChecked: true, wantMatched: false, wantReason: "audio probe mode mismatch",
+		},
+		{
+			name: "TTS candidate empty speech fails closed",
+			mutate: func(h *capabilityFingerprintMock) {
+				h.candidateAudioEmptySpeech = true
+			},
+			// The candidate callability probe itself fails on the empty audio
+			// response, so the fingerprint phase never runs.
+			wantOK: false, wantReason: "音频数据为空", wantNoFingerprint: true,
+		},
+		{
+			name: "TTS official failure",
+			mutate: func(h *capabilityFingerprintMock) {
+				h.officialStatus = http.StatusInternalServerError
+			},
+			wantOK: false, wantChecked: false, wantMatched: false, wantReason: "fingerprint",
+		},
+		{
+			name: "ASR transcription match with usage tokens",
+			mutate: func(h *capabilityFingerprintMock) {
+				h.officialStatus, h.candidateStatus = http.StatusNotFound, http.StatusNotFound
+				h.officialTokens, h.candidateTokens = 100, 100
+			},
+			wantOK: true, wantChecked: true, wantMatched: true,
+		},
+		{
+			name: "ASR transcription token mismatch",
+			mutate: func(h *capabilityFingerprintMock) {
+				h.officialStatus, h.candidateStatus = http.StatusNotFound, http.StatusNotFound
+				h.officialTokens, h.candidateTokens = 100, 500
+			},
+			wantOK: false, wantChecked: true, wantMatched: false, wantReason: "prompt token mismatch",
+		},
+		{
+			name: "ASR transcription both sides without usage",
+			mutate: func(h *capabilityFingerprintMock) {
+				h.officialStatus, h.candidateStatus = http.StatusNotFound, http.StatusNotFound
+			},
+			wantOK: true, wantChecked: true, wantMatched: true,
+		},
+		{
+			name: "ASR transcription usage present on one side only",
+			mutate: func(h *capabilityFingerprintMock) {
+				h.officialStatus, h.candidateStatus = http.StatusNotFound, http.StatusNotFound
+				h.officialTokens, h.candidateTokens = 100, 0
+			},
+			wantOK: false, wantChecked: false, wantMatched: false, wantReason: "fingerprint",
+		},
+		{
+			name: "ASR transcription candidate empty text",
+			mutate: func(h *capabilityFingerprintMock) {
+				h.officialStatus, h.candidateStatus = http.StatusNotFound, http.StatusNotFound
+				h.candidateAudioEmptyText = true
+			},
+			wantOK: false, wantReason: "转录文本为空", wantNoFingerprint: true,
+		},
+		{
+			name: "ASR transcription official failure",
+			mutate: func(h *capabilityFingerprintMock) {
+				h.officialStatus, h.candidateStatus = http.StatusNotFound, http.StatusNotFound
+				h.officialAudioTranscriptionStatus = http.StatusInternalServerError
+			},
+			wantOK: false, wantChecked: false, wantMatched: false, wantReason: "fingerprint",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := &capabilityFingerprintMock{
+				officialKey:  officialKey,
+				kind:         modelProbeKindAudio,
+				model:        "audio-fp",
+				officialDim:  8,
+				candidateDim: 8,
+			}
+			tc.mutate(h)
+			db, listing, client := newCapabilityVerifyFixture(t, h, "audio-fp", `["audio"]`)
+			t.Setenv(PlatformKeysEnv, `{"deepseek":"`+officialKey+`"}`)
+			res, err := VerifyListing(context.Background(), db, client,
+				NewVerifyLimiter(VerifyMaxConcurrent, VerifyPerMinute), listing.ID)
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantOK, res.OK, "fail reason: %s", res.FailReason)
+			if tc.wantNoFingerprint {
+				assert.Empty(t, res.Fingerprints, "callability failure short-circuits fingerprinting")
+			} else {
+				require.Len(t, res.Fingerprints, 1)
+				fr := res.Fingerprints[0]
+				assert.Equal(t, tc.wantChecked, fr.Checked)
+				assert.Equal(t, tc.wantMatched, fr.Matched)
+			}
+			row, err := GetListing(db, listing.ID)
+			require.NoError(t, err)
+			probes := listVerifyProbes(t, db, listing.ID)
+			require.Len(t, probes, 1)
+			assert.NotContains(t, probes[0].Detail, verifyTestKey)
+			assert.NotContains(t, probes[0].Detail, officialKey)
+			assert.NotContains(t, probes[0].Detail, "upstream secret body")
+			if tc.wantOK {
+				assert.Empty(t, res.FailReason)
+				assert.Equal(t, ListingCanary, row.Status)
+			} else {
+				assert.Contains(t, res.FailReason, tc.wantReason)
+				assert.Equal(t, ListingDraft, row.Status)
+			}
+			if tc.wantChecked && h.fingerprintCalls.Load() > 0 {
+				body, auth := h.lastFingerprint()
+				require.NotNil(t, body, "the TTS fingerprint must send the verify prompt")
+				assert.Equal(t, "audio-fp", body["model"])
+				assert.Equal(t, poolVerifyPrompt, body["input"])
+				assert.Equal(t, audioProbeVoice, body["voice"])
+				assert.Equal(t, "Bearer "+verifyTestKey, auth, "the candidate fingerprint call is recorded last")
+			}
 		})
 	}
 }
