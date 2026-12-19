@@ -345,4 +345,76 @@ describe('adminErrorMessage', () => {
       auditErrors.resultInvalid,
     )
   })
+
+  it('translates ad slot config, review and order failures', () => {
+    const adSlotErrors = copy.pages.adminAdSlots.errors
+    const adSlotConfig = copy.pages.adminAdSlots.config.validation
+
+    expect(
+      adminErrorMessage(new ApiError(500, undefined, 'Failed to load ad slot status')),
+    ).toBe(adSlotErrors.loadStatus)
+    expect(
+      adminErrorMessage(new ApiError(500, undefined, 'Failed to load ad orders')),
+    ).toBe(adSlotErrors.loadOrders)
+    expect(
+      adminErrorMessage(
+        new ApiError(400, undefined, 'Only pending review ad orders can be approved'),
+      ),
+    ).toBe(adSlotErrors.notPendingApprove)
+    expect(
+      adminErrorMessage(
+        new ApiError(400, undefined, 'Only pending review ad orders can be rejected'),
+      ),
+    ).toBe(adSlotErrors.notPendingReject)
+    expect(adminErrorMessage(new ApiError(404, undefined, 'Ad order not found'))).toBe(
+      adSlotErrors.orderNotFound,
+    )
+    expect(adminErrorMessage(new ApiError(409, undefined, 'Ad slot is occupied'))).toBe(
+      adSlotErrors.slotOccupied,
+    )
+    expect(
+      adminErrorMessage(new ApiError(409, undefined, 'Ad slot has a pending order')),
+    ).toBe(adSlotErrors.slotPending)
+    expect(
+      adminErrorMessage(new ApiError(409, undefined, 'Ad slot is no longer available')),
+    ).toBe(adSlotErrors.slotUnavailable)
+    expect(
+      adminErrorMessage(
+        new ApiError(402, undefined, 'Insufficient balance'),
+      ),
+    ).toBe(adSlotErrors.insufficientBalance)
+    expect(
+      adminErrorMessage(
+        new ApiError(
+          400,
+          undefined,
+          'image_price_micro_per_day must be positive when ad slot sales are enabled',
+        ),
+      ),
+    ).toBe(adSlotErrors.imagePricePositive)
+    expect(
+      adminErrorMessage(new ApiError(400, undefined, 'min_days must be at least 1')),
+    ).toBe(adSlotConfig.minDaysInvalid)
+    expect(
+      adminErrorMessage(
+        new ApiError(400, undefined, 'max_days must be greater than or equal to min_days'),
+      ),
+    ).toBe(adSlotConfig.maxDaysTooSmall)
+    expect(
+      adminErrorMessage(
+        new ApiError(400, undefined, 'Reject reason must not exceed 500 characters'),
+      ),
+    ).toBe(adSlotErrors.rejectReasonTooLong)
+    expect(
+      adminErrorMessage(new ApiError(500, undefined, 'Failed to save ad slot sale config')),
+    ).toBe(adSlotErrors.saveFailed)
+    expect(
+      adminErrorMessage(new ApiError(400, undefined, 'days must be between 1 and 365')),
+    ).toBe(adSlotErrors.daysRange)
+    expect(
+      adminErrorMessage(
+        new ApiError(400, undefined, 'Invalid ad slot sale config payload'),
+      ),
+    ).toBe(adSlotErrors.invalidPayload)
+  })
 })

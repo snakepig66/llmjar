@@ -38,6 +38,7 @@ import { Route as AdminPricesRouteImport } from './routes/admin/prices'
 import { Route as AdminToolsRouteImport } from './routes/admin/tools'
 import { Route as ConsoleIndexRouteImport } from './routes/console/index'
 import { Route as ConsoleAccountRouteImport } from './routes/console/account'
+import { Route as ConsoleAdsRouteImport } from './routes/console/ads'
 import { Route as ConsoleEarningsRouteImport } from './routes/console/earnings'
 import { Route as ConsoleListingsRouteImport } from './routes/console/listings'
 import { Route as ConsoleOnboardingRouteImport } from './routes/console/onboarding'
@@ -59,6 +60,7 @@ import { Route as ConsoleListingsIndexRouteImport } from './routes/console/listi
 import { Route as ConsoleListingsIdRouteImport } from './routes/console/listings/$id'
 import { Route as ConsoleListingsNewRouteImport } from './routes/console/listings/new'
 import { Route as ConsoleOpsIndexRouteImport } from './routes/console/ops/index'
+import { Route as ConsoleOpsAdSlotsRouteImport } from './routes/console/ops/ad-slots'
 import { Route as ConsoleOpsAuditRouteImport } from './routes/console/ops/audit'
 import { Route as ConsoleOpsChannelsRouteImport } from './routes/console/ops/channels'
 import { Route as ConsoleOpsGatewayRouteImport } from './routes/console/ops/gateway'
@@ -240,6 +242,11 @@ const ConsoleAccountRoute = ConsoleAccountRouteImport.update({
   path: '/account',
   getParentRoute: () => ConsoleRoute,
 } as any)
+const ConsoleAdsRoute = ConsoleAdsRouteImport.update({
+  id: '/ads',
+  path: '/ads',
+  getParentRoute: () => ConsoleRoute,
+} as any)
 const ConsoleEarningsRoute = ConsoleEarningsRouteImport.update({
   id: '/earnings',
   path: '/earnings',
@@ -343,6 +350,11 @@ const ConsoleListingsNewRoute = ConsoleListingsNewRouteImport.update({
 const ConsoleOpsIndexRoute = ConsoleOpsIndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => ConsoleOpsRoute,
+} as any)
+const ConsoleOpsAdSlotsRoute = ConsoleOpsAdSlotsRouteImport.update({
+  id: '/ad-slots',
+  path: '/ad-slots',
   getParentRoute: () => ConsoleOpsRoute,
 } as any)
 const ConsoleOpsAuditRoute = ConsoleOpsAuditRouteImport.update({
@@ -553,6 +565,7 @@ export interface FileRoutesByFullPath {
   '/admin/prices': typeof AdminPricesRoute
   '/admin/tools': typeof AdminToolsRoute
   '/console/account': typeof ConsoleAccountRoute
+  '/console/ads': typeof ConsoleAdsRoute
   '/console/earnings': typeof ConsoleEarningsRouteWithChildren
   '/console/listings': typeof ConsoleListingsRouteWithChildren
   '/console/onboarding': typeof ConsoleOnboardingRoute
@@ -572,6 +585,7 @@ export interface FileRoutesByFullPath {
   '/console/keys/$id': typeof ConsoleKeysIdRoute
   '/console/listings/$id': typeof ConsoleListingsIdRoute
   '/console/listings/new': typeof ConsoleListingsNewRoute
+  '/console/ops/ad-slots': typeof ConsoleOpsAdSlotsRoute
   '/console/ops/audit': typeof ConsoleOpsAuditRoute
   '/console/ops/channels': typeof ConsoleOpsChannelsRoute
   '/console/ops/gateway': typeof ConsoleOpsGatewayRoute
@@ -638,6 +652,7 @@ export interface FileRoutesByTo {
   '/admin/prices': typeof AdminPricesRoute
   '/admin/tools': typeof AdminToolsRoute
   '/console/account': typeof ConsoleAccountRoute
+  '/console/ads': typeof ConsoleAdsRoute
   '/console/onboarding': typeof ConsoleOnboardingRoute
   '/console/records': typeof ConsoleRecordsRoute
   '/console/referrals': typeof ConsoleReferralsRoute
@@ -654,6 +669,7 @@ export interface FileRoutesByTo {
   '/console/keys/$id': typeof ConsoleKeysIdRoute
   '/console/listings/$id': typeof ConsoleListingsIdRoute
   '/console/listings/new': typeof ConsoleListingsNewRoute
+  '/console/ops/ad-slots': typeof ConsoleOpsAdSlotsRoute
   '/console/ops/audit': typeof ConsoleOpsAuditRoute
   '/console/ops/channels': typeof ConsoleOpsChannelsRoute
   '/console/ops/gateway': typeof ConsoleOpsGatewayRoute
@@ -720,6 +736,7 @@ export interface FileRoutesById {
   '/admin/prices': typeof AdminPricesRoute
   '/admin/tools': typeof AdminToolsRoute
   '/console/account': typeof ConsoleAccountRoute
+  '/console/ads': typeof ConsoleAdsRoute
   '/console/earnings': typeof ConsoleEarningsRouteWithChildren
   '/console/listings': typeof ConsoleListingsRouteWithChildren
   '/console/onboarding': typeof ConsoleOnboardingRoute
@@ -739,6 +756,7 @@ export interface FileRoutesById {
   '/console/keys/$id': typeof ConsoleKeysIdRoute
   '/console/listings/$id': typeof ConsoleListingsIdRoute
   '/console/listings/new': typeof ConsoleListingsNewRoute
+  '/console/ops/ad-slots': typeof ConsoleOpsAdSlotsRoute
   '/console/ops/audit': typeof ConsoleOpsAuditRoute
   '/console/ops/channels': typeof ConsoleOpsChannelsRoute
   '/console/ops/gateway': typeof ConsoleOpsGatewayRoute
@@ -809,6 +827,7 @@ export interface FileRouteTypes {
     | '/admin/prices'
     | '/admin/tools'
     | '/console/account'
+    | '/console/ads'
     | '/console/earnings'
     | '/console/listings'
     | '/console/onboarding'
@@ -828,6 +847,7 @@ export interface FileRouteTypes {
     | '/console/keys/$id'
     | '/console/listings/$id'
     | '/console/listings/new'
+    | '/console/ops/ad-slots'
     | '/console/ops/audit'
     | '/console/ops/channels'
     | '/console/ops/gateway'
@@ -894,6 +914,7 @@ export interface FileRouteTypes {
     | '/admin/prices'
     | '/admin/tools'
     | '/console/account'
+    | '/console/ads'
     | '/console/onboarding'
     | '/console/records'
     | '/console/referrals'
@@ -910,6 +931,7 @@ export interface FileRouteTypes {
     | '/console/keys/$id'
     | '/console/listings/$id'
     | '/console/listings/new'
+    | '/console/ops/ad-slots'
     | '/console/ops/audit'
     | '/console/ops/channels'
     | '/console/ops/gateway'
@@ -975,6 +997,7 @@ export interface FileRouteTypes {
     | '/admin/prices'
     | '/admin/tools'
     | '/console/account'
+    | '/console/ads'
     | '/console/earnings'
     | '/console/listings'
     | '/console/onboarding'
@@ -994,6 +1017,7 @@ export interface FileRouteTypes {
     | '/console/keys/$id'
     | '/console/listings/$id'
     | '/console/listings/new'
+    | '/console/ops/ad-slots'
     | '/console/ops/audit'
     | '/console/ops/channels'
     | '/console/ops/gateway'
@@ -1265,6 +1289,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ConsoleAccountRouteImport
       parentRoute: typeof ConsoleRoute
     }
+    '/console/ads': {
+      id: '/console/ads'
+      path: '/ads'
+      fullPath: '/console/ads'
+      preLoaderRoute: typeof ConsoleAdsRouteImport
+      parentRoute: typeof ConsoleRoute
+    }
     '/console/earnings': {
       id: '/console/earnings'
       path: '/earnings'
@@ -1410,6 +1441,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/console/ops/'
       preLoaderRoute: typeof ConsoleOpsIndexRouteImport
+      parentRoute: typeof ConsoleOpsRoute
+    }
+    '/console/ops/ad-slots': {
+      id: '/console/ops/ad-slots'
+      path: '/ad-slots'
+      fullPath: '/console/ops/ad-slots'
+      preLoaderRoute: typeof ConsoleOpsAdSlotsRouteImport
       parentRoute: typeof ConsoleOpsRoute
     }
     '/console/ops/audit': {
@@ -1761,6 +1799,7 @@ const ConsoleOpsToolsRouteWithChildren = ConsoleOpsToolsRoute._addFileChildren(
 )
 
 interface ConsoleOpsRouteChildren {
+  ConsoleOpsAdSlotsRoute: typeof ConsoleOpsAdSlotsRoute
   ConsoleOpsAuditRoute: typeof ConsoleOpsAuditRoute
   ConsoleOpsChannelsRoute: typeof ConsoleOpsChannelsRoute
   ConsoleOpsGatewayRoute: typeof ConsoleOpsGatewayRoute
@@ -1792,6 +1831,7 @@ interface ConsoleOpsRouteChildren {
 }
 
 const ConsoleOpsRouteChildren: ConsoleOpsRouteChildren = {
+  ConsoleOpsAdSlotsRoute: ConsoleOpsAdSlotsRoute,
   ConsoleOpsAuditRoute: ConsoleOpsAuditRoute,
   ConsoleOpsChannelsRoute: ConsoleOpsChannelsRoute,
   ConsoleOpsGatewayRoute: ConsoleOpsGatewayRoute,
@@ -1828,6 +1868,7 @@ const ConsoleOpsRouteWithChildren = ConsoleOpsRoute._addFileChildren(
 
 interface ConsoleRouteChildren {
   ConsoleAccountRoute: typeof ConsoleAccountRoute
+  ConsoleAdsRoute: typeof ConsoleAdsRoute
   ConsoleEarningsRoute: typeof ConsoleEarningsRouteWithChildren
   ConsoleListingsRoute: typeof ConsoleListingsRouteWithChildren
   ConsoleOnboardingRoute: typeof ConsoleOnboardingRoute
@@ -1843,6 +1884,7 @@ interface ConsoleRouteChildren {
 
 const ConsoleRouteChildren: ConsoleRouteChildren = {
   ConsoleAccountRoute: ConsoleAccountRoute,
+  ConsoleAdsRoute: ConsoleAdsRoute,
   ConsoleEarningsRoute: ConsoleEarningsRouteWithChildren,
   ConsoleListingsRoute: ConsoleListingsRouteWithChildren,
   ConsoleOnboardingRoute: ConsoleOnboardingRoute,

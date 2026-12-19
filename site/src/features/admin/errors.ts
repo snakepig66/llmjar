@@ -17,6 +17,8 @@ const redemptionErrors = copy.pages.adminRedemptions.errors
 const auditErrors = copy.pages.adminAudit.errors
 const ledgerErrors = copy.pages.adminSiteLedger.errors
 const sidebarAdsErrors = copy.pages.adminSidebarAds.errors
+const adSlotErrors = copy.pages.adminAdSlots.errors
+const adSlotConfigValidation = copy.pages.adminAdSlots.config.validation
 const CJK = /[\u4e00-\u9fff]/
 
 function match(raw: string, needles: string[]): boolean {
@@ -100,6 +102,91 @@ export function adminErrorMessage(error: unknown): string {
   }
   if (match(raw, ['sidebar ads rentable contains an invalid slot'])) {
     return sidebarAdsErrors.rentableInvalid
+  }
+  if (match(raw, ['failed to load ad slot status'])) return adSlotErrors.loadStatus
+  if (match(raw, ['failed to load ad orders', 'failed to load ad slots'])) {
+    return adSlotErrors.loadOrders
+  }
+  if (match(raw, ['ad order not found'])) return adSlotErrors.orderNotFound
+  if (match(raw, ['only pending review ad orders can be approved'])) {
+    return adSlotErrors.notPendingApprove
+  }
+  if (match(raw, ['only pending review ad orders can be rejected'])) {
+    return adSlotErrors.notPendingReject
+  }
+  if (
+    match(raw, [
+      'only pending review ad orders can be edited',
+      'only pending review ad orders can be cancelled',
+      'ad order is not pending review',
+    ])
+  ) {
+    return adSlotErrors.notPending
+  }
+  if (match(raw, ['ad slot sales are not enabled'])) return adSlotErrors.saleDisabled
+  if (match(raw, ['ad slot is not rentable'])) return adSlotErrors.notRentable
+  if (match(raw, ['ad slot has a pending order'])) return adSlotErrors.slotPending
+  if (match(raw, ['ad slot is occupied'])) return adSlotErrors.slotOccupied
+  if (match(raw, ['ad slot is no longer available'])) return adSlotErrors.slotUnavailable
+  if (match(raw, ['ad slot is no longer held by this order'])) return adSlotErrors.slotNotHeld
+  if (match(raw, ['insufficient balance'])) return adSlotErrors.insufficientBalance
+  if (match(raw, ['days must be between'])) return adSlotErrors.daysRange
+  if (match(raw, ['invalid ad slot sale config payload'])) return adSlotErrors.invalidPayload
+  if (match(raw, ['invalid ad slot'])) return adSlotErrors.invalidSlot
+  if (
+    match(raw, [
+      'invalid ad order payload',
+      'invalid ad order materials payload',
+      'invalid ad order id',
+      'invalid ad order rejection payload',
+      'invalid order status',
+      'invalid ad slot price or duration',
+      'invalid metrics payload',
+      'invalid days parameter',
+    ])
+  ) {
+    return adSlotErrors.invalidPayload
+  }
+  if (match(raw, ['reject reason must not exceed'])) return adSlotErrors.rejectReasonTooLong
+  if (match(raw, ['image_price_micro_per_day must not be negative'])) {
+    return adSlotErrors.imagePriceNegative
+  }
+  if (match(raw, ['image_price_micro_per_day must be positive'])) {
+    return adSlotErrors.imagePricePositive
+  }
+  if (match(raw, ['image_price_micro_per_day exceeds the supported wallet limit'])) {
+    return adSlotErrors.priceTooHigh
+  }
+  if (match(raw, ['text_price_micro_per_day must not be negative'])) {
+    return adSlotErrors.textPriceNegative
+  }
+  if (match(raw, ['text_price_micro_per_day must be positive'])) {
+    return adSlotErrors.textPricePositive
+  }
+  if (match(raw, ['text_price_micro_per_day exceeds the supported wallet limit'])) {
+    return adSlotErrors.priceTooHigh
+  }
+  if (match(raw, ['min_days must be at least 1', 'min_days must not exceed 365'])) {
+    return adSlotConfigValidation.minDaysInvalid
+  }
+  if (match(raw, ['max_days must be greater than or equal to min_days'])) {
+    return adSlotConfigValidation.maxDaysTooSmall
+  }
+  if (match(raw, ['max_days must not exceed 365'])) {
+    return adSlotConfigValidation.maxDaysInvalid
+  }
+  if (match(raw, ['total price exceeds the supported wallet limit'])) {
+    return adSlotErrors.priceTooHigh
+  }
+  if (match(raw, ['failed to save ad slot sale config'])) return adSlotErrors.saveFailed
+  if (
+    match(raw, [
+      'failed to process ad order',
+      'failed to reserve balance',
+      'failed to refund ad order payment',
+    ])
+  ) {
+    return adSlotErrors.actionFailed
   }
   if (
     match(raw, [

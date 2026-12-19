@@ -87,6 +87,17 @@ export function getConsoleNavIcon(to: string): ReactNode {
         </svg>
       )
 
+    case '/console/ads':
+      // 我的广告: megaphone announcing a promotion
+      return (
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M3 8.2v3.6l3 .6V7.6l-3 .6Z" />
+          <path d="M6 7.6 15.5 4v12L6 12.4" />
+          <path d="M8 12.7v3.1a1.2 1.2 0 0 0 2.3.4l1-2.5" />
+          <path d="M17.5 8.5v3" />
+        </svg>
+      )
+
     case '/console/records#sales':
       // 被调用记录: inbound calls (arrow into tray) — deliberately distinct
       // from the outbound 使用记录 document icon.
@@ -380,6 +391,18 @@ export function getConsoleNavIcon(to: string): ReactNode {
           <rect x="5.5" y="6" width="9" height="4" rx="1" />
           <line x1="5.5" y1="12.2" x2="12.5" y2="12.2" />
           <line x1="5.5" y1="14.2" x2="10" y2="14.2" />
+        </svg>
+      )
+
+    case '/console/ops/ad-slots':
+      // 广告租位: megaphone with a rental clock
+      return (
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M2.5 8v3.2l2.2.5V7.5l-2.2.5Z" />
+          <path d="M4.7 7.5 11 4.5v10L4.7 11.5" />
+          <path d="M6.5 12v2.4a1 1 0 0 0 2 .3l.7-1.9" />
+          <circle cx="15.5" cy="12.5" r="3" />
+          <path d="M15.5 11v1.8l1.2.8" />
         </svg>
       )
 
