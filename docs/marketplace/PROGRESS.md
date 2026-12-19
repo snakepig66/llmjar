@@ -1565,3 +1565,27 @@ T+7（已按 T+7 实现）；流式截断不收费（已实现）；改倍率不
 ### 第二十三批门禁
 - `go build ./...` ✅；`go vet ./...` ✅；`go test ./controller -run TestChannelReview`、`./router ./middleware` ✅。
 - `cd site && bun run typecheck && bun run test && bun run build` ✅（1294 tests）。
+
+---
+
+## ShareLLM 全量对齐 · 第二十四批（2026-12-19）
+
+### IP 封禁台账与本地 WAF 中间件（task-46）
+- 新增表 `mp_ip_bans`（ip/reason/minutes/expires_at/created_by/created_at/lifted_at/lifted_by；索引 ip+lifted+expires、expires、created）与占用表 `mp_ip_ban_slots`（ip 主键、ban_id；保证同一 IP 同时最多一条 active ban）；注册 AutoMigrate，SQLite/MySQL/PG 兼容。
+- 配置 option `waf.config` `{enabled,default_ban_minutes}`（默认 `{false,60}`，1..43200；严格写/宽松读）；`GET/PUT /api/admin/waf/config` RootAuth（写 option+OptionMap、审计仅 key）。
+- 管理 API（RootAuth；PAT 读 `option:read`/写 `option:write`）：
+  - `GET /api/admin/waf/bans?status=&keyword=&page=&page_size=`：分页/状态（active|lifted|expired）/keyword（ip/reason，`!` 转义 LIKE）、item 含计算 status、按 created_at DESC,id DESC、page_size 上限 100；
+  - `POST /api/admin/waf/bans {ip,minutes?,reason}`：IP 严格 net.ParseIP 规范化（IPv4 点分/IPv6 小写压缩；拒空白/CIDR/端口/前缀）、minutes 缺省用配置 1..43200、reason 1..255、已有 active 409 `IP is already banned`；slot 事务抢占，MySQL deadlock/PG serialization/SQLite busy 重试最多 8 次收敛到赢家；审计 `waf.ban {ip,minutes,reason}`；
+  - `POST /api/admin/waf/bans/:id/lift`：仅 active 可解除（条件更新+删 slot），lifted/expired 409、不存在 404；审计 `waf.unban {ip}`。
+- 中间件 `middleware/waf.go` 挂 `router.Use(...)`（鉴权/业务前）：仅 enabled 时生效，禁用零 DB 查询；每次启用请求读 OptionMap + 按索引查 active ban；客户端 IP 用 `c.ClientIP()` 遵循 TRUSTED_PROXIES（未信任 XFF 忽略）；拦截 `/api`（含状态/登录/管理端）、`/v1`、`/v1beta`、`/pg`、`/mj`、`/:mode/mj`、`/dashboard/billing`，静态/SPA（`/`、`/assets`、`/console`、legacy `/dashboard/overview`）放行；403 `/api` 返回 `{success:false,message:"Your IP address is blocked.",message_key,code:"ip_blocked"}`，relay 返回 OpenAI error envelope `type/code ip_blocked`；不泄露 reason；DB 查询失败 fail-open（记录错误）以避免全站不可用。
+- 三方言实测 SQLite 3.50.4 / MySQL 8.0.46 / PostgreSQL 16.16（临时 Docker 测后清理）：迁移 fresh/upgrade 两次、slot 唯一、旧数据保留、并发双封仅一成功（`-count=5`）、lift/过期/再封、中间件拦截/放行/代理 IP/恢复；`go test ./controller -run TestWAF`、model/router/middleware 全通过；build/vet 通过。
+- 遗留：无 Cloudflare/外部防火墙同步；root 被封后需换 IP/改库 `lifted_at` 或等 OptionMap 重载（SYNC_FREQUENCY）恢复；过期 stale slot 由下次创建回收；中间件启用态每请求一次 OptionMap 读+一次索引查询（无缓存）。
+
+### WAF 封禁管理运营页（task-47）
+- `/console/ops/waf`（root-only；ops 导航 root-only“WAF 封禁”+盾牌图标）：配置区（enabled + default_ban_minutes 1..43200，保存/错误中文/加载重试/重置基线；明确提示仅本地台账、不同步外部防火墙、拦截 `/api` 与 relay、静态页不受影响、root 自封恢复方式）；新建封禁弹窗（IP/IPv6 与后端对齐校验、分钟留空沿用默认、原因 1..255、409 已封禁定位 IP 字段、400/500 弹窗内提示）；列表（状态筛选/关键词/分页、IP/原因/时长/时间/状态中文 Tag/解除信息、仅 active 行有解除按钮、ConfirmDialog 提示解除后立即恢复、409/404/500 处理、空/筛选空/错态、当前页清空回第 1 页）。
+- 错误映射补齐 WAF 全部实际文案 + 中间件 403 `ip_blocked`；审计标签补 `waf.ban/waf.unban`；新增/更新 9 个测试文件 54 例；site 全量 177 文件 / 1336 测试通过；typecheck/build 通过。
+- 备注：先前全量出现既有 `site-ledger-page.test.tsx` 秒数为 00 时 datetime-local 归一化偶发失败，单跑及后续全量通过（既有 flaky）；site 无 lint；未做真实浏览器 E2E。
+
+### 第二十四批门禁
+- `go build ./...` ✅；`go vet ./...` ✅；三方言 WAF 矩阵与并发压测 ✅；controller/model/router/middleware 目标集 ✅。
+- `cd site && bun run typecheck && bun run test && bun run build` ✅（1336 tests）。
