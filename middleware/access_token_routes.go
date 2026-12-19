@@ -46,6 +46,7 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"GET /api/status/test":                accessTokenScopeRule("log:read"),
 	"GET /api/notices/unread-pinned":      accessTokenScopeRule("profile:read"),
 	"POST /api/notices/:id/pinned-read":   accessTokenScopeRule("profile:write"),
+	"PUT /api/sidebar-ads":                accessTokenScopeRule("option:write"),
 	"GET /api/pricing":                    accessTokenAnyRule,
 	"GET /api/perf-metrics/summary":       accessTokenAnyRule,
 	"GET /api/perf-metrics":               accessTokenAnyRule,

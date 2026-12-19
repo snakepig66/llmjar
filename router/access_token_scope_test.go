@@ -5,6 +5,7 @@ import (
 	"go/parser"
 	"go/token"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -28,6 +29,7 @@ var accessTokenExemptRoutes = []string{
 	"GET /api/uptime/status",
 	"GET /api/notice",
 	"GET /api/notices",
+	"GET /api/sidebar-ads",
 	"GET /api/user-agreement",
 	"GET /api/privacy-policy",
 	"GET /api/about",
@@ -183,6 +185,17 @@ func TestSiteLedgerAccessTokenScopes(t *testing.T) {
 		assert.Equal(t, "scope", rule.Kind(), key)
 		assert.Equal(t, scope, rule.Scope(), key)
 	}
+}
+
+func TestSidebarAdsAccessTokenScopes(t *testing.T) {
+	assert.True(t, slices.Contains(accessTokenExemptRoutes, "GET /api/sidebar-ads"), "sidebar ads public read must be anonymous")
+	_, declared := middleware.AccessTokenRouteRule("GET /api/sidebar-ads")
+	assert.False(t, declared, "anonymous sidebar ads read must not carry a token rule")
+
+	rule, ok := middleware.AccessTokenRouteRule("PUT /api/sidebar-ads")
+	require.True(t, ok, "sidebar ads update route has no access token rule")
+	assert.Equal(t, "scope", rule.Kind())
+	assert.Equal(t, "option:write", rule.Scope())
 }
 
 func TestAccessTokenVerificationScopesAreAllListed(t *testing.T) {

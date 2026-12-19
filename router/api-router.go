@@ -67,6 +67,8 @@ func SetApiRouter(router *gin.Engine) {
 		apiRouter.GET("/notices", controller.GetSystemNotices)
 		apiRouter.GET("/notices/unread-pinned", middleware.UserAuth(), controller.GetUnreadPinnedSystemNotices)
 		apiRouter.POST("/notices/:id/pinned-read", middleware.UserAuth(), controller.MarkSystemNoticePinnedRead)
+		apiRouter.GET("/sidebar-ads", middleware.DisableCache(), controller.GetSidebarAds)
+		apiRouter.PUT("/sidebar-ads", middleware.RootAuth(), controller.UpdateSidebarAds)
 		apiRouter.GET("/user-agreement", controller.GetUserAgreement)
 		apiRouter.GET("/privacy-policy", controller.GetPrivacyPolicy)
 		apiRouter.GET("/about", controller.GetAbout)
