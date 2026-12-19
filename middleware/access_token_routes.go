@@ -193,6 +193,17 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"GET /api/ratio_sync/channels":              accessTokenScopeRule("option:read"),
 	"POST /api/ratio_sync/fetch":                accessTokenScopeRule("option:write"),
 
+	// router/api-router.go: /api/site-ledger
+	"GET /api/site-ledger/categories":        accessTokenScopeRule("option:read"),
+	"POST /api/site-ledger/categories":       accessTokenScopeRule("option:write"),
+	"PUT /api/site-ledger/categories/:id":    accessTokenScopeRule("option:write"),
+	"DELETE /api/site-ledger/categories/:id": accessTokenScopeRule("option:write"),
+	"GET /api/site-ledger/entries":           accessTokenScopeRule("option:read"),
+	"POST /api/site-ledger/entries":          accessTokenScopeRule("option:write"),
+	"PUT /api/site-ledger/entries/:id":       accessTokenScopeRule("option:write"),
+	"DELETE /api/site-ledger/entries/:id":    accessTokenScopeRule("option:write"),
+	"GET /api/site-ledger/summary":           accessTokenScopeRule("option:read"),
+
 	// router/api-router.go: /api/performance, /api/system-task, /api/system-info
 	"GET /api/performance/stats":                   accessTokenScopeRule("ops:read"),
 	"DELETE /api/performance/disk_cache":           accessTokenScopeRule("ops:write"),

@@ -165,6 +165,26 @@ func TestAccessTokenCatalogCoversEveryPermission(t *testing.T) {
 	}
 }
 
+func TestSiteLedgerAccessTokenScopes(t *testing.T) {
+	expected := map[string]string{
+		"GET /api/site-ledger/categories":        "option:read",
+		"POST /api/site-ledger/categories":       "option:write",
+		"PUT /api/site-ledger/categories/:id":    "option:write",
+		"DELETE /api/site-ledger/categories/:id": "option:write",
+		"GET /api/site-ledger/entries":           "option:read",
+		"POST /api/site-ledger/entries":          "option:write",
+		"PUT /api/site-ledger/entries/:id":       "option:write",
+		"DELETE /api/site-ledger/entries/:id":    "option:write",
+		"GET /api/site-ledger/summary":           "option:read",
+	}
+	for key, scope := range expected {
+		rule, ok := middleware.AccessTokenRouteRule(key)
+		require.True(t, ok, "site ledger route %s has no access token rule", key)
+		assert.Equal(t, "scope", rule.Kind(), key)
+		assert.Equal(t, scope, rule.Scope(), key)
+	}
+}
+
 func TestAccessTokenVerificationScopesAreAllListed(t *testing.T) {
 	files, err := filepath.Glob("../service/*.go")
 	require.NoError(t, err)

@@ -306,6 +306,20 @@ func SetApiRouter(router *gin.Engine) {
 			customOAuthRoute.PUT("/:id", controller.UpdateCustomOAuthProvider)
 			customOAuthRoute.DELETE("/:id", controller.DeleteCustomOAuthProvider)
 		}
+		// Site ledger: operator income/expense accounting, root only.
+		siteLedgerRoute := apiRouter.Group("/site-ledger")
+		siteLedgerRoute.Use(middleware.RootAuth())
+		{
+			siteLedgerRoute.GET("/categories", controller.GetSiteLedgerCategories)
+			siteLedgerRoute.POST("/categories", controller.CreateSiteLedgerCategory)
+			siteLedgerRoute.PUT("/categories/:id", controller.UpdateSiteLedgerCategory)
+			siteLedgerRoute.DELETE("/categories/:id", controller.DeleteSiteLedgerCategory)
+			siteLedgerRoute.GET("/entries", controller.GetSiteLedgerEntries)
+			siteLedgerRoute.POST("/entries", controller.CreateSiteLedgerEntry)
+			siteLedgerRoute.PUT("/entries/:id", controller.UpdateSiteLedgerEntry)
+			siteLedgerRoute.DELETE("/entries/:id", controller.DeleteSiteLedgerEntry)
+			siteLedgerRoute.GET("/summary", controller.GetSiteLedgerSummary)
+		}
 		performanceRoute := apiRouter.Group("/performance")
 		performanceRoute.Use(middleware.RootAuth())
 		{

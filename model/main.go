@@ -348,6 +348,8 @@ func migrateDB() error {
 		&AffRebate{},
 		&SystemNotice{},
 		&SystemNoticeRead{},
+		&SiteLedgerCategory{},
+		&SiteLedgerEntry{},
 		&QuotaData{},
 		&Task{},
 		&TaskPlugin{},
