@@ -1388,3 +1388,18 @@ T+7（已按 T+7 实现）；流式截断不收费（已实现）；改倍率不
 ### 第十四批门禁
 - `go build ./...` ✅；`go vet ./...` ✅；`go test ./controller -run TestSidebarAds`、`go test ./router/ ./middleware/ -count=1` ✅。
 - `cd site && bun run typecheck && bun run test && bun run build` ✅（868 tests）。
+
+---
+
+## ShareLLM 全量对齐 · 第十五批（2026-12-19）
+
+### 侧栏广告站点展示与运营配置（task-32）
+- 公开侧栏广告模块（`site/src/features/ads`）：请求 `GET /api/sidebar-ads`，规范化/安全链接（仅 http(s)/站内相对；`rel="noopener noreferrer"` 新窗口）、图片加载失败隐藏槽、空槽且 rentable 显示“招租/虚位以待”占位、全空不占位；关闭按 Asia/Shanghai 自然日 localStorage 记忆；接入 `ConsoleSidebar` 底部（控制台所有页面）与公共页 ≥1680px 右侧 rail；失败静默不阻塞。
+- root-only 运营页 `/console/ops/sidebar-ads`：3 图槽 + 3 文槽（图片/链接/文本/到期时间）、rentable 开关、实时预览、前端校验 + 后端英文错误中文映射（`errors.ts`）、保存 `PUT /api/sidebar-ads` 并刷新；导航/侧栏/命令面板入口与测试同步。
+- 后端读侧修复：过期 `manual_expires` 槽位现在会同步清空图片/文字内容（此前仅丢弃过期时间戳导致到期广告仍展示）；更新 `controller/sidebar_ads_test.go` 断言，`go test ./controller -run TestSidebarAds` 通过，build/vet 通过。
+- 新增 43 例前端测试；site 全量 137 文件 / 911 测试通过；typecheck/build 通过。
+- 备注：租位订单/指标与自动到期清空存储内容仍未实现（读侧已按时间过滤）；公共右侧 rail 仅 ≥1680px；site 无 lint 脚本。
+
+### 第十五批门禁
+- `go build ./...` ✅；`go vet ./...` ✅；`go test ./controller -run TestSidebarAds` ✅。
+- `cd site && bun run typecheck && bun run test && bun run build` ✅（911 tests）。
