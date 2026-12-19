@@ -1611,3 +1611,23 @@ T+7（已按 T+7 实现）；流式截断不收费（已实现）；改倍率不
 ### 第二十五批门禁
 - `go build ./...` ✅；`go vet ./...` ✅；三方言申请矩阵 ✅；controller/model/router/middleware 目标集 ✅。
 - `cd site && bun run typecheck && bun run test && bun run build` ✅（1419 tests）。
+
+---
+
+## ShareLLM 全量对齐 · 第二十六批（2026-12-19）
+
+### 用户用量分析聚合接口（task-50）
+- 新增 `GET /api/log/self/analytics`（UserAuth；PAT `usage:read`，与 log/self/stat 等一致）：`days` 缺省 7、合法 1..90，非法 400 `Invalid analytics range`（code `invalid_analytics_range`）；只统计当前用户 `logs.type=2` 消费日志；窗口按 Asia/Shanghai 自然日闭区间 `[from 00:00, 次日 00:00)`。
+- 响应：`range{days,from,to}`、`totals{requests,quota,prompt_tokens,completion_tokens,total_tokens}`、`daily`（连续补零升序）、`models`（Top20，按 quota/requests/model 排序）、`models_other`、`truncated`（去重模型>20）、`generated_at`；`totals=sum(daily)=sum(models)+models_other` 对平；`requests` 为消费日志数（含 quota=0）；`quota=SUM(logs.quota)` 原值非货币、未做 quota_per_unit 换算；`total_tokens=prompt+completion`；错误/充值/管理等日志排除。
+- 实现：三条 SQL 聚合在 DB 侧完成（totals 1 行/daily ≤90 行/models ≤21 行），日分桶按方言：SQLite/PG `(created_at+28800)/86400`，MySQL `FLOOR(...)`，ClickHouse 预留 `intDiv`；修复 GORM 链复用导致 GROUP BY 泄漏；只读、不新增 schema/索引；`models[].model` 空串原样保留。
+- 三方言实测 SQLite 3.50.4 / MySQL 8.0.46 / PostgreSQL 16.16（临时 Docker 测后清理）聚合矩阵与 HTTP 权限/截断/错误码；`go test ./controller -run TestLogAnalytics`、router/middleware/model 目标集通过；build/vet 通过。
+- 遗留：未验证 ClickHouse 日志库（无实例；已预留分支）；无 `(user_id,type,created_at)` 复合索引，超大历史扫描成本依赖现有索引；400/500 文案前端已映射。
+
+### 买家用量分析页（task-51）
+- `/console/analytics`（登录可见；导航“使用→用量分析”）：7/30/90 天范围切换（显示后端 `range.from~range.to`）；总览卡（请求数、实付 quota→¥、输入/输出/总 tokens，复用 `formatCount`/`formatYuan`/`quotaToMicro` 与 `/api/status` 的 quota_per_unit，失败回退 1e6）；按日趋势复用现有 `UsageChart`（请求数/实付/tokens 指标切换，quota→微元、tokens 适配）；Top 模型排行+横向比例条（可切换实付/请求数排序，`truncated` 时显示说明并追加“其他模型”桶，避免与真实 `other` 模型 key 冲突）；首载骨架/空态/错误重试；页头“查看使用记录”按范围带 `preset`/`start`/`end`/`view=usage` 链接 `/console/records`。
+- 错误码中文映射（invalid_analytics_range/analytics_query_failed 等）；文案全走 copy.ts 并纳入 copy-terms 买家守卫；新增 18 例 analytics 测试；site 全量 186 文件 / 1437 测试通过；typecheck/build 通过。
+- 备注：卖家角色模式下侧栏不显示“使用”组（既有角色切换设计），切回买家/URL 直达可用；jsdom 无 canvas，页测试 mock echarts 走降级分支验证宿主与 aria；未做真实浏览器视觉验收。
+
+### 第二十六批门禁
+- `go build ./...` ✅；`go vet ./...` ✅；三方言日志聚合矩阵 ✅；controller/model/router/middleware 目标集 ✅。
+- `cd site && bun run typecheck && bun run test && bun run build` ✅（1437 tests）。
