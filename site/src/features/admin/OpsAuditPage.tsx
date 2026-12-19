@@ -49,6 +49,7 @@ import {
   type AuditLogRow,
 } from './audit-api'
 import {
+  auditActionLabel,
   auditCategoryLabel,
   auditCategoryTone,
   auditFailureReasonLabel,
@@ -71,11 +72,6 @@ const resultOptions: SegmentedOption[] = [
   { value: 'true', label: filterCopy.resultSuccess },
   { value: 'false', label: filterCopy.resultFailed },
 ]
-
-function actionText(row: AuditLogRow): string {
-  const action = auditAction(row)
-  return action === 'generic' ? page.genericAction : action
-}
 
 export function OpsAuditPage() {
   const [draft, setDraft] = useState<AuditFilterInput>({ ...EMPTY_AUDIT_FILTER_INPUT })
@@ -200,7 +196,7 @@ export function OpsAuditPage() {
               const route = auditRoute(row)
               const method = auditMethod(row)
               const status = auditStatus(row)
-              const action = actionText(row)
+              const action = auditActionLabel(auditAction(row))
               const summary = !row.success
                 ? auditFailureReasonLabel(auditFailureReason(row)) || row.content.trim()
                 : row.content.trim()

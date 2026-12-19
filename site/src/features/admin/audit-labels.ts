@@ -43,6 +43,16 @@ export function auditResultLabel(success: boolean): string {
   return success ? page.result.success : page.result.failed
 }
 
+/**
+ * 动作中文标签：只映射已登记的新增运营动作，未知动作保留后端原始标识，
+ * 便于排查；`generic` 走通用文案。
+ */
+export function auditActionLabel(action: string): string {
+  if (action === 'generic') return page.genericAction
+  const labels = page.actions as Record<string, string>
+  return labels[action] ?? action
+}
+
 export function auditFailureReasonLabel(reason: string): string {
   if (!reason) return ''
   const labels = page.failureReasons as Record<string, string>

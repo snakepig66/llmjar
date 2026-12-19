@@ -3972,7 +3972,7 @@ console.log(response.choices[0].message.content)
 
     sellerListingEdit: {
       title: '编辑渠道',
-      lead: '九个区块分开展示；底部保存栏只提交有改动的字段，调用方拉黑即时生效，渠道评价只读展示。',
+      lead: '九个区块分开展示；底部保存栏只提交有改动的字段，调用方拉黑即时生效，渠道评价中的差评可按配置消耗 SC 移除。',
       loadError: '渠道详情加载失败。',
       navLabel: '编辑渠道区块导航',
       nav: {
@@ -4243,7 +4243,7 @@ console.log(response.choices[0].message.content)
       },
       reviews: {
         title: '渠道评价',
-        lead: '买家在本渠道留下的评价；只读展示，隐藏由运营处理。',
+        lead: '买家在本渠道留下的评价；隐藏评价不再展示，差评可按运营配置消耗 SC 移除。',
         paginationAria: '渠道评价分页',
         list: {
           loading: '正在加载渠道评价',
@@ -4260,6 +4260,31 @@ console.log(response.choices[0].message.content)
             content: '内容',
             status: '状态',
             createdAt: '评价时间',
+            actions: '操作',
+          },
+        },
+        remove: {
+          action: '用 SC 移除差评',
+          actionCost: (cost: string) => `（${cost}）`,
+          actionLabel: (id: number, cost: string) => `用 ${cost} 移除差评 #${id}`,
+          confirmTitle: (cost: string) => `用 ${cost} 移除这条差评？`,
+          confirmLead: (cost: string, threshold: number) =>
+            `将消耗 ${cost}（不退还），这条评价会立即隐藏，不再展示给买家，也不计入公开评分；仅评分不高于 ${threshold} 星的差评可移除，每条评价仅可移除一次。`,
+          confirm: '确认移除',
+          cancel: '取消',
+          success: '差评已移除，评价已隐藏。',
+          insufficientHint: '本次未扣除 SC，补充 SC 后可以再试。',
+          goScShop: '去 SC 商店补充 SC',
+          errors: {
+            disabled: '差评移除功能未开启，请联系运营。',
+            notBad: '只能移除差评（评分不高于当前阈值的评价）。',
+            selfRemoval: '不能移除自己写的评价。',
+            notFound: '评价不存在，可能已被删除或不属于你的渠道。',
+            alreadyRemoved: '这条评价已经被移除，不能重复移除。',
+            insufficientSC: 'SC 余额不足，无法移除这条差评。',
+            invalidReview: '评价编号无效。',
+            serviceUnavailable: '差评移除服务暂时不可用，请稍后重试。',
+            generic: '移除差评失败，请稍后重试。',
           },
         },
       },
@@ -5140,6 +5165,19 @@ console.log(response.choices[0].message.content)
         access_token: '访问令牌',
       },
       genericAction: '通用操作',
+      actions: {
+        'channel_review.remove_sc': '用 SC 移除差评',
+        'invoice.request': '提交开票申请',
+        'invoice.cancel': '撤回开票申请',
+        'invoice.issue': '开具发票',
+        'invoice.reject': '驳回开票申请',
+        'direct_ip.request': '提交 IP 直连申请',
+        'direct_ip.cancel': '取消 IP 直连申请',
+        'direct_ip.approve': '通过 IP 直连申请',
+        'direct_ip.reject': '拒绝 IP 直连申请',
+        'ad_order.approve': '通过广告投放订单',
+        'ad_order.reject': '拒绝广告投放订单',
+      },
       failureReasons: {
         invalid_parameters: '请求参数无效',
         permission_denied: '权限不足',
@@ -5698,7 +5736,7 @@ console.log(response.choices[0].message.content)
 
     adminReviews: {
       title: '评价审核',
-      lead: '审核买家对渠道的评价：隐藏后不再出现在模型详情页，也不计入模型与渠道评分；恢复后重新公开。',
+      lead: '配置卖家使用 SC 移除差评的成本与评分阈值，并审核买家对渠道的评价：隐藏后不再出现在模型详情页，也不计入模型与渠道评分；恢复后重新公开。',
       filters: {
         aria: '按评价状态筛选',
         all: '全部',
@@ -5738,6 +5776,33 @@ console.log(response.choices[0].message.content)
       toast: {
         hidden: '评价已隐藏。',
         shown: '评价已恢复显示。',
+      },
+      removalConfig: {
+        section: '差评移除配置',
+        hint: '卖家可用 SC 移除评分 ≤ 阈值的差评；成本设为 0 时关闭。',
+        description:
+          '卖家只能移除自己渠道上评分不高于阈值、且当前可见的评价；每移除一条消耗 sc_remove_bad_cost SC（不退还），评价随即隐藏，不再展示在买家列表与公开评分中。成本为 0 时关闭，阈值为 0 时没有任何评分算差评。',
+        cost: '移除成本（SC）',
+        costHint: '0 表示关闭差评移除；范围 0–1,000,000,000,000 的整数。',
+        threshold: '差评评分上限（星）',
+        thresholdHint: '评分小于等于该值的评价可被卖家移除；范围 0–5 的整数，默认 3。',
+        summary: (cost: number, threshold: number) =>
+          cost === 0
+            ? '当前已关闭：成本为 0，卖家看不到移除入口。'
+            : `当前规则：卖家可用 ${cost} SC 移除评分 ≤ ${threshold} 星的可见差评。`,
+        save: '保存差评移除配置',
+        saved: '差评移除配置已保存。',
+        validation: {
+          costInvalid: '移除成本须为 0–1,000,000,000,000 的整数。',
+          thresholdInvalid: '差评评分上限须为 0–5 的整数。',
+        },
+        errors: {
+          loadFailed: '差评移除配置加载失败，请稍后重试。',
+          saveFailed: '保存差评移除配置失败，请稍后重试。',
+          invalidPayload: '配置参数格式有误，请核对后重试。',
+          costInvalid: '移除成本须为 0–1,000,000,000,000 的整数。',
+          thresholdInvalid: '差评评分上限须为 0–5 的整数。',
+        },
       },
     },
 

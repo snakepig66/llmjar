@@ -417,4 +417,36 @@ describe('adminErrorMessage', () => {
       ),
     ).toBe(adSlotErrors.invalidPayload)
   })
+
+  it('translates channel review removal config validation and save failures', () => {
+    const removalErrors = copy.pages.adminReviews.removalConfig.errors
+
+    expect(
+      adminErrorMessage(new ApiError(400, undefined, 'Invalid channel review config payload')),
+    ).toBe(removalErrors.invalidPayload)
+    expect(
+      adminErrorMessage(
+        new ApiError(400, undefined, 'sc_remove_bad_cost must not be negative'),
+      ),
+    ).toBe(removalErrors.costInvalid)
+    expect(
+      adminErrorMessage(
+        new ApiError(400, undefined, 'sc_remove_bad_cost must not exceed 1000000000000'),
+      ),
+    ).toBe(removalErrors.costInvalid)
+    expect(
+      adminErrorMessage(
+        new ApiError(400, undefined, 'bad_rating_threshold must not be negative'),
+      ),
+    ).toBe(removalErrors.thresholdInvalid)
+    expect(
+      adminErrorMessage(new ApiError(400, undefined, 'bad_rating_threshold must not exceed 5')),
+    ).toBe(removalErrors.thresholdInvalid)
+    expect(
+      adminErrorMessage(new ApiError(500, undefined, 'Failed to save channel review config')),
+    ).toBe(removalErrors.saveFailed)
+    expect(
+      adminErrorMessage(new ApiError(500, undefined, 'failed to load channel review config')),
+    ).toBe(removalErrors.loadFailed)
+  })
 })

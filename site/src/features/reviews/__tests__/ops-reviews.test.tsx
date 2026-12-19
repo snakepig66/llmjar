@@ -74,6 +74,13 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
     })
   }
 
+  if (method === 'GET' && parsed.pathname === '/api/channel-review/config') {
+    return jsonResponse({
+      success: true,
+      data: { sc_remove_bad_cost: 50, bad_rating_threshold: 3 },
+    })
+  }
+
   const match = parsed.pathname.match(/^\/api\/marketplace\/admin\/reviews\/(\d+)\/(hide|show)$/)
   if (method === 'POST' && match) {
     if (actionError) return jsonResponse({ success: false, message: actionError }, actionStatus)

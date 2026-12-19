@@ -443,4 +443,40 @@ describe('ops audit page', () => {
     fireEvent.click(screen.getAllByRole('button', { name: filterCopy.reset })[0])
     expect(await screen.findByText('req-0001')).toBeTruthy()
   })
+
+  it('renders Chinese labels for new operation actions in the row and drawer while keeping unknown actions raw', async () => {
+    auditLogs = [
+      makeOperationAudit({
+        id: 10,
+        event_id: 'evt-10',
+        request_id: 'req-0010',
+        action: 'invoice.issue',
+        content: 'Issued invoice request #3',
+        other: { op: { action: 'invoice.issue', params: { request_id: 3 } } },
+      }),
+      makeOperationAudit({
+        id: 11,
+        event_id: 'evt-11',
+        request_id: 'req-0011',
+        action: 'custom.unknown',
+        content: 'Custom action',
+        other: { op: { action: 'custom.unknown', params: {} } },
+      }),
+    ]
+    renderPage()
+
+    const mappedRow = rowOf(await screen.findByText('req-0010'))
+    expect(within(mappedRow).getByText(page.actions['invoice.issue'])).toBeTruthy()
+    expect(within(mappedRow).queryByText('invoice.issue')).toBeNull()
+
+    const unknownRow = rowOf('req-0011')
+    expect(within(unknownRow).getByText('custom.unknown')).toBeTruthy()
+
+    fireEvent.click(
+      within(mappedRow).getByRole('button', { name: page.detailLabel('req-0010') }),
+    )
+    const drawer = await screen.findByRole('dialog')
+    expect(within(drawer).getByText(page.actions['invoice.issue'])).toBeTruthy()
+    expect(within(drawer).queryByText('invoice.issue')).toBeNull()
+  })
 })

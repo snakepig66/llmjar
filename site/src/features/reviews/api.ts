@@ -9,6 +9,8 @@
  *  - 卖家：GET  /marketplace/seller/listings/:id/reviews?p=&page_size=
  *  - 运营：GET  /marketplace/admin/reviews?status=&p=&page_size=
  *          POST /marketplace/admin/reviews/:id/hide|show
+ *  - 卖家/运营：GET  /channel-review/removal-config（登录态可读，仅返回两个公开配置字段）
+ *               POST /channel-review/reviews/:id/remove-sc（卖家消耗 SC 隐藏差评）
  *
  * 公开评价只带匿名买家代号；买家自己的评价不带代号；列表统一是 PageInfo
  * 信封 { page, page_size, total, items }。
@@ -188,5 +190,55 @@ export async function setAdminReviewVisibility(
   const action = visible ? 'show' : 'hide'
   return api.post<AdminReview>(
     `/marketplace/admin/reviews/${encodeURIComponent(String(id))}/${action}`,
+  )
+}
+
+/** 差评移除公开配置：GET /channel-review/removal-config（UserAuth）。 */
+export interface ChannelReviewRemovalConfig {
+  sc_remove_bad_cost: number
+  bad_rating_threshold: number
+}
+
+/** 卖家消耗 SC 隐藏一条差评后的响应：隐藏后的评价、扣费后余额与实际成本。 */
+export interface ReviewRemovalResult {
+  review: SellerReview
+  balance: number
+  cost: number
+}
+
+/**
+ * 配置读取必须严格：字段缺失、类型不对或越界时抛错，卖家面板据此 fail-closed
+ * 隐藏移除入口，绝不把损坏的配置当成“可移除”来展示。
+ */
+function normalizeChannelReviewRemovalConfig(raw: unknown): ChannelReviewRemovalConfig {
+  const row =
+    raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  const cost = row.sc_remove_bad_cost
+  const threshold = row.bad_rating_threshold
+  if (
+    typeof cost !== 'number' ||
+    !Number.isInteger(cost) ||
+    cost < 0 ||
+    typeof threshold !== 'number' ||
+    !Number.isInteger(threshold) ||
+    threshold < 0 ||
+    threshold > 5
+  ) {
+    throw new Error('invalid channel review removal config')
+  }
+  return { sc_remove_bad_cost: cost, bad_rating_threshold: threshold }
+}
+
+export const channelReviewRemovalConfigQuery = () =>
+  queryOptions({
+    queryKey: ['channel-review', 'removal-config'],
+    queryFn: async (): Promise<ChannelReviewRemovalConfig> =>
+      normalizeChannelReviewRemovalConfig(await api.get('/channel-review/removal-config')),
+    staleTime: 10_000,
+  })
+
+export async function removeReviewWithSC(reviewId: number): Promise<ReviewRemovalResult> {
+  return api.post<ReviewRemovalResult>(
+    `/channel-review/reviews/${encodeURIComponent(String(reviewId))}/remove-sc`,
   )
 }

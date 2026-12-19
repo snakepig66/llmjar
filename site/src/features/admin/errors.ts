@@ -21,6 +21,7 @@ const adSlotErrors = copy.pages.adminAdSlots.errors
 const adSlotConfigValidation = copy.pages.adminAdSlots.config.validation
 const scErrors = copy.pages.adminScShop.errors
 const scConfigValidation = copy.pages.adminScShop.reviewConfig.validation
+const reviewRemovalErrors = copy.pages.adminReviews.removalConfig.errors
 const directIpErrors = copy.pages.adminDirectIp.errors
 const invoiceErrors = copy.pages.adminInvoices.errors
 const CJK = /[\u4e00-\u9fff]/
@@ -270,6 +271,31 @@ export function adminErrorMessage(error: unknown): string {
   }
   if (match(raw, ['failed to save review reward config'])) {
     return scErrors.saveReviewConfigFailed
+  }
+  if (match(raw, ['invalid channel review config payload'])) {
+    return reviewRemovalErrors.invalidPayload
+  }
+  if (
+    match(raw, [
+      'sc_remove_bad_cost must not be negative',
+      'sc_remove_bad_cost must not exceed',
+    ])
+  ) {
+    return reviewRemovalErrors.costInvalid
+  }
+  if (
+    match(raw, [
+      'bad_rating_threshold must not be negative',
+      'bad_rating_threshold must not exceed',
+    ])
+  ) {
+    return reviewRemovalErrors.thresholdInvalid
+  }
+  if (match(raw, ['failed to save channel review config'])) {
+    return reviewRemovalErrors.saveFailed
+  }
+  if (match(raw, ['failed to load channel review config'])) {
+    return reviewRemovalErrors.loadFailed
   }
   if (match(raw, ['invalid ip direct connection config payload'])) {
     return directIpErrors.invalidConfigPayload

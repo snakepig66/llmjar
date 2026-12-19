@@ -24,6 +24,7 @@ import {
   type AuditLogRow,
 } from './audit-api'
 import {
+  auditActionLabel,
   auditAuthMethodLabel,
   auditCategoryLabel,
   auditCategoryTone,
@@ -61,8 +62,7 @@ export function AuditDetailDrawer(props: AuditDetailDrawerProps) {
   const log = props.log
   if (!log) return null
 
-  const action = auditAction(log)
-  const actionText = action === 'generic' ? page.genericAction : action
+  const actionText = auditActionLabel(auditAction(log))
   const route = auditRoute(log)
   const method = auditMethod(log)
   const status = auditStatus(log)

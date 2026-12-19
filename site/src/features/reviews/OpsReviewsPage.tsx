@@ -1,10 +1,10 @@
 /**
  * 运营后台 · 评价审核（/console/ops/reviews，root-only）。
  *
- * 读取 /marketplace/admin/reviews 的分页结果，支持按状态（全部 / 可见 /
- * 已隐藏）筛选；行内隐藏或恢复调用 /admin/reviews/:id/hide|show，成功后
- * 刷新列表并失效广场评分缓存。买家只显示匿名代号，真实身份仍只在
- * root 的反查接口里。
+ * 页面由两个区块组成：差评移除配置（GET/PUT /channel-review/config，成本
+ * 为 0 时关闭）与评价审核列表（GET /marketplace/admin/reviews，支持按状态
+ * 筛选；行内隐藏或恢复调用 /admin/reviews/:id/hide|show，成功后刷新列表并
+ * 失效广场评分缓存）。买家只显示匿名代号，真实身份仍只在 root 的反查接口里。
  */
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -36,6 +36,7 @@ import {
   type FilterTabOption,
 } from '@/features/admin/components'
 import { adminErrorMessage } from '@/features/admin/errors'
+import { ReviewRemovalConfigSection } from '@/features/admin/ReviewRemovalConfigSection'
 
 import {
   adminReviewsQuery,
@@ -103,6 +104,10 @@ export function OpsReviewsPage() {
   return (
     <>
       <PageHeader title={page.title} lead={page.lead} />
+
+      <div className="mt-5">
+        <ReviewRemovalConfigSection />
+      </div>
 
       <div className="mt-5">
         <FilterTabs
