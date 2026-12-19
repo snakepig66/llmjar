@@ -42,8 +42,19 @@ func SetApiRouter(router *gin.Engine) {
 			marketplace.RegisterStatsRoutes(mpUser)
 			marketplace.RegisterNotificationRoutes(mpUser)
 			marketplace.RegisterReviewRoutes(mpUser)
+			// 卖家申请中心 (ShareLLM Applications): certification/new_model/unban
+			// requests under UserAuth.
+			mpUser.GET("/seller/applications", controller.GetSellerApplications)
+			mpUser.POST("/seller/applications", controller.CreateSellerApplication)
+			mpUser.GET("/seller/applications/:id", controller.GetSellerApplication)
 			mpAdmin := apiRouter.Group("/marketplace", middleware.RootAuth())
 			marketplace.RegisterAdminRootRoutes(mpAdmin)
+			// Operator review of seller applications. Approving or rejecting
+			// only records the workflow decision; no listing status, pool model
+			// or ban is changed automatically.
+			mpAdmin.GET("/admin/applications", controller.AdminGetApplications)
+			mpAdmin.POST("/admin/applications/:id/approve", controller.AdminApproveApplication)
+			mpAdmin.POST("/admin/applications/:id/reject", controller.AdminRejectApplication)
 			// 评价审核 (ShareLLM 渠道评价) is operator moderation: AdminAuth
 			// admits admin and root, and the handlers re-check the role.
 			mpReviewAdmin := apiRouter.Group("/marketplace", middleware.AdminAuth())

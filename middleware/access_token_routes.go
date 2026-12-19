@@ -270,6 +270,16 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"GET /api/channel-review/removal-config":         accessTokenScopeRule("wallet:read"),
 	"POST /api/channel-review/reviews/:id/remove-sc": accessTokenScopeRule("wallet:write"),
 
+	// router/api-router.go: /api/marketplace seller application center and
+	// operator review. Applicant reads/writes are profile-scoped; operator
+	// review uses the option (moderation) scope family.
+	"GET /api/marketplace/seller/applications":             accessTokenScopeRule("profile:read"),
+	"POST /api/marketplace/seller/applications":            accessTokenScopeRule("profile:write"),
+	"GET /api/marketplace/seller/applications/:id":         accessTokenScopeRule("profile:read"),
+	"GET /api/marketplace/admin/applications":              accessTokenScopeRule("option:read"),
+	"POST /api/marketplace/admin/applications/:id/approve": accessTokenScopeRule("option:write"),
+	"POST /api/marketplace/admin/applications/:id/reject":  accessTokenScopeRule("option:write"),
+
 	// router/api-router.go: /api/performance, /api/system-task, /api/system-info
 	"GET /api/performance/stats":                   accessTokenScopeRule("ops:read"),
 	"DELETE /api/performance/disk_cache":           accessTokenScopeRule("ops:write"),

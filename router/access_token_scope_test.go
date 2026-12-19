@@ -83,6 +83,19 @@ var accessTokenHelperRoutes = map[string]authz.Permission{
 	"GET /api/audit":               authz.AuditRead,
 }
 
+// accessTokenConditionalRoutes are declared token rules for routes that only
+// exist when the marketplace module is enabled (MP_ENABLED=true). The test
+// engine registers the API router without marketplace.Init, so these routes are
+// absent there; TestApplicationAccessTokenScopes asserts the rules themselves.
+var accessTokenConditionalRoutes = []string{
+	"GET /api/marketplace/seller/applications",
+	"POST /api/marketplace/seller/applications",
+	"GET /api/marketplace/seller/applications/:id",
+	"GET /api/marketplace/admin/applications",
+	"POST /api/marketplace/admin/applications/:id/approve",
+	"POST /api/marketplace/admin/applications/:id/reject",
+}
+
 func newAccessTokenScopeTestEngine(t *testing.T) *gin.Engine {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
@@ -128,8 +141,12 @@ func TestAccessTokenRouteRulesCoverEveryDashboardRoute(t *testing.T) {
 	for key := range panel {
 		assert.Equal(t, 1, declared[key], "panel route %s must be declared exactly once", key)
 	}
+	conditional := map[string]bool{}
+	for _, key := range accessTokenConditionalRoutes {
+		conditional[key] = true
+	}
 	for key := range declared {
-		assert.True(t, panel[key], "declared route %s is not a registered panel route", key)
+		assert.True(t, panel[key] || conditional[key], "declared route %s is not a registered panel route", key)
 	}
 
 	permissionRoutes := map[string]authz.Permission{}
@@ -313,6 +330,23 @@ func TestChannelReviewAccessTokenScopes(t *testing.T) {
 	for key, scope := range expected {
 		rule, ok := middleware.AccessTokenRouteRule(key)
 		require.True(t, ok, "channel review route %s has no access token rule", key)
+		assert.Equal(t, "scope", rule.Kind(), key)
+		assert.Equal(t, scope, rule.Scope(), key)
+	}
+}
+
+func TestApplicationAccessTokenScopes(t *testing.T) {
+	expected := map[string]string{
+		"GET /api/marketplace/seller/applications":             "profile:read",
+		"POST /api/marketplace/seller/applications":            "profile:write",
+		"GET /api/marketplace/seller/applications/:id":         "profile:read",
+		"GET /api/marketplace/admin/applications":              "option:read",
+		"POST /api/marketplace/admin/applications/:id/approve": "option:write",
+		"POST /api/marketplace/admin/applications/:id/reject":  "option:write",
+	}
+	for key, scope := range expected {
+		rule, ok := middleware.AccessTokenRouteRule(key)
+		require.True(t, ok, "application route %s has no access token rule", key)
 		assert.Equal(t, "scope", rule.Kind(), key)
 		assert.Equal(t, scope, rule.Scope(), key)
 	}
