@@ -25,6 +25,7 @@ describe('console navigation', () => {
     expect(labels(groups)).toContain('SC 商店')
     expect(labels(groups)).toContain('IP 直连')
     expect(labels(groups)).toContain('我的发票')
+    expect(labels(groups)).toContain('申请中心')
     expect(labels(groups)).toContain('Playground')
     expect(labels(groups)).toContain('钱包')
     expect(labels(groups)).toContain('分享渠道')
@@ -57,9 +58,13 @@ describe('console navigation', () => {
     const shareOf = (groups: ReturnType<typeof consoleGroups>) =>
       groups.find((group) => group.label === '分享')?.items
 
-    expect(shareOf(buyer)?.map((item) => item.label)).toEqual(['分享渠道'])
-    expect(shareOf(seller)?.map((item) => item.label)).toEqual(['分享渠道'])
+    expect(shareOf(buyer)?.map((item) => item.label)).toEqual(['分享渠道', '申请中心'])
+    expect(shareOf(seller)?.map((item) => item.label)).toEqual(['分享渠道', '申请中心'])
     expect(shareOf(buyer)?.[0].to).toBe('/console/listings')
+    expect(shareOf(buyer)?.map((item) => item.to)).toEqual([
+      '/console/listings',
+      '/console/applications',
+    ])
     expect(labels(buyer)).not.toContain('被调用记录')
   })
 
@@ -124,6 +129,7 @@ describe('console navigation', () => {
       'OAuth 登录配置',
       '支付订单',
       '发票审核',
+      '申请审核',
       '站点账本',
     ])
     // Entries reachable through in-page tab navigation must not clutter the
@@ -142,6 +148,7 @@ describe('console navigation', () => {
     expect(ops?.items.map((item) => item.to)).toContain('/console/ops/oauth-providers')
     expect(ops?.items.map((item) => item.to)).toContain('/console/ops/orders')
     expect(ops?.items.map((item) => item.to)).toContain('/console/ops/invoices')
+    expect(ops?.items.map((item) => item.to)).toContain('/console/ops/applications')
     expect(ops?.items.map((item) => item.to)).toContain('/console/ops/site-ledger')
     expect(ops?.items.map((item) => item.to)).toContain('/console/ops/redemptions')
     expect(ops?.items.map((item) => item.to)).toContain('/console/ops/audit')

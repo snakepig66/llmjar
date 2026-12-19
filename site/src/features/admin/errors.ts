@@ -24,6 +24,7 @@ const scConfigValidation = copy.pages.adminScShop.reviewConfig.validation
 const reviewRemovalErrors = copy.pages.adminReviews.removalConfig.errors
 const directIpErrors = copy.pages.adminDirectIp.errors
 const invoiceErrors = copy.pages.adminInvoices.errors
+const applicationErrors = copy.pages.adminApplications.errors
 const wafErrors = copy.pages.adminWaf.errors
 const CJK = /[\u4e00-\u9fff]/
 
@@ -524,6 +525,41 @@ export function adminErrorMessage(error: unknown): string {
     ])
   ) {
     return invoiceErrors.actionFailed
+  }
+  if (match(raw, ['only pending applications can be approved'])) {
+    return applicationErrors.notPendingApprove
+  }
+  if (match(raw, ['only pending applications can be rejected'])) {
+    return applicationErrors.notPendingReject
+  }
+  if (match(raw, ['only pending applications can be changed'])) {
+    return applicationErrors.notPending
+  }
+  if (match(raw, ['application not found'])) return applicationErrors.notFound
+  if (
+    match(raw, [
+      'invalid application payload',
+      'invalid application approval payload',
+      'invalid application rejection payload',
+    ])
+  ) {
+    return applicationErrors.invalidPayload
+  }
+  if (match(raw, ['invalid application id'])) return applicationErrors.invalidId
+  if (match(raw, ['invalid application type'])) return applicationErrors.invalidType
+  if (match(raw, ['invalid application status'])) return applicationErrors.invalidStatus
+  if (match(raw, ['failed to load applications', 'failed to load application'])) {
+    return applicationErrors.loadApplications
+  }
+  if (
+    match(raw, [
+      'failed to submit application',
+      'failed to approve application',
+      'failed to reject application',
+      'failed to process application',
+    ])
+  ) {
+    return applicationErrors.actionFailed
   }
   if (
     match(raw, [

@@ -39,6 +39,7 @@ import { Route as AdminToolsRouteImport } from './routes/admin/tools'
 import { Route as ConsoleIndexRouteImport } from './routes/console/index'
 import { Route as ConsoleAccountRouteImport } from './routes/console/account'
 import { Route as ConsoleAdsRouteImport } from './routes/console/ads'
+import { Route as ConsoleApplicationsRouteImport } from './routes/console/applications'
 import { Route as ConsoleDirectIpRouteImport } from './routes/console/direct-ip'
 import { Route as ConsoleEarningsRouteImport } from './routes/console/earnings'
 import { Route as ConsoleInvoicesRouteImport } from './routes/console/invoices'
@@ -64,6 +65,7 @@ import { Route as ConsoleListingsIdRouteImport } from './routes/console/listings
 import { Route as ConsoleListingsNewRouteImport } from './routes/console/listings/new'
 import { Route as ConsoleOpsIndexRouteImport } from './routes/console/ops/index'
 import { Route as ConsoleOpsAdSlotsRouteImport } from './routes/console/ops/ad-slots'
+import { Route as ConsoleOpsApplicationsRouteImport } from './routes/console/ops/applications'
 import { Route as ConsoleOpsAuditRouteImport } from './routes/console/ops/audit'
 import { Route as ConsoleOpsChannelsRouteImport } from './routes/console/ops/channels'
 import { Route as ConsoleOpsDirectIpRouteImport } from './routes/console/ops/direct-ip'
@@ -254,6 +256,11 @@ const ConsoleAdsRoute = ConsoleAdsRouteImport.update({
   path: '/ads',
   getParentRoute: () => ConsoleRoute,
 } as any)
+const ConsoleApplicationsRoute = ConsoleApplicationsRouteImport.update({
+  id: '/applications',
+  path: '/applications',
+  getParentRoute: () => ConsoleRoute,
+} as any)
 const ConsoleDirectIpRoute = ConsoleDirectIpRouteImport.update({
   id: '/direct-ip',
   path: '/direct-ip',
@@ -377,6 +384,11 @@ const ConsoleOpsIndexRoute = ConsoleOpsIndexRouteImport.update({
 const ConsoleOpsAdSlotsRoute = ConsoleOpsAdSlotsRouteImport.update({
   id: '/ad-slots',
   path: '/ad-slots',
+  getParentRoute: () => ConsoleOpsRoute,
+} as any)
+const ConsoleOpsApplicationsRoute = ConsoleOpsApplicationsRouteImport.update({
+  id: '/applications',
+  path: '/applications',
   getParentRoute: () => ConsoleOpsRoute,
 } as any)
 const ConsoleOpsAuditRoute = ConsoleOpsAuditRouteImport.update({
@@ -608,6 +620,7 @@ export interface FileRoutesByFullPath {
   '/admin/tools': typeof AdminToolsRoute
   '/console/account': typeof ConsoleAccountRoute
   '/console/ads': typeof ConsoleAdsRoute
+  '/console/applications': typeof ConsoleApplicationsRoute
   '/console/direct-ip': typeof ConsoleDirectIpRoute
   '/console/earnings': typeof ConsoleEarningsRouteWithChildren
   '/console/invoices': typeof ConsoleInvoicesRoute
@@ -631,6 +644,7 @@ export interface FileRoutesByFullPath {
   '/console/listings/$id': typeof ConsoleListingsIdRoute
   '/console/listings/new': typeof ConsoleListingsNewRoute
   '/console/ops/ad-slots': typeof ConsoleOpsAdSlotsRoute
+  '/console/ops/applications': typeof ConsoleOpsApplicationsRoute
   '/console/ops/audit': typeof ConsoleOpsAuditRoute
   '/console/ops/channels': typeof ConsoleOpsChannelsRoute
   '/console/ops/direct-ip': typeof ConsoleOpsDirectIpRoute
@@ -702,6 +716,7 @@ export interface FileRoutesByTo {
   '/admin/tools': typeof AdminToolsRoute
   '/console/account': typeof ConsoleAccountRoute
   '/console/ads': typeof ConsoleAdsRoute
+  '/console/applications': typeof ConsoleApplicationsRoute
   '/console/direct-ip': typeof ConsoleDirectIpRoute
   '/console/invoices': typeof ConsoleInvoicesRoute
   '/console/onboarding': typeof ConsoleOnboardingRoute
@@ -722,6 +737,7 @@ export interface FileRoutesByTo {
   '/console/listings/$id': typeof ConsoleListingsIdRoute
   '/console/listings/new': typeof ConsoleListingsNewRoute
   '/console/ops/ad-slots': typeof ConsoleOpsAdSlotsRoute
+  '/console/ops/applications': typeof ConsoleOpsApplicationsRoute
   '/console/ops/audit': typeof ConsoleOpsAuditRoute
   '/console/ops/channels': typeof ConsoleOpsChannelsRoute
   '/console/ops/direct-ip': typeof ConsoleOpsDirectIpRoute
@@ -793,6 +809,7 @@ export interface FileRoutesById {
   '/admin/tools': typeof AdminToolsRoute
   '/console/account': typeof ConsoleAccountRoute
   '/console/ads': typeof ConsoleAdsRoute
+  '/console/applications': typeof ConsoleApplicationsRoute
   '/console/direct-ip': typeof ConsoleDirectIpRoute
   '/console/earnings': typeof ConsoleEarningsRouteWithChildren
   '/console/invoices': typeof ConsoleInvoicesRoute
@@ -816,6 +833,7 @@ export interface FileRoutesById {
   '/console/listings/$id': typeof ConsoleListingsIdRoute
   '/console/listings/new': typeof ConsoleListingsNewRoute
   '/console/ops/ad-slots': typeof ConsoleOpsAdSlotsRoute
+  '/console/ops/applications': typeof ConsoleOpsApplicationsRoute
   '/console/ops/audit': typeof ConsoleOpsAuditRoute
   '/console/ops/channels': typeof ConsoleOpsChannelsRoute
   '/console/ops/direct-ip': typeof ConsoleOpsDirectIpRoute
@@ -891,6 +909,7 @@ export interface FileRouteTypes {
     | '/admin/tools'
     | '/console/account'
     | '/console/ads'
+    | '/console/applications'
     | '/console/direct-ip'
     | '/console/earnings'
     | '/console/invoices'
@@ -914,6 +933,7 @@ export interface FileRouteTypes {
     | '/console/listings/$id'
     | '/console/listings/new'
     | '/console/ops/ad-slots'
+    | '/console/ops/applications'
     | '/console/ops/audit'
     | '/console/ops/channels'
     | '/console/ops/direct-ip'
@@ -985,6 +1005,7 @@ export interface FileRouteTypes {
     | '/admin/tools'
     | '/console/account'
     | '/console/ads'
+    | '/console/applications'
     | '/console/direct-ip'
     | '/console/invoices'
     | '/console/onboarding'
@@ -1005,6 +1026,7 @@ export interface FileRouteTypes {
     | '/console/listings/$id'
     | '/console/listings/new'
     | '/console/ops/ad-slots'
+    | '/console/ops/applications'
     | '/console/ops/audit'
     | '/console/ops/channels'
     | '/console/ops/direct-ip'
@@ -1075,6 +1097,7 @@ export interface FileRouteTypes {
     | '/admin/tools'
     | '/console/account'
     | '/console/ads'
+    | '/console/applications'
     | '/console/direct-ip'
     | '/console/earnings'
     | '/console/invoices'
@@ -1098,6 +1121,7 @@ export interface FileRouteTypes {
     | '/console/listings/$id'
     | '/console/listings/new'
     | '/console/ops/ad-slots'
+    | '/console/ops/applications'
     | '/console/ops/audit'
     | '/console/ops/channels'
     | '/console/ops/direct-ip'
@@ -1380,6 +1404,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ConsoleAdsRouteImport
       parentRoute: typeof ConsoleRoute
     }
+    '/console/applications': {
+      id: '/console/applications'
+      path: '/applications'
+      fullPath: '/console/applications'
+      preLoaderRoute: typeof ConsoleApplicationsRouteImport
+      parentRoute: typeof ConsoleRoute
+    }
     '/console/direct-ip': {
       id: '/console/direct-ip'
       path: '/direct-ip'
@@ -1553,6 +1584,13 @@ declare module '@tanstack/react-router' {
       path: '/ad-slots'
       fullPath: '/console/ops/ad-slots'
       preLoaderRoute: typeof ConsoleOpsAdSlotsRouteImport
+      parentRoute: typeof ConsoleOpsRoute
+    }
+    '/console/ops/applications': {
+      id: '/console/ops/applications'
+      path: '/applications'
+      fullPath: '/console/ops/applications'
+      preLoaderRoute: typeof ConsoleOpsApplicationsRouteImport
       parentRoute: typeof ConsoleOpsRoute
     }
     '/console/ops/audit': {
@@ -1933,6 +1971,7 @@ const ConsoleOpsToolsRouteWithChildren = ConsoleOpsToolsRoute._addFileChildren(
 
 interface ConsoleOpsRouteChildren {
   ConsoleOpsAdSlotsRoute: typeof ConsoleOpsAdSlotsRoute
+  ConsoleOpsApplicationsRoute: typeof ConsoleOpsApplicationsRoute
   ConsoleOpsAuditRoute: typeof ConsoleOpsAuditRoute
   ConsoleOpsChannelsRoute: typeof ConsoleOpsChannelsRoute
   ConsoleOpsDirectIpRoute: typeof ConsoleOpsDirectIpRoute
@@ -1969,6 +2008,7 @@ interface ConsoleOpsRouteChildren {
 
 const ConsoleOpsRouteChildren: ConsoleOpsRouteChildren = {
   ConsoleOpsAdSlotsRoute: ConsoleOpsAdSlotsRoute,
+  ConsoleOpsApplicationsRoute: ConsoleOpsApplicationsRoute,
   ConsoleOpsAuditRoute: ConsoleOpsAuditRoute,
   ConsoleOpsChannelsRoute: ConsoleOpsChannelsRoute,
   ConsoleOpsDirectIpRoute: ConsoleOpsDirectIpRoute,
@@ -2010,6 +2050,7 @@ const ConsoleOpsRouteWithChildren = ConsoleOpsRoute._addFileChildren(
 interface ConsoleRouteChildren {
   ConsoleAccountRoute: typeof ConsoleAccountRoute
   ConsoleAdsRoute: typeof ConsoleAdsRoute
+  ConsoleApplicationsRoute: typeof ConsoleApplicationsRoute
   ConsoleDirectIpRoute: typeof ConsoleDirectIpRoute
   ConsoleEarningsRoute: typeof ConsoleEarningsRouteWithChildren
   ConsoleInvoicesRoute: typeof ConsoleInvoicesRoute
@@ -2029,6 +2070,7 @@ interface ConsoleRouteChildren {
 const ConsoleRouteChildren: ConsoleRouteChildren = {
   ConsoleAccountRoute: ConsoleAccountRoute,
   ConsoleAdsRoute: ConsoleAdsRoute,
+  ConsoleApplicationsRoute: ConsoleApplicationsRoute,
   ConsoleDirectIpRoute: ConsoleDirectIpRoute,
   ConsoleEarningsRoute: ConsoleEarningsRouteWithChildren,
   ConsoleInvoicesRoute: ConsoleInvoicesRoute,

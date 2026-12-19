@@ -39,12 +39,18 @@ describe('console scope navigation', () => {
       '我的发票',
       '收益与提现',
     ])
+    const share = groups.find((group) => group.label === '分享')
+    expect(share?.items.map((item) => item.to)).toEqual([
+      '/console/listings',
+      '/console/applications',
+    ])
   })
 
   it('shows only the operator group plus account settings for the ops scope', () => {
     const groups = scopeGroups(allGroups, 'ops')
     expect(groups.map((group) => group.label)).toEqual(['运营', undefined])
     expect(groups[0]?.items.map((item) => item.to)).toContain('/console/ops/invoices')
+    expect(groups[0]?.items.map((item) => item.to)).toContain('/console/ops/applications')
     expect(groups.at(-1)?.items.map((item) => item.to)).toEqual(['/console/account'])
   })
 })

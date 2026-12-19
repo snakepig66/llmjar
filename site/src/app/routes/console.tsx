@@ -39,7 +39,8 @@ function inferRoleScope(pathname: string): RoleScope {
   if (
     pathname.startsWith('/console/listings') ||
     pathname.startsWith('/console/earnings') ||
-    pathname.startsWith('/console/onboarding')
+    pathname.startsWith('/console/onboarding') ||
+    pathname.startsWith('/console/applications')
   ) {
     return 'seller'
   }
@@ -283,9 +284,20 @@ function ConsoleLayout() {
 
   function handleRoleChange(next: RoleScope) {
     setRoleScope(next)
-    if (next === 'buyer' && (pathname.startsWith('/console/listings') || pathname.startsWith('/console/earnings') || pathname.startsWith('/console/ops'))) {
+    if (
+      next === 'buyer' &&
+      (pathname.startsWith('/console/listings') ||
+        pathname.startsWith('/console/earnings') ||
+        pathname.startsWith('/console/applications') ||
+        pathname.startsWith('/console/ops'))
+    ) {
       void navigate({ to: '/console' })
-    } else if (next === 'seller' && !pathname.startsWith('/console/listings') && !pathname.startsWith('/console/earnings')) {
+    } else if (
+      next === 'seller' &&
+      !pathname.startsWith('/console/listings') &&
+      !pathname.startsWith('/console/earnings') &&
+      !pathname.startsWith('/console/applications')
+    ) {
       void navigate({ to: '/console/listings' })
     } else if (next === 'ops' && !pathname.startsWith('/console/ops')) {
       void navigate({ to: '/console/ops/live' })

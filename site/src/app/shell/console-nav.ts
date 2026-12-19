@@ -52,6 +52,7 @@ export function consoleGroups({
           iconKey: '/console/share',
           ...(onboardingPending && sellerActive ? { badge: sellerNav.onboardingBadge } : {}),
         },
+        { to: '/console/applications', label: nav.applications },
       ],
     },
     {
@@ -128,6 +129,10 @@ export function consoleGroups({
                     {
                       to: '/console/ops/invoices',
                       label: copy.pages.adminCommon.nav.invoices,
+                    },
+                    {
+                      to: '/console/ops/applications',
+                      label: copy.pages.adminCommon.nav.applications,
                     },
                     {
                       to: '/console/ops/site-ledger',

@@ -467,6 +467,19 @@ export function getConsoleNavIcon(to: string): ReactNode {
         </svg>
       )
 
+    case '/console/applications':
+      // 申请中心: document with a checkbox list
+      return (
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M5.5 3h7l2.5 2.5V17H5.5A1.5 1.5 0 0 1 4 15.5V4.5A1.5 1.5 0 0 1 5.5 3Z" />
+          <polyline points="12.5 3 12.5 5.5 15 5.5" />
+          <path d="m7 9 1 1 1.8-2" />
+          <line x1="11" y1="9.5" x2="13.2" y2="9.5" />
+          <path d="m7 12.5 1 1 1.8-2" />
+          <line x1="11" y1="13" x2="13.2" y2="13" />
+        </svg>
+      )
+
     case '/console/ops/invoices':
       // 发票审核: invoice document with a review stamp
       return (
@@ -477,6 +490,16 @@ export function getConsoleNavIcon(to: string): ReactNode {
           <line x1="7" y1="10.5" x2="9.5" y2="10.5" />
           <circle cx="13.8" cy="13.8" r="2.7" />
           <path d="m12.6 13.8 1 1 1.5-1.8" />
+        </svg>
+      )
+
+    case '/console/ops/applications':
+      // 申请审核: inbox tray with a review check
+      return (
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M3.5 11.5 5.2 4.5h9.6l1.7 7" />
+          <path d="M3.5 11.5v3A1.5 1.5 0 0 0 5 16h10a1.5 1.5 0 0 0 1.5-1.5v-3h-3.3a2.2 2.2 0 0 1-4.4 0H3.5Z" />
+          <path d="m8 7.6 1.2 1.2 2-2" />
         </svg>
       )
 

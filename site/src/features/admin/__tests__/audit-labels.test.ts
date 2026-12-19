@@ -21,6 +21,8 @@ const NEW_OPERATION_ACTIONS = [
   'direct_ip.reject',
   'ad_order.approve',
   'ad_order.reject',
+  'application.approve',
+  'application.reject',
   'waf.ban',
   'waf.unban',
 ] as const

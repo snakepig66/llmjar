@@ -66,6 +66,8 @@ const sellerBlocks = [
   copy.pages.sellerListingNew,
   copy.pages.sellerRecords,
   copy.pages.sellerPayouts,
+  copy.pages.applicationCommon,
+  copy.pages.consoleApplications,
 ]
 
 function flatten(value: unknown, out: string[] = []): string[] {
