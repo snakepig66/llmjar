@@ -216,6 +216,12 @@ func SetApiRouter(router *gin.Engine) {
 				selfRoute.POST("/direct-ip/applications", controller.RequestDirectIPApplication)
 				selfRoute.POST("/direct-ip/applications/:id/cancel", controller.CancelDirectIPApplication)
 
+				// Invoices: user summary, requests and withdrawal.
+				selfRoute.GET("/invoices", controller.GetUserInvoices)
+				selfRoute.GET("/invoices/requests", controller.GetUserInvoiceRequests)
+				selfRoute.POST("/invoices/requests", controller.CreateUserInvoiceRequest)
+				selfRoute.POST("/invoices/requests/:id/cancel", controller.CancelUserInvoiceRequest)
+
 				// Custom OAuth bindings
 				selfRoute.GET("/oauth/bindings", controller.GetUserOAuthBindings)
 				selfRoute.DELETE("/oauth/bindings/:provider_id", controller.UnbindCustomOAuth)
@@ -380,6 +386,16 @@ func SetApiRouter(router *gin.Engine) {
 			directIPAdminRoute.GET("/applications", controller.AdminGetDirectIPApplications)
 			directIPAdminRoute.POST("/applications/:id/approve", controller.AdminApproveDirectIPApplication)
 			directIPAdminRoute.POST("/applications/:id/reject", controller.AdminRejectDirectIPApplication)
+		}
+		// Invoices: operator configuration, review and issuance, root only.
+		invoiceAdminRoute := apiRouter.Group("/admin/invoices")
+		invoiceAdminRoute.Use(middleware.RootAuth())
+		{
+			invoiceAdminRoute.GET("/config", controller.AdminGetInvoiceConfig)
+			invoiceAdminRoute.PUT("/config", controller.AdminUpdateInvoiceConfig)
+			invoiceAdminRoute.GET("/requests", controller.AdminGetInvoiceRequests)
+			invoiceAdminRoute.POST("/requests/:id/issue", controller.AdminIssueInvoiceRequest)
+			invoiceAdminRoute.POST("/requests/:id/reject", controller.AdminRejectInvoiceRequest)
 		}
 		growthRoute := apiRouter.Group("/growth")
 		growthRoute.Use(middleware.RootAuth())

@@ -267,6 +267,26 @@ func TestDirectIPAccessTokenScopes(t *testing.T) {
 	}
 }
 
+func TestInvoiceAccessTokenScopes(t *testing.T) {
+	expected := map[string]string{
+		"GET /api/user/invoices":                       "wallet:read",
+		"GET /api/user/invoices/requests":              "wallet:read",
+		"POST /api/user/invoices/requests":             "wallet:write",
+		"POST /api/user/invoices/requests/:id/cancel":  "wallet:write",
+		"GET /api/admin/invoices/config":               "option:read",
+		"PUT /api/admin/invoices/config":               "option:write",
+		"GET /api/admin/invoices/requests":             "option:read",
+		"POST /api/admin/invoices/requests/:id/issue":  "option:write",
+		"POST /api/admin/invoices/requests/:id/reject": "option:write",
+	}
+	for key, scope := range expected {
+		rule, ok := middleware.AccessTokenRouteRule(key)
+		require.True(t, ok, "invoice route %s has no access token rule", key)
+		assert.Equal(t, "scope", rule.Kind(), key)
+		assert.Equal(t, scope, rule.Scope(), key)
+	}
+}
+
 func TestChannelReviewAccessTokenScopes(t *testing.T) {
 	expected := map[string]string{
 		"GET /api/channel-review/config":                 "option:read",

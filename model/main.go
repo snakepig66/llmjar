@@ -355,6 +355,7 @@ func migrateDB() error {
 		&AdSlot{},
 		&DirectIPApplication{},
 		&DirectIPAddress{},
+		&InvoiceRequest{},
 		&SCAccount{},
 		&SCLedger{},
 		&SCShopItem{},

@@ -128,6 +128,10 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"GET /api/user/direct-ip/applications":             accessTokenScopeRule("wallet:read"),
 	"POST /api/user/direct-ip/applications":            accessTokenScopeRule("wallet:write"),
 	"POST /api/user/direct-ip/applications/:id/cancel": accessTokenScopeRule("wallet:write"),
+	"GET /api/user/invoices":                           accessTokenScopeRule("wallet:read"),
+	"GET /api/user/invoices/requests":                  accessTokenScopeRule("wallet:read"),
+	"POST /api/user/invoices/requests":                 accessTokenScopeRule("wallet:write"),
+	"POST /api/user/invoices/requests/:id/cancel":      accessTokenScopeRule("wallet:write"),
 	"GET /api/user/oauth/bindings":                     accessTokenScopeRule("account_security:read"),
 	"DELETE /api/user/oauth/bindings/:provider_id":     accessTokenScopeRule("account_security:write"),
 
@@ -244,6 +248,11 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"GET /api/admin/direct-ip/applications":              accessTokenScopeRule("option:read"),
 	"POST /api/admin/direct-ip/applications/:id/approve": accessTokenScopeRule("option:write"),
 	"POST /api/admin/direct-ip/applications/:id/reject":  accessTokenScopeRule("option:write"),
+	"GET /api/admin/invoices/config":                     accessTokenScopeRule("option:read"),
+	"PUT /api/admin/invoices/config":                     accessTokenScopeRule("option:write"),
+	"GET /api/admin/invoices/requests":                   accessTokenScopeRule("option:read"),
+	"POST /api/admin/invoices/requests/:id/issue":        accessTokenScopeRule("option:write"),
+	"POST /api/admin/invoices/requests/:id/reject":       accessTokenScopeRule("option:write"),
 	// router/api-router.go: /api/channel-review (SC bad-review removal)
 	"GET /api/channel-review/config":                 accessTokenScopeRule("option:read"),
 	"PUT /api/channel-review/config":                 accessTokenScopeRule("option:write"),
