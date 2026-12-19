@@ -9,6 +9,8 @@ import {
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { copy } from '@/copy'
+
 import { AppShell } from './AppShell'
 
 function jsonResponse(body: unknown): Response {
@@ -18,8 +20,13 @@ function jsonResponse(body: unknown): Response {
   })
 }
 
+let publicSidebarAds: unknown = { images: [], texts: [], manual_expires: {}, rentable: [] }
+
 const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
   const url = String(input)
+  if (url.includes('/api/sidebar-ads')) {
+    return jsonResponse({ success: true, data: publicSidebarAds })
+  }
   if (url.includes('/api/marketplace/stats/live')) {
     return jsonResponse({
       success: true,
@@ -88,6 +95,8 @@ function renderShell(initialPath = '/models') {
 
 describe('AppShell and CommandPalette', () => {
   beforeEach(() => {
+    localStorage.clear()
+    publicSidebarAds = { images: [], texts: [], manual_expires: {}, rentable: [] }
     fetchMock.mockClear()
     vi.stubGlobal('fetch', fetchMock)
   })
@@ -95,6 +104,7 @@ describe('AppShell and CommandPalette', () => {
   afterEach(() => {
     cleanup()
     vi.unstubAllGlobals()
+    localStorage.clear()
   })
 
   it('marks active public navigation item with aria-current="page" and opens Cmd+K palette', async () => {
@@ -169,5 +179,23 @@ describe('AppShell and CommandPalette', () => {
     expect(await screen.findByText('shell-child')).toBeTruthy()
     expect(screen.queryByRole('navigation', { name: '主导航' })).toBeNull()
     expect(screen.queryByRole('link', { name: '用户协议' })).toBeNull()
+  })
+
+  it('shows the public sidebar ads rail on public pages when ads are configured', async () => {
+    publicSidebarAds = {
+      images: [{ image: '/ads/banner.png', url: 'https://example.com/promo' }],
+      texts: [{ text: '限时优惠', url: '/models' }],
+      manual_expires: {},
+      rentable: [],
+    }
+    renderShell('/models')
+
+    const region = await screen.findByRole('region', { name: copy.ads.region })
+    const external = region.querySelector('a[href="https://example.com/promo"]')
+    expect(external).not.toBeNull()
+    expect(external?.getAttribute('target')).toBe('_blank')
+    expect(external?.getAttribute('rel')).toBe('noopener noreferrer')
+    expect(external?.querySelector('img')?.getAttribute('src')).toBe('/ads/banner.png')
+    expect(screen.getByText('限时优惠')).toBeTruthy()
   })
 })

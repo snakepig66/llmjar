@@ -2,6 +2,7 @@ import { Link, useRouterState } from '@tanstack/react-router'
 import { useEffect, useState, type ReactNode } from 'react'
 
 import { copy } from '@/copy'
+import { SidebarAds } from '@/features/ads/SidebarAds'
 import { cn } from '@/lib/cn'
 import { Icon } from '@/ui'
 
@@ -371,6 +372,17 @@ export function getConsoleNavIcon(to: string): ReactNode {
         </svg>
       )
 
+    case '/console/ops/sidebar-ads':
+      // 侧栏广告: banner card with an image and two text lines
+      return (
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="3" y="3.5" width="14" height="13" rx="2" />
+          <rect x="5.5" y="6" width="9" height="4" rx="1" />
+          <line x1="5.5" y1="12.2" x2="12.5" y2="12.2" />
+          <line x1="5.5" y1="14.2" x2="10" y2="14.2" />
+        </svg>
+      )
+
     case '/console/ops/orders':
       // 支付订单: receipt with amount lines
       return (
@@ -560,47 +572,50 @@ export function ConsoleSidebar({
       : {}
 
   return (
-    <nav className="flex flex-col gap-6" aria-label="控制台导航">
-      {groups.map((group) => {
-        if (group.collapsible) {
-          return (
-            <CollapsibleNavGroup
-              key={group.label ?? group.items[0]?.to}
-              group={group}
-              pathname={pathname}
-              search={search}
-              onNavigate={onNavigate}
-            />
-          )
-        }
+    <div className="flex flex-col gap-6">
+      <nav className="flex flex-col gap-6" aria-label="控制台导航">
+        {groups.map((group) => {
+          if (group.collapsible) {
+            return (
+              <CollapsibleNavGroup
+                key={group.label ?? group.items[0]?.to}
+                group={group}
+                pathname={pathname}
+                search={search}
+                onNavigate={onNavigate}
+              />
+            )
+          }
 
-        return (
-          <section key={group.label ?? group.items[0]?.to}>
-            {group.label ? (
-              <p className="px-3 text-caption font-medium uppercase tracking-[0.12em] text-ink-3">
-                {group.label}
-              </p>
-            ) : null}
-            <div className={cn('flex flex-col gap-0.5', group.label && 'mt-1.5')}>
-              {group.items.map((item) => (
-                <SidebarNavLink
-                  key={item.label + item.to}
-                  item={item}
-                  active={isConsoleNavItemActive(pathname, search, item)}
-                  icon={getNavItemIcon(item)}
-                  onNavigate={onNavigate}
-                />
-              ))}
-            </div>
-          </section>
-        )
-      })}
-      <div className="flex items-center justify-between border-t border-line/60 px-3 pt-3">
-        <span className="text-caption font-medium uppercase tracking-[0.12em] text-ink-3">
-          {copy.nav.themeLabel}
-        </span>
-        <ThemeToggle />
-      </div>
-    </nav>
+          return (
+            <section key={group.label ?? group.items[0]?.to}>
+              {group.label ? (
+                <p className="px-3 text-caption font-medium uppercase tracking-[0.12em] text-ink-3">
+                  {group.label}
+                </p>
+              ) : null}
+              <div className={cn('flex flex-col gap-0.5', group.label && 'mt-1.5')}>
+                {group.items.map((item) => (
+                  <SidebarNavLink
+                    key={item.label + item.to}
+                    item={item}
+                    active={isConsoleNavItemActive(pathname, search, item)}
+                    icon={getNavItemIcon(item)}
+                    onNavigate={onNavigate}
+                  />
+                ))}
+              </div>
+            </section>
+          )
+        })}
+        <div className="flex items-center justify-between border-t border-line/60 px-3 pt-3">
+          <span className="text-caption font-medium uppercase tracking-[0.12em] text-ink-3">
+            {copy.nav.themeLabel}
+          </span>
+          <ThemeToggle />
+        </div>
+      </nav>
+      <SidebarAds />
+    </div>
   )
 }

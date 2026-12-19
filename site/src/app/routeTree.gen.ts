@@ -78,6 +78,7 @@ import { Route as ConsoleOpsReviewRouteImport } from './routes/console/ops/revie
 import { Route as ConsoleOpsReviewsRouteImport } from './routes/console/ops/reviews'
 import { Route as ConsoleOpsRiskRouteImport } from './routes/console/ops/risk'
 import { Route as ConsoleOpsSettingsRouteImport } from './routes/console/ops/settings'
+import { Route as ConsoleOpsSidebarAdsRouteImport } from './routes/console/ops/sidebar-ads'
 import { Route as ConsoleOpsSiteLedgerRouteImport } from './routes/console/ops/site-ledger'
 import { Route as ConsoleOpsSubscriptionsRouteImport } from './routes/console/ops/subscriptions'
 import { Route as ConsoleOpsTaskPluginsRouteImport } from './routes/console/ops/task-plugins'
@@ -441,6 +442,11 @@ const ConsoleOpsSettingsRoute = ConsoleOpsSettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => ConsoleOpsRoute,
 } as any)
+const ConsoleOpsSidebarAdsRoute = ConsoleOpsSidebarAdsRouteImport.update({
+  id: '/sidebar-ads',
+  path: '/sidebar-ads',
+  getParentRoute: () => ConsoleOpsRoute,
+} as any)
 const ConsoleOpsSiteLedgerRoute = ConsoleOpsSiteLedgerRouteImport.update({
   id: '/site-ledger',
   path: '/site-ledger',
@@ -585,6 +591,7 @@ export interface FileRoutesByFullPath {
   '/console/ops/reviews': typeof ConsoleOpsReviewsRoute
   '/console/ops/risk': typeof ConsoleOpsRiskRoute
   '/console/ops/settings': typeof ConsoleOpsSettingsRoute
+  '/console/ops/sidebar-ads': typeof ConsoleOpsSidebarAdsRoute
   '/console/ops/site-ledger': typeof ConsoleOpsSiteLedgerRoute
   '/console/ops/subscriptions': typeof ConsoleOpsSubscriptionsRoute
   '/console/ops/task-plugins': typeof ConsoleOpsTaskPluginsRoute
@@ -664,6 +671,7 @@ export interface FileRoutesByTo {
   '/console/ops/reviews': typeof ConsoleOpsReviewsRoute
   '/console/ops/risk': typeof ConsoleOpsRiskRoute
   '/console/ops/settings': typeof ConsoleOpsSettingsRoute
+  '/console/ops/sidebar-ads': typeof ConsoleOpsSidebarAdsRoute
   '/console/ops/site-ledger': typeof ConsoleOpsSiteLedgerRoute
   '/console/ops/subscriptions': typeof ConsoleOpsSubscriptionsRoute
   '/console/ops/task-plugins': typeof ConsoleOpsTaskPluginsRoute
@@ -750,6 +758,7 @@ export interface FileRoutesById {
   '/console/ops/reviews': typeof ConsoleOpsReviewsRoute
   '/console/ops/risk': typeof ConsoleOpsRiskRoute
   '/console/ops/settings': typeof ConsoleOpsSettingsRoute
+  '/console/ops/sidebar-ads': typeof ConsoleOpsSidebarAdsRoute
   '/console/ops/site-ledger': typeof ConsoleOpsSiteLedgerRoute
   '/console/ops/subscriptions': typeof ConsoleOpsSubscriptionsRoute
   '/console/ops/task-plugins': typeof ConsoleOpsTaskPluginsRoute
@@ -838,6 +847,7 @@ export interface FileRouteTypes {
     | '/console/ops/reviews'
     | '/console/ops/risk'
     | '/console/ops/settings'
+    | '/console/ops/sidebar-ads'
     | '/console/ops/site-ledger'
     | '/console/ops/subscriptions'
     | '/console/ops/task-plugins'
@@ -917,6 +927,7 @@ export interface FileRouteTypes {
     | '/console/ops/reviews'
     | '/console/ops/risk'
     | '/console/ops/settings'
+    | '/console/ops/sidebar-ads'
     | '/console/ops/site-ledger'
     | '/console/ops/subscriptions'
     | '/console/ops/task-plugins'
@@ -1002,6 +1013,7 @@ export interface FileRouteTypes {
     | '/console/ops/reviews'
     | '/console/ops/risk'
     | '/console/ops/settings'
+    | '/console/ops/sidebar-ads'
     | '/console/ops/site-ledger'
     | '/console/ops/subscriptions'
     | '/console/ops/task-plugins'
@@ -1533,6 +1545,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ConsoleOpsSettingsRouteImport
       parentRoute: typeof ConsoleOpsRoute
     }
+    '/console/ops/sidebar-ads': {
+      id: '/console/ops/sidebar-ads'
+      path: '/sidebar-ads'
+      fullPath: '/console/ops/sidebar-ads'
+      preLoaderRoute: typeof ConsoleOpsSidebarAdsRouteImport
+      parentRoute: typeof ConsoleOpsRoute
+    }
     '/console/ops/site-ledger': {
       id: '/console/ops/site-ledger'
       path: '/site-ledger'
@@ -1761,6 +1780,7 @@ interface ConsoleOpsRouteChildren {
   ConsoleOpsReviewsRoute: typeof ConsoleOpsReviewsRoute
   ConsoleOpsRiskRoute: typeof ConsoleOpsRiskRoute
   ConsoleOpsSettingsRoute: typeof ConsoleOpsSettingsRoute
+  ConsoleOpsSidebarAdsRoute: typeof ConsoleOpsSidebarAdsRoute
   ConsoleOpsSiteLedgerRoute: typeof ConsoleOpsSiteLedgerRoute
   ConsoleOpsSubscriptionsRoute: typeof ConsoleOpsSubscriptionsRoute
   ConsoleOpsTaskPluginsRoute: typeof ConsoleOpsTaskPluginsRoute
@@ -1791,6 +1811,7 @@ const ConsoleOpsRouteChildren: ConsoleOpsRouteChildren = {
   ConsoleOpsReviewsRoute: ConsoleOpsReviewsRoute,
   ConsoleOpsRiskRoute: ConsoleOpsRiskRoute,
   ConsoleOpsSettingsRoute: ConsoleOpsSettingsRoute,
+  ConsoleOpsSidebarAdsRoute: ConsoleOpsSidebarAdsRoute,
   ConsoleOpsSiteLedgerRoute: ConsoleOpsSiteLedgerRoute,
   ConsoleOpsSubscriptionsRoute: ConsoleOpsSubscriptionsRoute,
   ConsoleOpsTaskPluginsRoute: ConsoleOpsTaskPluginsRoute,

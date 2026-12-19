@@ -99,6 +99,7 @@ describe('console navigation', () => {
       '审核与风控',
       '评价审核',
       '系统公告',
+      '侧栏广告',
       '团体工具',
       '系统设置',
       '任务插件',
@@ -114,6 +115,7 @@ describe('console navigation', () => {
     expect(ops?.items.map((item) => item.to)).toContain('/console/ops/plaza')
     expect(ops?.items.map((item) => item.to)).toContain('/console/ops/reviews')
     expect(ops?.items.map((item) => item.to)).toContain('/console/ops/notices')
+    expect(ops?.items.map((item) => item.to)).toContain('/console/ops/sidebar-ads')
     expect(ops?.items.map((item) => item.to)).toContain('/console/ops/subscriptions')
     expect(ops?.items.map((item) => item.to)).toContain('/console/ops/oauth-providers')
     expect(ops?.items.map((item) => item.to)).toContain('/console/ops/orders')

@@ -1,5 +1,8 @@
-import { cleanup, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { cleanup, render, screen, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { copy } from '@/copy'
 
 import { ConsoleSidebar, getConsoleNavIcon } from './ConsoleSidebar'
 
@@ -25,9 +28,45 @@ vi.mock('@tanstack/react-router', () => ({
   useRouterState: () => '/console/keys',
 }))
 
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  })
+}
+
+let sidebarAdsBody: unknown = { images: [], texts: [], manual_expires: {}, rentable: [] }
+
+const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+  if (String(input) === '/api/sidebar-ads') {
+    return jsonResponse({ success: true, data: sidebarAdsBody })
+  }
+  return jsonResponse({ success: false, message: 'not found' }, 404)
+})
+
+function renderSidebar(groups: Parameters<typeof ConsoleSidebar>[0]['groups']) {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: 0 } },
+  })
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <ConsoleSidebar groups={groups} />
+    </QueryClientProvider>,
+  )
+}
+
 describe('ConsoleSidebar', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    sidebarAdsBody = { images: [], texts: [], manual_expires: {}, rentable: [] }
+    fetchMock.mockClear()
+    vi.stubGlobal('fetch', fetchMock)
+  })
+
   afterEach(() => {
     cleanup()
+    vi.unstubAllGlobals()
+    localStorage.clear()
   })
 
   const mockGroups = [
@@ -46,7 +85,7 @@ describe('ConsoleSidebar', () => {
   ]
 
   it('renders groups and all nav items with labels', () => {
-    render(<ConsoleSidebar groups={mockGroups} />)
+    renderSidebar(mockGroups)
 
     expect(screen.getByText('用量')).toBeDefined()
     expect(screen.getByText('资金')).toBeDefined()
@@ -57,7 +96,7 @@ describe('ConsoleSidebar', () => {
   })
 
   it('marks active item correctly based on pathname', () => {
-    render(<ConsoleSidebar groups={mockGroups} />)
+    renderSidebar(mockGroups)
 
     const keysLink = screen.getByText('令牌').closest('a')
     expect(keysLink).not.toBeNull()
@@ -91,6 +130,7 @@ describe('ConsoleSidebar', () => {
       '/console/ops/trust-pool',
       '/console/ops/oauth-providers',
       '/console/ops/notices',
+      '/console/ops/sidebar-ads',
       '/console/ops/orders',
       '/console/ops/site-ledger',
       '/console/ops/redemptions',
@@ -116,9 +156,33 @@ describe('ConsoleSidebar', () => {
       },
     ]
 
-    const { container } = render(<ConsoleSidebar groups={groups} />)
+    const { container } = renderSidebar(groups)
     const details = container.querySelector('details')
     expect(details).not.toBeNull()
     expect(details?.open).toBe(false)
+  })
+
+  it('renders the configured sidebar ads rail below the navigation', async () => {
+    sidebarAdsBody = {
+      images: [
+        { image: '/ads/a.png', url: '/models' },
+        { image: '', url: '' },
+        { image: '', url: '' },
+      ],
+      texts: [
+        { text: '推广文案', url: '' },
+        { text: '', url: '' },
+        { text: '', url: '' },
+      ],
+      manual_expires: {},
+      rentable: [],
+    }
+    renderSidebar(mockGroups)
+
+    const region = await screen.findByRole('region', { name: copy.ads.region })
+    expect(within(region).getByText('推广文案')).toBeTruthy()
+    const image = within(region).getByRole('img', { name: copy.ads.imageAlt(1) })
+    expect(image.getAttribute('src')).toBe('/ads/a.png')
+    expect(within(region).getByRole('link').getAttribute('href')).toBe('/models')
   })
 })

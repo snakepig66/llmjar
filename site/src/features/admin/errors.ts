@@ -16,6 +16,7 @@ const orderErrors = copy.pages.adminOrders.errors
 const redemptionErrors = copy.pages.adminRedemptions.errors
 const auditErrors = copy.pages.adminAudit.errors
 const ledgerErrors = copy.pages.adminSiteLedger.errors
+const sidebarAdsErrors = copy.pages.adminSidebarAds.errors
 const CJK = /[\u4e00-\u9fff]/
 
 function match(raw: string, needles: string[]): boolean {
@@ -69,6 +70,37 @@ export function adminErrorMessage(error: unknown): string {
   if (match(raw, ['status must be visible or hidden'])) return errors.reviewStatusInvalid
   if (match(raw, ['notice not found', 'system notice not found'])) return noticeErrors.notFound
   if (match(raw, ['invalid notice id'])) return errors.invalidBody
+  if (match(raw, ['invalid sidebar ads payload'])) return sidebarAdsErrors.payload
+  if (match(raw, ['failed to save sidebar ads'])) return sidebarAdsErrors.saveFailed
+  if (
+    match(raw, [
+      'sidebar ads support at most 3 image slots',
+      'sidebar ads support at most 3 text slots',
+    ])
+  ) {
+    return sidebarAdsErrors.tooManySlots
+  }
+  if (match(raw, ['sidebar ads image slot'])) {
+    if (match(raw, ['invalid or unsafe image url'])) return sidebarAdsErrors.imageUrlInvalid
+    if (match(raw, ['has a url but no image'])) return sidebarAdsErrors.imageUrlWithoutImage
+    if (match(raw, ['invalid or unsafe url'])) return sidebarAdsErrors.imageLinkInvalid
+    return sidebarAdsErrors.payload
+  }
+  if (match(raw, ['sidebar ads text slot'])) {
+    if (match(raw, ['cannot exceed'])) return sidebarAdsErrors.textTooLong
+    if (match(raw, ['has a url but no text'])) return sidebarAdsErrors.textWithoutText
+    if (match(raw, ['invalid or unsafe url'])) return sidebarAdsErrors.textLinkInvalid
+    return sidebarAdsErrors.payload
+  }
+  if (match(raw, ['sidebar ads manual_expires contains an invalid slot'])) {
+    return sidebarAdsErrors.expiryInvalidSlot
+  }
+  if (match(raw, ['sidebar ads manual_expires for slot'])) {
+    return sidebarAdsErrors.expiryPast
+  }
+  if (match(raw, ['sidebar ads rentable contains an invalid slot'])) {
+    return sidebarAdsErrors.rentableInvalid
+  }
   if (
     match(raw, [
       'notice content is required',

@@ -13,6 +13,7 @@ const orderErrors = copy.pages.adminOrders.errors
 const redemptionErrors = copy.pages.adminRedemptions.errors
 const auditErrors = copy.pages.adminAudit.errors
 const ledgerErrors = copy.pages.adminSiteLedger.errors
+const sidebarAdsErrors = copy.pages.adminSidebarAds.errors
 
 describe('adminErrorMessage', () => {
   it('explains a model that is still referenced by a channel model', () => {
@@ -126,6 +127,77 @@ describe('adminErrorMessage', () => {
     expect(adminErrorMessage(new ApiError(400, undefined, 'Invalid notice ID'))).toBe(
       errors.invalidBody,
     )
+  })
+
+  it('translates sidebar ads validation and save failures', () => {
+    expect(
+      adminErrorMessage(new ApiError(400, undefined, 'Invalid sidebar ads payload')),
+    ).toBe(sidebarAdsErrors.payload)
+    expect(
+      adminErrorMessage(
+        new ApiError(400, undefined, 'Sidebar ads support at most 3 image slots'),
+      ),
+    ).toBe(sidebarAdsErrors.tooManySlots)
+    expect(
+      adminErrorMessage(
+        new ApiError(
+          400,
+          undefined,
+          'Sidebar ads image slot #1 has an invalid or unsafe image URL',
+        ),
+      ),
+    ).toBe(sidebarAdsErrors.imageUrlInvalid)
+    expect(
+      adminErrorMessage(
+        new ApiError(400, undefined, 'Sidebar ads image slot #1 has an invalid or unsafe URL'),
+      ),
+    ).toBe(sidebarAdsErrors.imageLinkInvalid)
+    expect(
+      adminErrorMessage(
+        new ApiError(400, undefined, 'Sidebar ads image slot #1 has a URL but no image'),
+      ),
+    ).toBe(sidebarAdsErrors.imageUrlWithoutImage)
+    expect(
+      adminErrorMessage(
+        new ApiError(400, undefined, 'Sidebar ads text slot #1 cannot exceed 60 characters'),
+      ),
+    ).toBe(sidebarAdsErrors.textTooLong)
+    expect(
+      adminErrorMessage(
+        new ApiError(400, undefined, 'Sidebar ads text slot #1 has an invalid or unsafe URL'),
+      ),
+    ).toBe(sidebarAdsErrors.textLinkInvalid)
+    expect(
+      adminErrorMessage(
+        new ApiError(400, undefined, 'Sidebar ads text slot #1 has a URL but no text'),
+      ),
+    ).toBe(sidebarAdsErrors.textWithoutText)
+    expect(
+      adminErrorMessage(
+        new ApiError(
+          400,
+          undefined,
+          'Sidebar ads manual_expires contains an invalid slot: image_4',
+        ),
+      ),
+    ).toBe(sidebarAdsErrors.expiryInvalidSlot)
+    expect(
+      adminErrorMessage(
+        new ApiError(
+          400,
+          undefined,
+          'Sidebar ads manual_expires for slot image_1 must be a future Unix timestamp',
+        ),
+      ),
+    ).toBe(sidebarAdsErrors.expiryPast)
+    expect(
+      adminErrorMessage(
+        new ApiError(400, undefined, 'Sidebar ads rentable contains an invalid slot: image_4'),
+      ),
+    ).toBe(sidebarAdsErrors.rentableInvalid)
+    expect(
+      adminErrorMessage(new ApiError(500, undefined, 'Failed to save sidebar ads')),
+    ).toBe(sidebarAdsErrors.saveFailed)
   })
 
   it('translates top-up order completion failures into order wording', () => {

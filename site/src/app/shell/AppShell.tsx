@@ -3,6 +3,7 @@ import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
 import { useEffect, useState, type ReactNode } from 'react'
 
 import { copy } from '@/copy'
+import { PublicSidebarAds } from '@/features/ads/SidebarAds'
 import { publicLiveStatsQuery } from '@/features/market/api'
 import { UnreadPinnedBanner } from '@/features/notices/UnreadPinnedBanner'
 import { AnnouncementBanner } from '@/features/notifications/AnnouncementBanner'
@@ -354,6 +355,8 @@ export function AppShell({ children }: { children: ReactNode }) {
       <UnreadPinnedBanner />
 
       <main className="flex-1 overflow-x-clip">{children}</main>
+
+      <PublicSidebarAds />
 
       <footer className="border-t border-line bg-surface/70">
         <div className="mx-auto flex max-w-[1240px] flex-col gap-3 px-5 py-8 text-meta text-ink-3 sm:flex-row sm:items-center sm:justify-between sm:px-6">
