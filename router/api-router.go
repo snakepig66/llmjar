@@ -210,6 +210,12 @@ func SetApiRouter(router *gin.Engine) {
 				selfRoute.POST("/sc-shop/purchase", controller.PurchaseSCShopItem)
 				selfRoute.GET("/sc-shop/orders", controller.GetSCOrders)
 
+				// IP direct connection: user applications.
+				selfRoute.GET("/direct-ip", controller.GetDirectIP)
+				selfRoute.GET("/direct-ip/applications", controller.GetDirectIPApplications)
+				selfRoute.POST("/direct-ip/applications", controller.RequestDirectIPApplication)
+				selfRoute.POST("/direct-ip/applications/:id/cancel", controller.CancelDirectIPApplication)
+
 				// Custom OAuth bindings
 				selfRoute.GET("/oauth/bindings", controller.GetUserOAuthBindings)
 				selfRoute.DELETE("/oauth/bindings/:provider_id", controller.UnbindCustomOAuth)
@@ -364,6 +370,16 @@ func SetApiRouter(router *gin.Engine) {
 		scAdminRoute.Use(middleware.RootAuth())
 		{
 			scAdminRoute.POST("/adjust", controller.AdminAdjustSC)
+		}
+		// IP direct connection: operator configuration and review, root only.
+		directIPAdminRoute := apiRouter.Group("/admin/direct-ip")
+		directIPAdminRoute.Use(middleware.RootAuth())
+		{
+			directIPAdminRoute.GET("/config", controller.AdminGetDirectIPConfig)
+			directIPAdminRoute.PUT("/config", controller.AdminUpdateDirectIPConfig)
+			directIPAdminRoute.GET("/applications", controller.AdminGetDirectIPApplications)
+			directIPAdminRoute.POST("/applications/:id/approve", controller.AdminApproveDirectIPApplication)
+			directIPAdminRoute.POST("/applications/:id/reject", controller.AdminRejectDirectIPApplication)
 		}
 		growthRoute := apiRouter.Group("/growth")
 		growthRoute.Use(middleware.RootAuth())

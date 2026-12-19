@@ -353,6 +353,8 @@ func migrateDB() error {
 		&AdOrder{},
 		&AdOrderMetric{},
 		&AdSlot{},
+		&DirectIPApplication{},
+		&DirectIPAddress{},
 		&SCAccount{},
 		&SCLedger{},
 		&SCShopItem{},

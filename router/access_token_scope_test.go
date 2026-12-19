@@ -247,6 +247,26 @@ func TestSCAccessTokenScopes(t *testing.T) {
 	}
 }
 
+func TestDirectIPAccessTokenScopes(t *testing.T) {
+	expected := map[string]string{
+		"GET /api/user/direct-ip":                            "wallet:read",
+		"GET /api/user/direct-ip/applications":               "wallet:read",
+		"POST /api/user/direct-ip/applications":              "wallet:write",
+		"POST /api/user/direct-ip/applications/:id/cancel":   "wallet:write",
+		"GET /api/admin/direct-ip/config":                    "option:read",
+		"PUT /api/admin/direct-ip/config":                    "option:write",
+		"GET /api/admin/direct-ip/applications":              "option:read",
+		"POST /api/admin/direct-ip/applications/:id/approve": "option:write",
+		"POST /api/admin/direct-ip/applications/:id/reject":  "option:write",
+	}
+	for key, scope := range expected {
+		rule, ok := middleware.AccessTokenRouteRule(key)
+		require.True(t, ok, "direct IP route %s has no access token rule", key)
+		assert.Equal(t, "scope", rule.Kind(), key)
+		assert.Equal(t, scope, rule.Scope(), key)
+	}
+}
+
 func TestChannelReviewAccessTokenScopes(t *testing.T) {
 	expected := map[string]string{
 		"GET /api/channel-review/config":                 "option:read",
