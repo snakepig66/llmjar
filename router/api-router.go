@@ -203,6 +203,13 @@ func SetApiRouter(router *gin.Engine) {
 				selfRoute.POST("/ad-slots/orders/:id/cancel", controller.CancelAdOrder)
 				selfRoute.POST("/ad-slots/metrics", controller.ReportAdOrderMetrics)
 
+				// SC credits and SC shop: user endpoints.
+				selfRoute.GET("/sc", controller.GetSCAccount)
+				selfRoute.GET("/sc/ledger", controller.GetSCLedger)
+				selfRoute.GET("/sc-shop", controller.GetSCShop)
+				selfRoute.POST("/sc-shop/purchase", controller.PurchaseSCShopItem)
+				selfRoute.GET("/sc-shop/orders", controller.GetSCOrders)
+
 				// Custom OAuth bindings
 				selfRoute.GET("/oauth/bindings", controller.GetUserOAuthBindings)
 				selfRoute.DELETE("/oauth/bindings/:provider_id", controller.UnbindCustomOAuth)
@@ -340,6 +347,29 @@ func SetApiRouter(router *gin.Engine) {
 			adSlotsAdminRoute.GET("/orders", controller.AdminGetAdOrders)
 			adSlotsAdminRoute.POST("/orders/:id/approve", controller.AdminApproveAdOrder)
 			adSlotsAdminRoute.POST("/orders/:id/reject", controller.AdminRejectAdOrder)
+		}
+		// SC credits and SC shop: operator management, root only.
+		scShopAdminRoute := apiRouter.Group("/admin/sc-shop")
+		scShopAdminRoute.Use(middleware.RootAuth())
+		{
+			scShopAdminRoute.GET("/items", controller.AdminListSCShopItems)
+			scShopAdminRoute.POST("/items", controller.AdminCreateSCShopItem)
+			scShopAdminRoute.PUT("/items/:id", controller.AdminUpdateSCShopItem)
+			scShopAdminRoute.DELETE("/items/:id", controller.AdminDeleteSCShopItem)
+			scShopAdminRoute.GET("/orders", controller.AdminGetSCOrders)
+			scShopAdminRoute.POST("/orders/:id/fulfill", controller.AdminFulfillSCOrder)
+			scShopAdminRoute.POST("/orders/:id/cancel", controller.AdminCancelSCOrder)
+		}
+		scAdminRoute := apiRouter.Group("/admin/sc")
+		scAdminRoute.Use(middleware.RootAuth())
+		{
+			scAdminRoute.POST("/adjust", controller.AdminAdjustSC)
+		}
+		growthRoute := apiRouter.Group("/growth")
+		growthRoute.Use(middleware.RootAuth())
+		{
+			growthRoute.GET("/review-config", controller.GetReviewRewardConfig)
+			growthRoute.PUT("/review-config", controller.UpdateReviewRewardConfig)
 		}
 		performanceRoute := apiRouter.Group("/performance")
 		performanceRoute.Use(middleware.RootAuth())

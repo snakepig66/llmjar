@@ -119,6 +119,11 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"PUT /api/user/ad-slots/orders/:id/materials":  accessTokenScopeRule("wallet:write"),
 	"POST /api/user/ad-slots/orders/:id/cancel":    accessTokenScopeRule("wallet:write"),
 	"POST /api/user/ad-slots/metrics":              accessTokenScopeRule("wallet:write"),
+	"GET /api/user/sc":                             accessTokenScopeRule("wallet:read"),
+	"GET /api/user/sc/ledger":                      accessTokenScopeRule("wallet:read"),
+	"GET /api/user/sc-shop":                        accessTokenScopeRule("wallet:read"),
+	"POST /api/user/sc-shop/purchase":              accessTokenScopeRule("wallet:write"),
+	"GET /api/user/sc-shop/orders":                 accessTokenScopeRule("wallet:read"),
 	"GET /api/user/oauth/bindings":                 accessTokenScopeRule("account_security:read"),
 	"DELETE /api/user/oauth/bindings/:provider_id": accessTokenScopeRule("account_security:write"),
 
@@ -218,6 +223,18 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"GET /api/admin/ad-slots/orders":              accessTokenScopeRule("option:read"),
 	"POST /api/admin/ad-slots/orders/:id/approve": accessTokenScopeRule("option:write"),
 	"POST /api/admin/ad-slots/orders/:id/reject":  accessTokenScopeRule("option:write"),
+
+	// router/api-router.go: /api/admin/sc-shop, /api/admin/sc, /api/growth
+	"GET /api/admin/sc-shop/items":               accessTokenScopeRule("option:read"),
+	"POST /api/admin/sc-shop/items":              accessTokenScopeRule("option:write"),
+	"PUT /api/admin/sc-shop/items/:id":           accessTokenScopeRule("option:write"),
+	"DELETE /api/admin/sc-shop/items/:id":        accessTokenScopeRule("option:write"),
+	"GET /api/admin/sc-shop/orders":              accessTokenScopeRule("option:read"),
+	"POST /api/admin/sc-shop/orders/:id/fulfill": accessTokenScopeRule("option:write"),
+	"POST /api/admin/sc-shop/orders/:id/cancel":  accessTokenScopeRule("option:write"),
+	"POST /api/admin/sc/adjust":                  accessTokenScopeRule("option:write"),
+	"GET /api/growth/review-config":              accessTokenScopeRule("option:read"),
+	"PUT /api/growth/review-config":              accessTokenScopeRule("option:write"),
 
 	// router/api-router.go: /api/performance, /api/system-task, /api/system-info
 	"GET /api/performance/stats":                   accessTokenScopeRule("ops:read"),

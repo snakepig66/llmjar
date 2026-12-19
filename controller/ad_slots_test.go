@@ -228,6 +228,12 @@ func adSlotsAuditParam(t *testing.T, params model.AuditFields, key string) strin
 	require.True(t, ok, "audit param %s missing", key)
 	switch value := raw.(type) {
 	case json.RawMessage:
+		// JSON strings are stored quoted; return the unquoted text while numbers
+		// and booleans keep their raw literal form.
+		var text string
+		if err := common.Unmarshal(value, &text); err == nil {
+			return text
+		}
 		return string(value)
 	case string:
 		return value

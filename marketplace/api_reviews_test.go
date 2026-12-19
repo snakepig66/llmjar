@@ -2,6 +2,7 @@ package marketplace
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/model"
 )
 
 // ---------------------------------------------------------------------------
@@ -920,4 +922,153 @@ func TestReviewAnonymousCodeRequiresSecret(t *testing.T) {
 	edited := f.submitReview(t, f.buyerA, listing, "deepseek-flash", 4, "still writable")
 	assert.Equal(t, false, edited["created"])
 	assert.Equal(t, "visible", edited["review"].(map[string]any)["status"])
+}
+
+// ---------------------------------------------------------------------------
+// SC review reward hook: only the first creation of a review earns SC, a repeat
+// POST never rewards again, the daily cap is per buyer and per seller channel,
+// and 0/0 disables rewards without affecting the review response.
+// ---------------------------------------------------------------------------
+
+func reviewSCLedgerRows(t *testing.T, db *gorm.DB, userID int64) []model.SCLedger {
+	t.Helper()
+	var rows []model.SCLedger
+	require.NoError(t, db.Where("user_id = ?", userID).Order("id ASC").Find(&rows).Error)
+	return rows
+}
+
+func reviewSCBalance(t *testing.T, db *gorm.DB, userID int64) int64 {
+	t.Helper()
+	var account model.SCAccount
+	err := db.Where("user_id = ?", userID).Take(&account).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return 0
+	}
+	require.NoError(t, err)
+	return account.Balance
+}
+
+func TestReviewRewardSC(t *testing.T) {
+	f := newReviewFixture(t)
+
+	// The reward hook reads model.DB and the option map; point both at the
+	// review fixture and restore them afterwards so every other review test
+	// stays hermetic.
+	oldModelDB := model.DB
+	model.DB = f.db
+	t.Cleanup(func() { model.DB = oldModelDB })
+	require.NoError(t, f.db.AutoMigrate(
+		&model.Option{},
+		&model.SCAccount{},
+		&model.SCLedger{},
+		&model.SCShopItem{},
+		&model.SCOrder{},
+	))
+	common.OptionMapRWMutex.Lock()
+	oldOptionMap := common.OptionMap
+	common.OptionMap = map[string]string{}
+	common.OptionMapRWMutex.Unlock()
+	t.Cleanup(func() {
+		common.OptionMapRWMutex.Lock()
+		common.OptionMap = oldOptionMap
+		common.OptionMapRWMutex.Unlock()
+	})
+
+	listing1 := f.addListing(t, f.sellerA, SeedVendorDeepSeek, []string{"deepseek-flash"}, ListingLive)
+	listing2 := f.addListing(t, f.sellerA, SeedVendorDeepSeek, []string{"deepseek-flash"}, ListingLive)
+	listing3 := f.addListing(t, f.sellerA, SeedVendorDeepSeek, []string{"deepseek-flash"}, ListingLive)
+	listingB := f.addListing(t, f.sellerB, SeedVendorDeepSeek, []string{"deepseek-flash"}, ListingLive)
+	listingB2 := f.addListing(t, f.sellerB, SeedVendorDeepSeek, []string{"deepseek-flash"}, ListingLive)
+	f.seedRequest(t, f.buyerA, listing1, RequestSuccess)
+	f.seedRequest(t, f.buyerA, listing2, RequestSuccess)
+	f.seedRequest(t, f.buyerA, listing3, RequestSuccess)
+	f.seedRequest(t, f.buyerB, listing1, RequestSuccess)
+	f.seedRequest(t, f.buyerC, listingB, RequestSuccess)
+	f.seedRequest(t, f.buyerC, listingB2, RequestSuccess)
+
+	// Default configuration (0/0): a first review is created normally and earns
+	// no SC; no account or ledger row appears.
+	first := f.submitReview(t, f.buyerA, listing1, "deepseek-flash", 5, "first")
+	assert.Equal(t, true, first["created"])
+	assert.Empty(t, reviewSCLedgerRows(t, f.db, f.buyerA))
+	assert.Zero(t, reviewSCBalance(t, f.db, f.buyerA))
+
+	// Enable rewards: 25 SC per review, 5 rewarded reviews per buyer per seller
+	// channel per day.
+	saved, err := model.SaveReviewRewardConfig(model.ReviewRewardConfig{DailyReviewsPerChannel: 5, SCReviewReward: 25})
+	require.NoError(t, err)
+	assert.Equal(t, model.ReviewRewardConfig{DailyReviewsPerChannel: 5, SCReviewReward: 25}, saved)
+
+	// Editing an already existing review is an upsert, not a first creation, so
+	// enabling the config later does not backfill a reward.
+	updated := f.submitReview(t, f.buyerA, listing1, "deepseek-flash", 4, "edited")
+	assert.Equal(t, false, updated["created"])
+	assert.Empty(t, reviewSCLedgerRows(t, f.db, f.buyerA))
+	assert.Zero(t, reviewSCBalance(t, f.db, f.buyerA))
+
+	// First creation on a new listing rewards exactly once.
+	rewarded := f.submitReview(t, f.buyerA, listing2, "deepseek-flash", 5, "fresh review")
+	assert.Equal(t, true, rewarded["created"])
+	reviewID := apiNum(t, rewarded["review"].(map[string]any), "id")
+	rowsA := reviewSCLedgerRows(t, f.db, f.buyerA)
+	require.Len(t, rowsA, 1)
+	assert.Equal(t, int64(25), rowsA[0].Delta)
+	assert.Equal(t, model.SCReasonReviewReward, rowsA[0].Reason)
+	assert.Equal(t, fmt.Sprintf("review:%d", reviewID), rowsA[0].Ref)
+	assert.Equal(t, fmt.Sprintf("Review reward (listing #%d)", listing2.ID), rowsA[0].Note)
+	assert.Equal(t, int64(25), reviewSCBalance(t, f.db, f.buyerA))
+
+	// Updating the rewarded review keeps "created": false and never credits again.
+	again := f.submitReview(t, f.buyerA, listing2, "deepseek-flash", 5, "updated review")
+	assert.Equal(t, false, again["created"])
+	assert.Len(t, reviewSCLedgerRows(t, f.db, f.buyerA), 1)
+	assert.Equal(t, int64(25), reviewSCBalance(t, f.db, f.buyerA))
+
+	// The cap is per buyer: another buyer reviewing the same seller's listing
+	// gets their own reward.
+	otherBuyer := f.submitReview(t, f.buyerB, listing1, "deepseek-flash", 5, "buyer b")
+	assert.Equal(t, true, otherBuyer["created"])
+	rowsB := reviewSCLedgerRows(t, f.db, f.buyerB)
+	require.Len(t, rowsB, 1)
+	assert.Equal(t, int64(25), rowsB[0].Delta)
+	assert.Equal(t, int64(25), reviewSCBalance(t, f.db, f.buyerB))
+	assert.Equal(t, int64(25), reviewSCBalance(t, f.db, f.buyerA), "buyer B's reward never credits buyer A")
+
+	// Lower the cap to 1: buyer A already earned one reward for seller A today,
+	// so a first review on another listing of seller A is not rewarded even
+	// though the review itself is created.
+	saved, err = model.SaveReviewRewardConfig(model.ReviewRewardConfig{DailyReviewsPerChannel: 1, SCReviewReward: 40})
+	require.NoError(t, err)
+	assert.Equal(t, int64(40), saved.SCReviewReward)
+	capped := f.submitReview(t, f.buyerA, listing3, "deepseek-flash", 5, "over the daily cap")
+	assert.Equal(t, true, capped["created"])
+	assert.Len(t, reviewSCLedgerRows(t, f.db, f.buyerA), 1, "over-cap review must not earn SC")
+	assert.Equal(t, int64(25), reviewSCBalance(t, f.db, f.buyerA))
+
+	// The cap is per seller channel: a fresh buyer reviewing a different
+	// seller's listing is rewarded in full.
+	sellerB := f.submitReview(t, f.buyerC, listingB, "deepseek-flash", 5, "other seller")
+	assert.Equal(t, true, sellerB["created"])
+	rowsC := reviewSCLedgerRows(t, f.db, f.buyerC)
+	require.Len(t, rowsC, 1)
+	assert.Equal(t, int64(40), rowsC[0].Delta)
+	assert.Equal(t, int64(40), reviewSCBalance(t, f.db, f.buyerC))
+
+	// A second listing of the same seller channel for buyer C exceeds cap 1.
+	sellerB2 := f.submitReview(t, f.buyerC, listingB2, "deepseek-flash", 5, "over seller cap")
+	assert.Equal(t, true, sellerB2["created"])
+	assert.Len(t, reviewSCLedgerRows(t, f.db, f.buyerC), 1)
+	assert.Equal(t, int64(40), reviewSCBalance(t, f.db, f.buyerC))
+
+	// reward 0 disables rewards even with a positive daily cap; the review is
+	// still created and the response contract is unchanged.
+	saved, err = model.SaveReviewRewardConfig(model.ReviewRewardConfig{DailyReviewsPerChannel: 5, SCReviewReward: 0})
+	require.NoError(t, err)
+	assert.Zero(t, saved.SCReviewReward)
+	sellerB3 := f.addListing(t, f.sellerB, SeedVendorDeepSeek, []string{"deepseek-flash"}, ListingLive)
+	f.seedRequest(t, f.buyerC, sellerB3, RequestSuccess)
+	disabled := f.submitReview(t, f.buyerC, sellerB3, "deepseek-flash", 5, "reward disabled")
+	assert.Equal(t, true, disabled["created"])
+	assert.Len(t, reviewSCLedgerRows(t, f.db, f.buyerC), 1)
+	assert.Equal(t, int64(40), reviewSCBalance(t, f.db, f.buyerC))
 }

@@ -38,6 +38,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/model"
 )
 
 const (
@@ -299,7 +300,7 @@ func postReview(c *gin.Context) {
 		common.ApiErrorStatus(c, http.StatusNotFound, errors.New("listing not found"))
 		return
 	}
-	model, ok := reviewModelForListing(db, listing, modelInput)
+	canonicalModel, ok := reviewModelForListing(db, listing, modelInput)
 	if !ok {
 		common.ApiErrorStatus(c, http.StatusBadRequest, errors.New("model is not served by this listing"))
 		return
@@ -330,7 +331,7 @@ func postReview(c *gin.Context) {
 	}
 	row := ListingReview{
 		ListingID: listing.ID, SellerID: listing.SellerID, BuyerUserID: buyerID,
-		Model: model, Rating: req.Rating, Content: content, Images: string(imagesJSON),
+		Model: canonicalModel, Rating: req.Rating, Content: content, Images: string(imagesJSON),
 		Status: ReviewStatusVisible, CreatedAt: now, UpdatedAt: now,
 	}
 	if !created {
@@ -353,6 +354,17 @@ func postReview(c *gin.Context) {
 	if err := db.Where("listing_id = ? AND buyer_user_id = ?", listing.ID, buyerID).Take(&saved).Error; err != nil {
 		common.ApiErrorStatus(c, http.StatusInternalServerError, errors.New("failed to load review"))
 		return
+	}
+	// MP-HOOK: only the first creation of a review can earn the SC review
+	// reward; a repeat POST that updates the same row never rewards again.
+	// RewardReviewSC is idempotent per review id (ledger ref review:<id>) and
+	// enforces the daily per-seller-channel cap. A reward failure is logged and
+	// ignored so it can never fail the review creation that already committed.
+	if created {
+		if _, err := model.RewardReviewSC(saved.ID, saved.BuyerUserID, saved.ListingID, saved.SellerID); err != nil {
+			common.SysError(common.LogText("marketplace: review reward failed: review_id=%d buyer_user_id=%d seller_id=%d error=%s",
+				saved.ID, saved.BuyerUserID, saved.SellerID, err.Error()))
+		}
 	}
 	common.ApiSuccess(c, gin.H{"created": created, "review": myReviewViewOf(saved)})
 }
