@@ -1532,3 +1532,16 @@ T+7（已按 T+7 实现）；流式截断不收费（已实现）；改倍率不
 ### 第二十一批门禁
 - `go build ./...` ✅；`go vet ./...` ✅；三方言发票/直连/SC/广告矩阵 ✅；controller/model/router/middleware 全量 SQLite ✅。
 - `cd site && bun run typecheck && bun run test && bun run build` ✅（1172 tests）。
+
+---
+
+## ShareLLM 全量对齐 · 第二十二批（2026-12-19）
+
+### 我的发票与发票审核页（task-43）
+- 用户 `/console/invoices`（登录可见；导航资金组“我的发票”；`console.tsx` scopeGroups buyer/seller 资金过滤加入 `/console/invoices` 并补 scope 测试）：可开票额度/累计/已占用/门槛/kind 或未开启提示+钱包链接；申请表单（kind 名称/税率、amount 元↔分 BigInt 精确、全部额度、税额/价税合计实时预览 `(amount*bps+5000)/10000` 与后端 decimal 半值进位一致、title/tax_no/email/note 校验）；提交错误映射（未启用/kind/额度/最小额/email 必填等）；我的申请筛选/分页/税额与状态/取消确认+额度释放提示；空/错/加载态。
+- 运营 `/console/ops/invoices`（root-only；ops 导航“发票审核”）：配置（enabled、min 元↔分、email_required、kinds 增删与 code/name/税率 0..50%/唯一/最多 20 校验）；审核列表（含 username、金额/抬头/税号/邮箱/备注/状态/发票号/拒绝原因/时间）；pending 可开票（invoice_no 1..100 必填唯一、可选管理员备注覆盖或空保留；confirm）或拒绝（原因 ≤500 可空；confirm 提示释放额度）；409/404 错误中文化；明确提示本批不生成/上传/下载发票文件、不投递邮件/税务。
+- 新增 107 例前端测试；site 全量 169 文件 / 1269 测试通过；typecheck/build 通过。
+- 备注：无 `/wallet/invoices` 旧路径未加 redirect；`note must not exceed 500 characters` 与站点账本共用映射；用户金额上限 `Number.MAX_SAFE_INTEGER` 分（远高于实际额度）。
+
+### 第二十二批门禁
+- `cd site && bun run typecheck && bun run test && bun run build` ✅（1269 tests）。
