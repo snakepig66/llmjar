@@ -21,6 +21,7 @@ const adSlotErrors = copy.pages.adminAdSlots.errors
 const adSlotConfigValidation = copy.pages.adminAdSlots.config.validation
 const scErrors = copy.pages.adminScShop.errors
 const scConfigValidation = copy.pages.adminScShop.reviewConfig.validation
+const directIpErrors = copy.pages.adminDirectIp.errors
 const CJK = /[\u4e00-\u9fff]/
 
 function match(raw: string, needles: string[]): boolean {
@@ -268,6 +269,71 @@ export function adminErrorMessage(error: unknown): string {
   }
   if (match(raw, ['failed to save review reward config'])) {
     return scErrors.saveReviewConfigFailed
+  }
+  if (match(raw, ['invalid ip direct connection config payload'])) {
+    return directIpErrors.invalidConfigPayload
+  }
+  if (match(raw, ['min_topup_cents must not be negative'])) {
+    return directIpErrors.minNegative
+  }
+  if (match(raw, ['min_topup_cents must not exceed'])) {
+    return directIpErrors.minTooHigh
+  }
+  if (match(raw, ['node_options must not contain empty values'])) {
+    return directIpErrors.nodeEmpty
+  }
+  if (match(raw, ['node option at index'])) return directIpErrors.nodeInvalid
+  if (match(raw, ['node_options must not exceed'])) return directIpErrors.tooManyNodes
+  if (match(raw, ['node must be one of the configured node options'])) {
+    return directIpErrors.nodeNotOption
+  }
+  if (match(raw, ['node must be 1 to 50 printable characters'])) {
+    return directIpErrors.nodeInvalid
+  }
+  if (match(raw, ['only pending ip direct connection applications can be approved'])) {
+    return directIpErrors.notPendingApprove
+  }
+  if (match(raw, ['only pending ip direct connection applications can be rejected'])) {
+    return directIpErrors.notPendingReject
+  }
+  if (
+    match(raw, [
+      'only pending ip direct connection applications can be cancelled',
+      'only pending ip direct connection applications can be changed',
+    ])
+  ) {
+    return directIpErrors.notPending
+  }
+  if (match(raw, ['direct ip application not found'])) return directIpErrors.notFound
+  if (match(raw, ['invalid ip direct connection application id'])) {
+    return directIpErrors.invalidId
+  }
+  if (match(raw, ['invalid ip direct connection application status'])) {
+    return directIpErrors.invalidStatus
+  }
+  if (
+    match(raw, [
+      'invalid ip direct connection application payload',
+      'invalid ip direct connection approval payload',
+      'invalid ip direct connection rejection payload',
+    ])
+  ) {
+    return directIpErrors.invalidBody
+  }
+  if (match(raw, ['failed to load ip direct connection applications'])) {
+    return directIpErrors.loadApplications
+  }
+  if (match(raw, ['failed to save ip direct connection config'])) {
+    return directIpErrors.saveConfigFailed
+  }
+  if (
+    match(raw, [
+      'failed to approve ip direct connection application',
+      'failed to reject ip direct connection application',
+      'failed to process ip direct connection request',
+    ])
+  ) {
+    return directIpErrors.actionFailed
   }
   if (
     match(raw, [

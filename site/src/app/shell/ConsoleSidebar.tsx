@@ -426,6 +426,27 @@ export function getConsoleNavIcon(to: string): ReactNode {
         </svg>
       )
 
+    case '/console/direct-ip':
+      // IP 直连: a globe with a direct connection arrow
+      return (
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="10" cy="10" r="6.5" />
+          <path d="M3.5 10h13" />
+          <path d="M10 3.5c1.8 1.8 2.7 4 2.7 6.5s-.9 4.7-2.7 6.5c-1.8-1.8-2.7-4-2.7-6.5S8.2 5.3 10 3.5Z" />
+        </svg>
+      )
+
+    case '/console/ops/direct-ip':
+      // IP 直连运营: two linked network nodes
+      return (
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="5" cy="5.5" r="2" />
+          <circle cx="15" cy="14.5" r="2" />
+          <path d="M6.7 6.4 9 8.7v3.3a2 2 0 0 0 2 2h1.8" />
+          <path d="m11.2 11.8 2.2-.1-.1-2.2" />
+        </svg>
+      )
+
     case '/console/ops/orders':
       // 支付订单: receipt with amount lines
       return (
