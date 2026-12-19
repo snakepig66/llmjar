@@ -112,6 +112,13 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"POST /api/user/2fa/backup_codes":              accessTokenScopeRule("account_security:write"),
 	"GET /api/user/checkin":                        accessTokenScopeRule("wallet:read"),
 	"POST /api/user/checkin":                       accessTokenScopeRule("wallet:write"),
+	"GET /api/user/ad-slots":                       accessTokenScopeRule("wallet:read"),
+	"GET /api/user/ad-slots/value":                 accessTokenScopeRule("wallet:read"),
+	"GET /api/user/ad-slots/orders":                accessTokenScopeRule("wallet:read"),
+	"POST /api/user/ad-slots/orders":               accessTokenScopeRule("wallet:write"),
+	"PUT /api/user/ad-slots/orders/:id/materials":  accessTokenScopeRule("wallet:write"),
+	"POST /api/user/ad-slots/orders/:id/cancel":    accessTokenScopeRule("wallet:write"),
+	"POST /api/user/ad-slots/metrics":              accessTokenScopeRule("wallet:write"),
 	"GET /api/user/oauth/bindings":                 accessTokenScopeRule("account_security:read"),
 	"DELETE /api/user/oauth/bindings/:provider_id": accessTokenScopeRule("account_security:write"),
 
@@ -204,6 +211,13 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"PUT /api/site-ledger/entries/:id":       accessTokenScopeRule("option:write"),
 	"DELETE /api/site-ledger/entries/:id":    accessTokenScopeRule("option:write"),
 	"GET /api/site-ledger/summary":           accessTokenScopeRule("option:read"),
+
+	// router/api-router.go: /api/admin/ad-slots
+	"GET /api/admin/ad-slots/status":              accessTokenScopeRule("option:read"),
+	"PUT /api/admin/ad-slots/config":              accessTokenScopeRule("option:write"),
+	"GET /api/admin/ad-slots/orders":              accessTokenScopeRule("option:read"),
+	"POST /api/admin/ad-slots/orders/:id/approve": accessTokenScopeRule("option:write"),
+	"POST /api/admin/ad-slots/orders/:id/reject":  accessTokenScopeRule("option:write"),
 
 	// router/api-router.go: /api/performance, /api/system-task, /api/system-info
 	"GET /api/performance/stats":                   accessTokenScopeRule("ops:read"),

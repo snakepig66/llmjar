@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -21,6 +22,11 @@ const (
 	sidebarAdsSlotCount    = 3
 	sidebarAdsMaxTextRunes = 60
 )
+
+// sidebarAdsMutationMutex serializes in-process read-modify-write updates of
+// the stored sidebar ads option (operator PUT and ad order approval), so an
+// approval cannot lose a concurrent full replacement of the same option.
+var sidebarAdsMutationMutex sync.Mutex
 
 // SidebarAds is the persisted and publicly returned shape of
 // console_setting.sidebar_ads. Every read pads both slot lists to exactly
@@ -274,6 +280,9 @@ func GetSidebarAds(c *gin.Context) {
 // mounted behind RootAuth; invalid payloads are rejected with 400 so an
 // operator sees exactly what to fix instead of silently saved truncation.
 func UpdateSidebarAds(c *gin.Context) {
+	sidebarAdsMutationMutex.Lock()
+	defer sidebarAdsMutationMutex.Unlock()
+
 	var request *sidebarAdsUpdateRequest
 	if err := common.DecodeJson(c.Request.Body, &request); err != nil || request == nil {
 		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid sidebar ads payload"))

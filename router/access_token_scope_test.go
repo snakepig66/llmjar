@@ -198,6 +198,29 @@ func TestSidebarAdsAccessTokenScopes(t *testing.T) {
 	assert.Equal(t, "option:write", rule.Scope())
 }
 
+func TestAdSlotsAccessTokenScopes(t *testing.T) {
+	expected := map[string]string{
+		"GET /api/user/ad-slots":                      "wallet:read",
+		"GET /api/user/ad-slots/value":                "wallet:read",
+		"GET /api/user/ad-slots/orders":               "wallet:read",
+		"POST /api/user/ad-slots/orders":              "wallet:write",
+		"PUT /api/user/ad-slots/orders/:id/materials": "wallet:write",
+		"POST /api/user/ad-slots/orders/:id/cancel":   "wallet:write",
+		"POST /api/user/ad-slots/metrics":             "wallet:write",
+		"GET /api/admin/ad-slots/status":              "option:read",
+		"PUT /api/admin/ad-slots/config":              "option:write",
+		"GET /api/admin/ad-slots/orders":              "option:read",
+		"POST /api/admin/ad-slots/orders/:id/approve": "option:write",
+		"POST /api/admin/ad-slots/orders/:id/reject":  "option:write",
+	}
+	for key, scope := range expected {
+		rule, ok := middleware.AccessTokenRouteRule(key)
+		require.True(t, ok, "ad slots route %s has no access token rule", key)
+		assert.Equal(t, "scope", rule.Kind(), key)
+		assert.Equal(t, scope, rule.Scope(), key)
+	}
+}
+
 func TestAccessTokenVerificationScopesAreAllListed(t *testing.T) {
 	files, err := filepath.Glob("../service/*.go")
 	require.NoError(t, err)

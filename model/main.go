@@ -350,6 +350,9 @@ func migrateDB() error {
 		&SystemNoticeRead{},
 		&SiteLedgerCategory{},
 		&SiteLedgerEntry{},
+		&AdOrder{},
+		&AdOrderMetric{},
+		&AdSlot{},
 		&QuotaData{},
 		&Task{},
 		&TaskPlugin{},
@@ -393,6 +396,9 @@ func migrateDB() error {
 		if err := DB.AutoMigrate(&SubscriptionPlan{}); err != nil {
 			return err
 		}
+	}
+	if err := EnsureAdSlots(); err != nil {
+		return fmt.Errorf("initialize ad slots: %w", err)
 	}
 	return nil
 }

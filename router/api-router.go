@@ -194,6 +194,15 @@ func SetApiRouter(router *gin.Engine) {
 				selfRoute.GET("/checkin", controller.GetCheckinStatus)
 				selfRoute.POST("/checkin", middleware.TurnstileCheck(), controller.DoCheckin)
 
+				// Sidebar ad slot rental: buyer orders and metrics.
+				selfRoute.GET("/ad-slots", controller.GetAdSlots)
+				selfRoute.GET("/ad-slots/value", controller.GetAdSlotValue)
+				selfRoute.GET("/ad-slots/orders", controller.GetAdOrders)
+				selfRoute.POST("/ad-slots/orders", controller.CreateAdOrder)
+				selfRoute.PUT("/ad-slots/orders/:id/materials", controller.UpdateAdOrderMaterials)
+				selfRoute.POST("/ad-slots/orders/:id/cancel", controller.CancelAdOrder)
+				selfRoute.POST("/ad-slots/metrics", controller.ReportAdOrderMetrics)
+
 				// Custom OAuth bindings
 				selfRoute.GET("/oauth/bindings", controller.GetUserOAuthBindings)
 				selfRoute.DELETE("/oauth/bindings/:provider_id", controller.UnbindCustomOAuth)
@@ -321,6 +330,16 @@ func SetApiRouter(router *gin.Engine) {
 			siteLedgerRoute.PUT("/entries/:id", controller.UpdateSiteLedgerEntry)
 			siteLedgerRoute.DELETE("/entries/:id", controller.DeleteSiteLedgerEntry)
 			siteLedgerRoute.GET("/summary", controller.GetSiteLedgerSummary)
+		}
+		// Sidebar ad slot rental operations: configuration, review and status.
+		adSlotsAdminRoute := apiRouter.Group("/admin/ad-slots")
+		adSlotsAdminRoute.Use(middleware.RootAuth())
+		{
+			adSlotsAdminRoute.GET("/status", controller.AdminGetAdSlotStatus)
+			adSlotsAdminRoute.PUT("/config", controller.AdminUpdateAdSlotConfig)
+			adSlotsAdminRoute.GET("/orders", controller.AdminGetAdOrders)
+			adSlotsAdminRoute.POST("/orders/:id/approve", controller.AdminApproveAdOrder)
+			adSlotsAdminRoute.POST("/orders/:id/reject", controller.AdminRejectAdOrder)
 		}
 		performanceRoute := apiRouter.Group("/performance")
 		performanceRoute.Use(middleware.RootAuth())
