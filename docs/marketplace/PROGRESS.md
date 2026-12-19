@@ -1509,3 +1509,26 @@ T+7（已按 T+7 实现）；流式截断不收费（已实现）；改倍率不
 ### 第二十批门禁
 - `go build ./...` ✅；`go vet ./model/... ./controller/... ./router/... ./middleware/...` ✅；staticcheck ✅；三方言矩阵 ✅；`go test ./controller -count=1` ✅。
 - `cd site && bun run typecheck && bun run test && bun run build` ✅（1071 tests）。
+
+---
+
+## ShareLLM 全量对齐 · 第二十一批（2026-12-19）
+
+### 发票申请、开票与审核（task-42）
+- 配置 option `invoice.config` `{enabled,min_amount_cents,email_required,kinds:[{code,name,tax_rate_bps}]}`，默认 `{false,0,false,[]}`；严格写/宽松读；`GET/PUT /api/admin/invoices/config` RootAuth（审计 option.update 仅 key）。
+- 新增表 `mp_invoice_requests`（user_id、kind/kind_name 快照、tax_rate_bps、amount/tax/face 分、title/tax_no/email/note、status、invoice_no、reject_reason、reviewed_by/at、时间）；索引 (user_id,status)/(status,created_at)/invoice_no；注册 AutoMigrate，SQLite/MySQL/PG 兼容。
+- 金额口径：可用开票额度 = 该用户 success TopUp 的 money（decimal 求和后一次四舍五入到分）− 本人 pending+issued 的 amount_cents（rejected/cancelled 释放；issued 保持占用）；`tax_cents=round(amount×tax_rate_bps/10000)`（half away from zero）、`face_amount_cents=amount+tax`；kind 快照；并发创建在事务内锁用户行重算额度，三方言 2000 分并发 3×1000 恰好 2 成功 1 拒绝、1000 分并发 2×1000 恰好 1 成功。
+- 用户 API（UserAuth；PAT `wallet:read/write`）：`GET /api/user/invoices`（config + total/used/available）；`GET /requests` 本人分页/status；`POST /requests {kind,amount_cents,title,tax_no?,email?,note?}`（enabled/kind/最小额/额度/email_required/长度校验；错误英文；快照返回）；`POST /requests/:id/cancel`（仅 pending 释放；非 pending 409、他人 404）。
+- 管理 API（RootAuth；PAT `option:read/write`）：`GET /api/admin/invoices/requests`（含 username、status 精确枚举）；`POST .../issue {invoice_no,note?}`（pending→issued；invoice_no trim 1..100、全局查重+进程内互斥防并发同号；非空 note 覆盖原 note，空保留）；`POST .../reject {note?}`（pending→rejected 释放额度，原因 ≤500）；重复/非 pending 409；审计 `invoice.request/cancel/issue/reject`（仅 id/金额/号，不含 title/tax_no/email/note/原因）。
+- 三方言实测 SQLite 3.50.4 / MySQL 8.0.46 / PostgreSQL 16.16（临时 Docker 测后清理）：迁移 fresh/upgrade 两次、旧数据保留、并发额度/同号开票（恰好 1 成功 1 409）、issue vs reject 互斥单审计、取消单胜；`go test ./controller/ ./model/ ./router/ ./middleware/ -count=1`（controller 192.1s）全通过；build/vet 通过。
+- 遗留：不生成/上传/下载发票文件、不投递邮件/税务；`invoice_no` 无 DB 级唯一（单进程互斥+代码查重；多实例并发同号可能冲突）；前端 My Invoices/审核页待下一批。
+
+### IP 直连申请与审核页（task-41）
+- 用户 `/console/direct-ip`（导航“使用”组）：累计充值/门槛/资格/未开启与未达标提示（钱包链接）、当前 pending/approved 摘要；申请表单（kind ipv4/ipv6/domain、address 按后端校验、node 选项、note ≤500）、提交后刷新；申请记录分页/状态筛选/取消确认；错误中文映射（未配置/未达标/pending/占用/校验/409/404）。
+- 运营 `/console/ops/direct-ip`（root-only）：配置（enabled、min_topup 元↔分 BigInt、node_options 多行解析/校验）、审核列表（含 username、状态筛选/分页）、通过（可选 node 覆盖，空保留；配置未加载时 fail-closed 禁用通过）与拒绝（note ≤500）；明确提示审批仅落库、不调用外部防火墙；错误中文化。
+- 新增 114 例前端测试；site 全量 159 文件 / 1172 测试通过；typecheck/build 通过。
+- 备注：仓库无 `/wallet/direct-ip` 旧路径，未加 redirect；列表刷新失败沿用缓存；审批不自动生效已如实提示。
+
+### 第二十一批门禁
+- `go build ./...` ✅；`go vet ./...` ✅；三方言发票/直连/SC/广告矩阵 ✅；controller/model/router/middleware 全量 SQLite ✅。
+- `cd site && bun run typecheck && bun run test && bun run build` ✅（1172 tests）。
