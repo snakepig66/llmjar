@@ -1545,3 +1545,23 @@ T+7（已按 T+7 实现）；流式截断不收费（已实现）；改倍率不
 
 ### 第二十二批门禁
 - `cd site && bun run typecheck && bun run test && bun run build` ✅（1269 tests）。
+
+---
+
+## ShareLLM 全量对齐 · 第二十三批（2026-12-19）
+
+### 卖家 SC 移除差评的公开配置接口（task-44）
+- 新增 `GET /api/channel-review/removal-config`（UserAuth；匿名 401，普通用户/admin/root 200；PAT `wallet:read`）：只读返回 `{sc_remove_bad_cost,bad_rating_threshold}`，与管理员 GET 共用读侧归一化（cost 损坏/负→0、>1e12 钳制；threshold 缺失/越界→3，显式 0 合法）；仅两字段、无写入口。
+- 原 RootAuth `/api/channel-review/config` GET/PUT 行为不变；测试覆盖匿名/角色、公共与 admin 值一致、payload 仅两字段、10 组存储归一化、原 admin 校验/审计回归、PAT scope；`go build ./...`、`go vet ./...`、`go test ./controller -run TestChannelReview`、`./router ./middleware` 通过。
+- 备注：仅 SQLite 跑本用例（未设 MySQL/PG DSN）；改动只读 OptionMap/路由注册，无 schema/SQL 变更。
+
+### 卖家 SC 移除差评、评价移除配置与审计标签（task-45）
+- 卖家评价面板：读取 `removal-config`；仅 config 成功、cost>0、`status=visible`、`rating<=threshold` 时显示「用 SC 移除差评（成本 SC）」并渲染操作列；config 失败/非法/未加载 fail-closed 整体隐藏；隐藏评价无按钮。确认弹窗（复用 ConfirmDialog）说明成本不退/立即隐藏/不再展示/不计公开评分/仅差评/每评价一次；调用 `POST /api/channel-review/reviews/:id/remove-sc`；成功 toast 并失效 reviews/square/sc 查询；失败保留弹窗+中文错误，402 余额不足附 `/console/sc-shop` 链接；进行中禁用；错误映射含 disabled/not bad/self/not found/already removed/insufficient_sc/500。
+- 运营 `/console/ops/reviews` 顶部新增「差评移除配置」：`GET/PUT /api/channel-review/config`，cost 0..1e12、threshold 0..5，0 关闭说明，校验/保存/错误中文化/成功后失效 `['channel-review']`。
+- 审计页：新增 `auditActionLabel` 映射 `channel_review.remove_sc`、`invoice.{request,cancel,issue,reject}`、`direct_ip.{request,cancel,approve,reject}`、`ad_order.{approve,reject}` 等新 action 中文，未知保留原值；OpsAuditPage/AuditDetailDrawer 接入并补测试。
+- 新增/更新测试：seller-reviews 19 例、review-removal-config 6 例、audit-labels 2 例等；site 全量 171 文件 / 1294 测试通过；typecheck/build 通过。
+- 备注：site 无 lint；首次并行全量出现一次既有 `new.test.tsx` 时序失败，单跑及后续全量通过（既有 flaky）；审计页未知 action 保留原始标识。
+
+### 第二十三批门禁
+- `go build ./...` ✅；`go vet ./...` ✅；`go test ./controller -run TestChannelReview`、`./router ./middleware` ✅。
+- `cd site && bun run typecheck && bun run test && bun run build` ✅（1294 tests）。
