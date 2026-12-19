@@ -1589,3 +1589,25 @@ T+7（已按 T+7 实现）；流式截断不收费（已实现）；改倍率不
 ### 第二十四批门禁
 - `go build ./...` ✅；`go vet ./...` ✅；三方言 WAF 矩阵与并发压测 ✅；controller/model/router/middleware 目标集 ✅。
 - `cd site && bun run typecheck && bun run test && bun run build` ✅（1336 tests）。
+
+---
+
+## ShareLLM 全量对齐 · 第二十五批（2026-12-19）
+
+### 卖家申请中心与申请审核（task-48）
+- 新增表 `mp_applications`（user_id、type certification/new_model/unban、listing_id、model、message、status pending/approved/rejected、review_note、reviewed_by/at、时间；索引 (user_id,status)/(status,created_at)/(type,status)）；注册 AutoMigrate，三方言兼容。
+- 用户 API（UserAuth；`/api/marketplace/seller/applications`）：GET 本人分页（type/status 筛选、按 created_at DESC,id DESC、用户视图不含 reviewed_by/user_id）；POST `{type, listing_id?, model?, message}`：message trim 1..1000；certification/unban 需 listing_id 为本人未删除 listing（不存在/非本人统一 404 `Listing not found`，model 为空）；new_model 需 model 1..100（小写规范化）且 listing_id=0；同用户同 type+目标仅一条 pending（事务锁用户+查重；并发同目标仅一成功）；创建 pending。未实现用户取消。
+- 管理 API（RootAuth；`/api/marketplace/admin/applications`）：GET 全部（含 username/user_id/reviewed_by，type/status 筛选、分页上限 100）；POST `:id/approve {note?}` / `:id/reject {note?}`：仅 pending（否则 409），note trim ≤500 写 review_note，reviewed_by=root/reviewed_at=now；审计 `application.approve`/`application.reject`（id/type/user/listing/model，不含 message/note）；审批仅记录工作流，不自动改 listing 状态/不新增模型/不解封。
+- PAT scope：用户 `profile:read/write`（具体以代码为准），管理 `option:read/write`；更新 access_token 规则与测试。
+- 三方言实测 SQLite 3.50.4 / MySQL 8.0.46 / PostgreSQL 16.16（临时 Docker 测后清理）：迁移 fresh/upgrade 两次、索引/无 DB 默认值、旧数据保留、同目标并发仅一成功、approve/reject 竞争单胜单审计；`go test ./controller -run TestApplication` 三方言全过（25s）、router/middleware/model 与邻居回归通过；build/vet 通过。
+- 遗留：审批不自动执行副作用；用户取消未做；管理 keyword 可选未加；路由按 `marketplace.Enabled()` 挂载；SQLite 多连接极端竞争同 DirectIP 模式。
+
+### 申请中心与申请审核页（task-49）
+- 卖家 `/console/applications`（登录可见；分享组；`console.tsx` 将其归入 seller scope 默认侧栏）：类型/状态筛选+分页；提交表单（certification/unban 选择本人 listing，空列表提示并链接 `/console/listings`；new_model 模型名 trim+小写；message Unicode ≤1000；409/404/400 中文）；列表显示类型/目标/留言摘要/状态/审核备注/时间；空/错/加载态；明确提示审批为人工工作流不自动改状态。
+- 运营 `/console/ops/applications`（root-only；ops 导航）：类型/状态筛选+分页；username+#id、目标、完整留言、审核备注/审核人/时间；pending 通过/拒绝 ConfirmDialog（备注 ≤500 可空；400 弹窗内、409/404 toast+刷新）；审计标签 `application.approve/reject` 中文；明确提示不自动改动。
+- 新增 83 例前端测试（page 16/validation 10/errors 27/ops review 13/errors 15/root 2 等）；site 全量 183 文件 / 1419 测试通过；typecheck/build 通过。
+- 备注：用户视图无 user_id（契约）；后端无用户取消故无取消入口；共享 `note must not exceed 500 characters` 沿用既有映射；site 无 lint。
+
+### 第二十五批门禁
+- `go build ./...` ✅；`go vet ./...` ✅；三方言申请矩阵 ✅；controller/model/router/middleware 目标集 ✅。
+- `cd site && bun run typecheck && bun run test && bun run build` ✅（1419 tests）。
