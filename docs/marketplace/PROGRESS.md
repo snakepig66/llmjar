@@ -1348,3 +1348,23 @@ T+7（已按 T+7 实现）；流式截断不收费（已实现）；改倍率不
 ### 第十二批门禁
 - `go build ./...` ✅；`go vet ./...` ✅；`go test ./controller/ ./model/... ./router/... ./middleware/... -count=1` ✅；三方言矩阵 ✅。
 - `cd site && bun run typecheck && bun run test && bun run build` ✅（798 tests）。
+
+---
+
+## ShareLLM 全量对齐 · 第十三批（2026-12-19）
+
+### 站点账本（Site Ledger）后端（task-28）
+- 新增模型 `site_ledger_categories`（name varchar(100) 唯一、sort_order 默认 0）与 `site_ledger_entries`（category_id、amount_cents 有符号整数分、occurred_at Unix 秒、note varchar(500)、created_by、时间戳），注册 AutoMigrate。
+- RootAuth `/api/site-ledger/*`：分类 GET/POST/PUT/DELETE（名 trim 1..100、忽略大小写唯一；被账目引用 409）；账目 GET（p/page 兼容，page_size 默认 10 上限 100；category_id/keyword/from/to 闭区间 Unix 秒，按 occurred_at DESC,id DESC，item 带 category_name）/POST/PUT（全量替换、created_by 保留）/DELETE；summary 返回 `{total_count,total_income_cents,total_expense_cents,net_cents}`，同筛选；金额 ±1e12 分、note 500 字符；英文错误文案。
+- PAT scope：读 `option:read`、写 `option:write`；access token 测试更新。
+- 三方言实测 SQLite 3.50.4、MySQL 8.0.46、PostgreSQL 16.16（临时 Docker 清理）：迁移 fresh/upgrade 两次、唯一约束、旧数据与账目保留、CJK 长度边界、API CRUD/筛选/分页/汇总/引用保护矩阵；`go test ./controller -run 'TestSiteLedger'`、`make check` 相关门禁（fmt/lint/test）通过。
+
+### 支付订单与站点账本运营页（task-29）
+- `/console/ops/orders`（root-only）：实际接口为 `GET /api/user/topup` 与 `POST /api/user/topup/complete`（AdminAuth）；列表分页/状态/关键词（trade_no）、订单号/用户/金额/支付方式与渠道/状态/时间、pending 补单确认（成功失效相关 query）；无退款/对账接口故未伪造；普通管理员仍可在既有充值记录 tab 操作。
+- `/console/ops/site-ledger`（root-only）：汇总卡（收入/支出/净额/条目数，同筛选）、筛选（关键词/分类/开始结束日期，按 Asia/Shanghai 自然日转 Unix 秒）、账目表（±¥ 着色、分页）、新增/编辑抽屉（元→分 BigInt 精确换算、金额/备注/时间校验）、删除确认、分类管理抽屉（新增/编辑/删除，重名与被引用 409 中文映射）、无分类引导、加载/空/错态。
+- 新增 30 例测试；site 全量 128 文件 / 829 测试通过；typecheck/build 通过。
+- 备注：支付订单页按 root-only，与后端 AdminAuth 存在范围差异（普通管理员仍可用 ops/users 充值记录）；`users` 旧充值记录 tab 与新页功能重叠；账本日期范围非法依赖后端 400 中文映射。
+
+### 第十三批门禁
+- `go build ./...` ✅；`go vet ./...` ✅；`make test` 全量 ✅；`go test ./controller -run 'TestSiteLedger|TestSystemNotice'` ✅；三方言矩阵 ✅。
+- `cd site && bun run typecheck && bun run test && bun run build` ✅（829 tests）。
