@@ -137,6 +137,16 @@ export function getConsoleNavIcon(to: string): ReactNode {
         </svg>
       )
 
+    case '/console/growth':
+      // 成长与权益: a badge with an upward growth arrow
+      return (
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="10" cy="10" r="7.5" />
+          <path d="M6.5 12.5 9 10l2 2 2.5-3" />
+          <path d="M11.2 9h2.3v2.3" />
+        </svg>
+      )
+
     case '/console/onboarding':
       // 开通分享: flag / milestone
       return (
@@ -542,6 +552,15 @@ export function getConsoleNavIcon(to: string): ReactNode {
           <path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h11A1.5 1.5 0 0 1 17 7.5v1a2 2 0 0 0 0 4v1A1.5 1.5 0 0 1 15.5 15h-11A1.5 1.5 0 0 1 3 13.5v-1a2 2 0 0 0 0-4v-1Z" />
           <path d="M9 7v.8M9 9.7v1M9 12.2v.8" />
           <path d="M11.5 9.5h2.5M11.5 11.5h2.5" />
+        </svg>
+      )
+
+    case '/console/ops/growth-tiers':
+      // 成长等级: ascending tier steps
+      return (
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M2.5 16.5h3.5V13h3.5V9.5h3.5V6h3.5V2.5" />
+          <path d="M2.5 16.5H17.5" />
         </svg>
       )
 

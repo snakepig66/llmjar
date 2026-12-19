@@ -60,6 +60,7 @@ export function consoleGroups({
       label: '资金',
       items: [
         { to: '/console/wallet', label: nav.wallet },
+        { to: '/console/growth', label: nav.growth },
         { to: '/console/invoices', label: nav.invoices },
         { to: '/console/referrals', label: nav.referrals },
         { to: '/console/earnings', label: sellerNav.payouts },
@@ -94,6 +95,10 @@ export function consoleGroups({
                     { to: '/console/ops/plaza', label: '广场上架' },
                     { to: '/console/ops/review', label: '审核与风控' },
                     { to: '/console/ops/reviews', label: copy.pages.adminCommon.nav.reviews },
+                    {
+                      to: '/console/ops/growth-tiers',
+                      label: copy.pages.adminCommon.nav.growthTiers,
+                    },
                     { to: '/console/ops/notices', label: copy.pages.adminCommon.nav.notices },
                     {
                       to: '/console/ops/sidebar-ads',

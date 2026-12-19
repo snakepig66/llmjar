@@ -26,6 +26,7 @@ const directIpErrors = copy.pages.adminDirectIp.errors
 const invoiceErrors = copy.pages.adminInvoices.errors
 const applicationErrors = copy.pages.adminApplications.errors
 const wafErrors = copy.pages.adminWaf.errors
+const growthErrors = copy.pages.adminGrowth.errors
 const CJK = /[\u4e00-\u9fff]/
 
 function match(raw: string, needles: string[]): boolean {
@@ -40,6 +41,51 @@ export function adminErrorMessage(error: unknown): string {
   const normalized = raw.trim().toLowerCase()
 
   if (match(raw, ['root privileges', 'root auth'])) return errors.forbidden
+  // 成长等级配置：先匹配成长相关文案，避免 level / name / min_growth 等通用
+  // 措辞被其它模块的规则先行截获。
+  if (match(raw, ['invalid growth tiers payload', 'invalid growth tiers request'])) {
+    return growthErrors.invalidPayload
+  }
+  if (match(raw, ['tiers must contain between 1 and 20', 'tiers must contain'])) {
+    return growthErrors.tiersCount
+  }
+  if (
+    match(raw, [
+      'tier levels must be strictly ascending',
+      'levels must be strictly ascending',
+      'level at index',
+      'level must be between 1 and 99',
+    ])
+  ) {
+    return growthErrors.levelInvalid
+  }
+  if (
+    match(raw, [
+      'first tier must start at min_growth 0',
+      'min_growth at index',
+      'min_growth must be between',
+      'min_growth must not exceed',
+      'min_growth must be 0',
+      'first tier',
+    ])
+  ) {
+    return growthErrors.minGrowthInvalid
+  }
+  // 成长等级的 name 文案以 "name at index" 开头；发票类型是 "kind name at index"，
+  // 不能用宽泛的子串匹配，避免截获发票配置的错误文案。
+  if (normalized.startsWith('name at index')) {
+    if (match(raw, ['must not exceed'])) return growthErrors.nameTooLong
+    return growthErrors.nameInvalid
+  }
+  if (normalized.startsWith('benefits at index') || match(raw, ['benefits must not exceed'])) {
+    return growthErrors.benefitsTooLong
+  }
+  if (match(raw, ['failed to load growth tiers', 'failed to load tiers'])) {
+    return growthErrors.loadTiers
+  }
+  if (match(raw, ['failed to save growth tiers', 'failed to update growth tiers'])) {
+    return growthErrors.saveFailed
+  }
   if (
     match(raw, [
       'model is referenced by a channel model',

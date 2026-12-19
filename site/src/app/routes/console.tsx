@@ -73,6 +73,7 @@ export function scopeGroups(
             (i) =>
               i.to === '/console/earnings' ||
               i.to === '/console/wallet' ||
+              i.to === '/console/growth' ||
               i.to === '/console/invoices',
           ),
         }
@@ -89,7 +90,10 @@ export function scopeGroups(
     ? {
         ...funds,
         items: funds.items.filter(
-          (i) => i.to === '/console/wallet' || i.to === '/console/invoices',
+          (i) =>
+            i.to === '/console/wallet' ||
+            i.to === '/console/growth' ||
+            i.to === '/console/invoices',
         ),
       }
     : undefined

@@ -26,6 +26,7 @@ describe('console navigation', () => {
     expect(labels(groups)).toContain('SC 商店')
     expect(labels(groups)).toContain('IP 直连')
     expect(labels(groups)).toContain('我的发票')
+    expect(labels(groups)).toContain('成长与权益')
     expect(labels(groups)).toContain('申请中心')
     expect(labels(groups)).toContain('Playground')
     expect(labels(groups)).toContain('钱包')
@@ -47,10 +48,12 @@ describe('console navigation', () => {
     const funds = groups.find((group) => group.label === '资金')
     expect(funds?.items.map((item) => item.label)).toEqual([
       '钱包',
+      '成长与权益',
       '我的发票',
       '邀请返利',
       '收益与提现',
     ])
+    expect(funds?.items.map((item) => item.to)).toContain('/console/growth')
     expect(funds?.items.map((item) => item.to)).toContain('/console/invoices')
   })
 
@@ -118,6 +121,7 @@ describe('console navigation', () => {
       '广场上架',
       '审核与风控',
       '评价审核',
+      '成长等级',
       '系统公告',
       '侧栏广告',
       '广告租位',
@@ -140,6 +144,7 @@ describe('console navigation', () => {
     expect(ops?.items.map((item) => item.to)).not.toContain('/console/ops/payload-logs')
     expect(ops?.items.map((item) => item.to)).toContain('/console/ops/plaza')
     expect(ops?.items.map((item) => item.to)).toContain('/console/ops/reviews')
+    expect(ops?.items.map((item) => item.to)).toContain('/console/ops/growth-tiers')
     expect(ops?.items.map((item) => item.to)).toContain('/console/ops/notices')
     expect(ops?.items.map((item) => item.to)).toContain('/console/ops/sidebar-ads')
     expect(ops?.items.map((item) => item.to)).toContain('/console/ops/ad-slots')

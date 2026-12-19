@@ -1,0 +1,64 @@
+/**
+ * 成长值领域共享类型与边界常量。
+ *
+ * 字段与 model/growth.go、controller/growth.go 一一对应：level / min_growth /
+ * growth 均为整数；时间戳为 Unix 秒整数；充值金额为整数分（money_cents）。
+ * 成长值口径：每笔 status=success 的充值每满 ¥1 计 1 成长值，单笔不足 ¥1
+ * 计 0（该笔仍会出现在成长记录中）。
+ */
+
+export const GROWTH_MAX_TIERS = 20
+export const GROWTH_MIN_LEVEL = 1
+export const GROWTH_MAX_LEVEL = 99
+export const GROWTH_MAX_MIN_GROWTH = 1_000_000_000_000
+export const GROWTH_MAX_NAME_RUNES = 50
+export const GROWTH_MAX_BENEFITS_RUNES = 500
+export const GROWTH_HISTORY_PAGE_SIZE = 10
+
+export interface GrowthTier {
+  level: number
+  name: string
+  min_growth: number
+  benefits: string
+}
+
+export interface GrowthProgress {
+  /** 当前档内的成长值（tier 为 null 时即总成长值）。 */
+  current: number
+  /** 当前档到下一档所需的成长值跨度（无下一档时为 0）。 */
+  span: number
+  /** 距离下一档还差多少成长值（无下一档时为 0）。 */
+  remaining: number
+  /** 与 remaining 同值；两个字段都由后端返回。 */
+  to_next: number
+  /** 0..100 的整数，向下取整；已达最高档为 100，无等级时为 0。 */
+  percent: number
+}
+
+export interface GrowthStatus {
+  growth: number
+  tier: GrowthTier | null
+  next_tier: GrowthTier | null
+  progress: GrowthProgress
+}
+
+export interface GrowthHistoryItem {
+  id: number
+  trade_no: string
+  money_cents: bigint
+  growth: number
+  created_at: number
+}
+
+/** 分页信封 { page, page_size, total, items }。 */
+export interface GrowthHistoryPage {
+  page: number
+  page_size: number
+  total: number
+  items: GrowthHistoryItem[]
+}
+
+/** PUT /api/growth/tiers 的请求体。 */
+export interface GrowthTiersPayload {
+  tiers: GrowthTier[]
+}

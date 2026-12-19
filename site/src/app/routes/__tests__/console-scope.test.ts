@@ -20,9 +20,14 @@ describe('console scope navigation', () => {
       undefined,
     ])
     const funds = groups.find((group) => group.label === '资金')
-    expect(funds?.items.map((item) => item.label)).toEqual(['钱包', '我的发票'])
+    expect(funds?.items.map((item) => item.label)).toEqual([
+      '钱包',
+      '成长与权益',
+      '我的发票',
+    ])
     expect(funds?.items.map((item) => item.to)).toEqual([
       '/console/wallet',
+      '/console/growth',
       '/console/invoices',
     ])
     expect(groups.flatMap((group) => group.items.map((item) => item.to))).not.toContain(
@@ -36,6 +41,7 @@ describe('console scope navigation', () => {
     const funds = groups.find((group) => group.label === '资金')
     expect(funds?.items.map((item) => item.label)).toEqual([
       '钱包',
+      '成长与权益',
       '我的发票',
       '收益与提现',
     ])
