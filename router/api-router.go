@@ -397,6 +397,18 @@ func SetApiRouter(router *gin.Engine) {
 			invoiceAdminRoute.POST("/requests/:id/issue", controller.AdminIssueInvoiceRequest)
 			invoiceAdminRoute.POST("/requests/:id/reject", controller.AdminRejectInvoiceRequest)
 		}
+		// Local WAF IP ban ledger: operator configuration and ban management,
+		// root only. Interception is enforced by middleware/waf.go; no external
+		// firewall is called.
+		wafAdminRoute := apiRouter.Group("/admin/waf")
+		wafAdminRoute.Use(middleware.RootAuth())
+		{
+			wafAdminRoute.GET("/config", controller.AdminGetWAFConfig)
+			wafAdminRoute.PUT("/config", controller.AdminUpdateWAFConfig)
+			wafAdminRoute.GET("/bans", controller.AdminGetWAFBans)
+			wafAdminRoute.POST("/bans", controller.AdminCreateWAFBan)
+			wafAdminRoute.POST("/bans/:id/lift", controller.AdminLiftWAFBan)
+		}
 		growthRoute := apiRouter.Group("/growth")
 		growthRoute.Use(middleware.RootAuth())
 		{

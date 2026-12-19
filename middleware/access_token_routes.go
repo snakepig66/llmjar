@@ -253,6 +253,13 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"GET /api/admin/invoices/requests":                   accessTokenScopeRule("option:read"),
 	"POST /api/admin/invoices/requests/:id/issue":        accessTokenScopeRule("option:write"),
 	"POST /api/admin/invoices/requests/:id/reject":       accessTokenScopeRule("option:write"),
+	// Local WAF IP ban ledger: reads require option:read, mutations require
+	// option:write (the config write also uses the option.update audit action).
+	"GET /api/admin/waf/config":         accessTokenScopeRule("option:read"),
+	"PUT /api/admin/waf/config":         accessTokenScopeRule("option:write"),
+	"GET /api/admin/waf/bans":           accessTokenScopeRule("option:read"),
+	"POST /api/admin/waf/bans":          accessTokenScopeRule("option:write"),
+	"POST /api/admin/waf/bans/:id/lift": accessTokenScopeRule("option:write"),
 	// router/api-router.go: /api/channel-review (SC bad-review removal). The
 	// signed-in removal-config read belongs to the SC removal flow, so it uses
 	// the wallet scope family: wallet:read like the other SC reads, and

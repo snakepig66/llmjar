@@ -287,6 +287,22 @@ func TestInvoiceAccessTokenScopes(t *testing.T) {
 	}
 }
 
+func TestWAFAccessTokenScopes(t *testing.T) {
+	expected := map[string]string{
+		"GET /api/admin/waf/config":         "option:read",
+		"PUT /api/admin/waf/config":         "option:write",
+		"GET /api/admin/waf/bans":           "option:read",
+		"POST /api/admin/waf/bans":          "option:write",
+		"POST /api/admin/waf/bans/:id/lift": "option:write",
+	}
+	for key, scope := range expected {
+		rule, ok := middleware.AccessTokenRouteRule(key)
+		require.True(t, ok, "waf route %s has no access token rule", key)
+		assert.Equal(t, "scope", rule.Kind(), key)
+		assert.Equal(t, scope, rule.Scope(), key)
+	}
+}
+
 func TestChannelReviewAccessTokenScopes(t *testing.T) {
 	expected := map[string]string{
 		"GET /api/channel-review/config":                 "option:read",

@@ -13,6 +13,11 @@ import (
 )
 
 func SetRouter(router *gin.Engine, assets WebAssets) {
+	// Local IP ban ledger enforcement. Registered before any route so it runs
+	// ahead of authentication and business handlers; the middleware itself
+	// limits interception to API and relay paths, and is a no-op when
+	// waf.config is disabled.
+	router.Use(middleware.WAF())
 	SetApiRouter(router)
 	SetDashboardRouter(router)
 	SetRelayRouter(router)

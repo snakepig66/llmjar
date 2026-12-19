@@ -356,6 +356,8 @@ func migrateDB() error {
 		&DirectIPApplication{},
 		&DirectIPAddress{},
 		&InvoiceRequest{},
+		&IPBan{},
+		&IPBanSlot{},
 		&SCAccount{},
 		&SCLedger{},
 		&SCShopItem{},
