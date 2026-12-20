@@ -46,7 +46,15 @@ var (
 	ErrFreeWindowDisabled = errors.New("free window is disabled")
 	ErrFreeWindowUsed     = errors.New("free window already used this week")
 	ErrFreeWindowTier     = errors.New("growth tier does not unlock the free window")
+	// ErrFreeWindowRenewUnavailable reports that renewal is off or mispriced.
+	ErrFreeWindowRenewUnavailable = errors.New("free window renewal is not available")
+	// ErrFreeWindowNotActive reports a renewal for a window that is not open.
+	ErrFreeWindowNotActive = errors.New("the free window is not open")
 )
+
+// FreeWindowMaxRenewHours bounds one renewal when the operator leaves the
+// configured step at its default.
+const FreeWindowMaxRenewHours = 24
 
 // FreeWindowConfig is the operator configuration of the feature. An empty model
 // list makes the window a no-op even when it is enabled.
@@ -55,6 +63,12 @@ type FreeWindowConfig struct {
 	Hours        int      `json:"hours"`
 	MinTierLevel int      `json:"min_tier_level"`
 	Models       []string `json:"models"`
+	// RenewPriceSCPerHour prices one extra hour of an open window in SC; 0
+	// disables renewal entirely (the default), so the feature never charges
+	// without the operator opting in.
+	RenewPriceSCPerHour int64 `json:"renew_price_sc_per_hour"`
+	// RenewMaxHours bounds one renewal step.
+	RenewMaxHours int `json:"renew_max_hours"`
 }
 
 // FreeWindow is one user's window for one week.
@@ -83,6 +97,10 @@ type FreeWindowState struct {
 	StartsAt     int64    `json:"starts_at"`
 	ExpiresAt    int64    `json:"expires_at"`
 	Remaining    int64    `json:"remaining_seconds"`
+	// Renewal pricing and whether the caller can buy more time right now.
+	RenewPriceSCPerHour int64 `json:"renew_price_sc_per_hour"`
+	RenewMaxHours       int   `json:"renew_max_hours"`
+	CanRenew            bool  `json:"can_renew"`
 }
 
 // freeWindowZone is fixed +08:00: China has no daylight saving, so the ISO week
@@ -119,6 +137,12 @@ func parseFreeWindowConfig(raw string) FreeWindowConfig {
 	if config.MinTierLevel < 0 || config.MinTierLevel > GrowthMaxLevel {
 		config.MinTierLevel = 0
 	}
+	if config.RenewPriceSCPerHour < 0 || config.RenewPriceSCPerHour > SCShopMaxPriceSC {
+		config.RenewPriceSCPerHour = 0
+	}
+	if config.RenewMaxHours < 1 || config.RenewMaxHours > FreeWindowMaxHours {
+		config.RenewMaxHours = FreeWindowMaxRenewHours
+	}
 	config.Models = normalizeFreeWindowModels(config.Models)
 	return config
 }
@@ -150,6 +174,19 @@ func ValidateFreeWindowConfig(config FreeWindowConfig) (FreeWindowConfig, error)
 	if config.MinTierLevel < 0 || config.MinTierLevel > GrowthMaxLevel {
 		return FreeWindowConfig{}, common.NewMessage("min_tier_level must be between 0 and {{max}}",
 			map[string]any{"max": GrowthMaxLevel})
+	}
+	if config.RenewPriceSCPerHour < 0 || config.RenewPriceSCPerHour > SCShopMaxPriceSC {
+		return FreeWindowConfig{}, common.NewMessage("renew_price_sc_per_hour must be between 0 and {{max}}",
+			map[string]any{"max": SCShopMaxPriceSC})
+	}
+	if config.RenewMaxHours == 0 {
+		// The field is optional in the payload; an omitted step means the
+		// default one-hour-bounded step of 24 hours.
+		config.RenewMaxHours = FreeWindowMaxRenewHours
+	}
+	if config.RenewMaxHours < 1 || config.RenewMaxHours > FreeWindowMaxHours {
+		return FreeWindowConfig{}, common.NewMessage("renew_max_hours must be between 1 and {{max}}",
+			map[string]any{"max": FreeWindowMaxHours})
 	}
 	if len(config.Models) > FreeWindowMaxModels {
 		config.Models = config.Models[:FreeWindowMaxModels]
@@ -219,11 +256,13 @@ func freeWindowEligible(userID int64, config FreeWindowConfig) (bool, error) {
 func GetFreeWindowState(userID int64, now time.Time) (FreeWindowState, error) {
 	config := GetFreeWindowConfig()
 	state := FreeWindowState{
-		Enabled:      config.Enabled,
-		Hours:        config.Hours,
-		MinTierLevel: config.MinTierLevel,
-		Models:       config.Models,
-		WeekKey:      freeWindowWeekKey(now),
+		Enabled:             config.Enabled,
+		Hours:               config.Hours,
+		MinTierLevel:        config.MinTierLevel,
+		Models:              config.Models,
+		WeekKey:             freeWindowWeekKey(now),
+		RenewPriceSCPerHour: config.RenewPriceSCPerHour,
+		RenewMaxHours:       config.RenewMaxHours,
 	}
 	if !config.Enabled {
 		return state, nil
@@ -249,6 +288,7 @@ func GetFreeWindowState(userID int64, now time.Time) (FreeWindowState, error) {
 	if nowUnix >= window.StartsAt && nowUnix < window.ExpiresAt {
 		state.Active = true
 		state.Remaining = window.ExpiresAt - nowUnix
+		state.CanRenew = config.RenewPriceSCPerHour > 0 && window.ExpiresAt < window.StartsAt+FreeWindowMaxHours*3600
 	}
 	// One window per week, whether it is still running or already expired.
 	state.CanStart = eligible && window.WeekKey != freeWindowWeekKey(now)
@@ -310,6 +350,77 @@ func ActivateFreeWindow(userID int64, now time.Time) (FreeWindowState, error) {
 		return FreeWindowState{}, err
 	}
 	return GetFreeWindowState(userID, now)
+}
+
+// RenewFreeWindow extends an open window by hours and charges SC for it. The
+// window never exceeds FreeWindowMaxHours from its start, and a closed window
+// cannot be renewed (the caller opens next week's window instead).
+func RenewFreeWindow(userID int64, hours int, now time.Time) (FreeWindowState, int64, error) {
+	config := GetFreeWindowConfig()
+	if !config.Enabled || config.RenewPriceSCPerHour <= 0 {
+		return FreeWindowState{}, 0, ErrFreeWindowRenewUnavailable
+	}
+	if hours < 1 || hours > config.RenewMaxHours {
+		return FreeWindowState{}, 0, common.NewMessage("hours must be between 1 and {{max}}",
+			map[string]any{"max": config.RenewMaxHours})
+	}
+	nowUnix := now.Unix()
+	cost := int64(hours) * config.RenewPriceSCPerHour
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		var window FreeWindow
+		if err := lockForUpdate(tx).Where("user_id = ?", userID).Take(&window).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrFreeWindowNotActive
+			}
+			return err
+		}
+		if nowUnix < window.StartsAt || nowUnix >= window.ExpiresAt {
+			return ErrFreeWindowNotActive
+		}
+		extended := window.ExpiresAt + int64(hours)*3600
+		if limit := window.StartsAt + FreeWindowMaxHours*3600; extended > limit {
+			extended = limit
+		}
+		if extended <= window.ExpiresAt {
+			return ErrFreeWindowRenewUnavailable
+		}
+		charged := int64(extended-window.ExpiresAt) * config.RenewPriceSCPerHour / 3600
+		if charged != cost {
+			cost = charged
+		}
+		if _, err := lockSCAccountForUpdateTx(tx, userID, nowUnix); err != nil {
+			return err
+		}
+		if err := debitSCAccountTx(tx, userID, cost, nowUnix); err != nil {
+			return err
+		}
+		if err := tx.Model(&FreeWindow{}).Where("id = ?", window.Id).Updates(map[string]any{
+			"expires_at": extended,
+			"updated_at": nowUnix,
+		}).Error; err != nil {
+			return err
+		}
+		return tx.Create(&SCLedger{
+			UserId:    userID,
+			Delta:     -cost,
+			Reason:    SCReasonWindowRenew,
+			Ref:       fmt.Sprintf("window:%d:%s:%d", userID, window.WeekKey, extended),
+			Note:      fmt.Sprintf("free window renewal %dh", hours),
+			CreatedAt: nowUnix,
+		}).Error
+	})
+	if err != nil {
+		return FreeWindowState{}, 0, err
+	}
+	state, err := GetFreeWindowState(userID, now)
+	if err != nil {
+		return FreeWindowState{}, 0, err
+	}
+	account, err := GetSCAccount(userID)
+	if err != nil {
+		return FreeWindowState{}, 0, err
+	}
+	return state, account.Balance, nil
 }
 
 // ResetFreeWindow clears one user's window so support can resolve a mistaken

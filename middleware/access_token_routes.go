@@ -141,6 +141,7 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"GET /api/user/growth/adjustments":             accessTokenScopeRule("wallet:read"),
 	"GET /api/user/free-window":                    accessTokenScopeRule("wallet:read"),
 	"POST /api/user/free-window/start":             accessTokenScopeRule("wallet:write"),
+	"POST /api/user/free-window/renew":             accessTokenScopeRule("wallet:write"),
 	"GET /api/user/vanity":                         accessTokenScopeRule("wallet:read"),
 	"GET /api/user/vanity/quote":                   accessTokenScopeRule("wallet:read"),
 	"GET /api/user/vanity/showcase":                accessTokenScopeRule("wallet:read"),

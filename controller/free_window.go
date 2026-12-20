@@ -23,14 +23,20 @@ const (
 )
 
 type freeWindowConfigRequest struct {
-	Enabled      bool     `json:"enabled"`
-	Hours        int      `json:"hours"`
-	MinTierLevel int      `json:"min_tier_level"`
-	Models       []string `json:"models"`
+	Enabled             bool     `json:"enabled"`
+	Hours               int      `json:"hours"`
+	MinTierLevel        int      `json:"min_tier_level"`
+	Models              []string `json:"models"`
+	RenewPriceSCPerHour int64    `json:"renew_price_sc_per_hour"`
+	RenewMaxHours       int      `json:"renew_max_hours"`
 }
 
 type freeWindowResetRequest struct {
 	UserId int64 `json:"user_id"`
+}
+
+type freeWindowRenewRequest struct {
+	Hours int `json:"hours"`
 }
 
 // GetFreeWindow returns the caller's window state: configuration, eligibility,
@@ -72,6 +78,39 @@ func StartFreeWindow(c *gin.Context) {
 	common.ApiSuccess(c, state)
 }
 
+// RenewFreeWindow buys more hours for the caller's open window and charges SC.
+func RenewFreeWindow(c *gin.Context) {
+	userID, ok := scCurrentUserID(c)
+	if !ok {
+		return
+	}
+	var request *freeWindowRenewRequest
+	if err := common.DecodeJson(c.Request.Body, &request); err != nil || request == nil {
+		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid free window payload"))
+		return
+	}
+	state, balance, err := model.RenewFreeWindow(userID, request.Hours, time.Now())
+	if err != nil {
+		switch {
+		case errors.Is(err, model.ErrFreeWindowRenewUnavailable):
+			common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Free window renewal is not available"))
+		case errors.Is(err, model.ErrFreeWindowNotActive):
+			common.ApiErrorStatus(c, http.StatusConflict, common.NewMessage("The free window is not open"))
+		case errors.Is(err, model.ErrSCInsufficientBalance):
+			common.ApiErrorStatus(c, http.StatusPaymentRequired, common.NewMessage("Insufficient SC balance"))
+		default:
+			var message *common.Message
+			if errors.As(err, &message) {
+				common.ApiErrorStatus(c, http.StatusBadRequest, message)
+				return
+			}
+			common.ApiErrorStatus(c, http.StatusInternalServerError, common.NewMessage("Failed to renew the free window"))
+		}
+		return
+	}
+	common.ApiSuccess(c, gin.H{"state": state, "balance": balance})
+}
+
 // GetFreeWindowConfig returns the operator configuration.
 func GetFreeWindowConfig(c *gin.Context) {
 	common.ApiSuccess(c, model.GetFreeWindowConfig())
@@ -86,10 +125,12 @@ func UpdateFreeWindowConfig(c *gin.Context) {
 		return
 	}
 	saved, err := model.SaveFreeWindowConfig(model.FreeWindowConfig{
-		Enabled:      request.Enabled,
-		Hours:        request.Hours,
-		MinTierLevel: request.MinTierLevel,
-		Models:       request.Models,
+		Enabled:             request.Enabled,
+		Hours:               request.Hours,
+		MinTierLevel:        request.MinTierLevel,
+		Models:              request.Models,
+		RenewPriceSCPerHour: request.RenewPriceSCPerHour,
+		RenewMaxHours:       request.RenewMaxHours,
 	})
 	if err != nil {
 		var message *common.Message
@@ -101,10 +142,12 @@ func UpdateFreeWindowConfig(c *gin.Context) {
 		return
 	}
 	recordManageAudit(c, freeWindowConfigAuditAction, map[string]any{
-		"enabled":        saved.Enabled,
-		"hours":          saved.Hours,
-		"min_tier_level": saved.MinTierLevel,
-		"models":         saved.Models,
+		"enabled":                 saved.Enabled,
+		"hours":                   saved.Hours,
+		"min_tier_level":          saved.MinTierLevel,
+		"models":                  saved.Models,
+		"renew_price_sc_per_hour": saved.RenewPriceSCPerHour,
+		"renew_max_hours":         saved.RenewMaxHours,
 	})
 	common.ApiSuccess(c, saved)
 }

@@ -84,6 +84,7 @@ func newGrowthTestRouter() *gin.Engine {
 	userRoute.GET("/growth/adjustments", GetUserGrowthAdjustments)
 	userRoute.GET("/free-window", GetFreeWindow)
 	userRoute.POST("/free-window/start", StartFreeWindow)
+	userRoute.POST("/free-window/renew", RenewFreeWindow)
 	return router
 }
 
@@ -124,6 +125,8 @@ func setupGrowthTestEnv(t *testing.T, kind, dsn string) *growthTestEnv {
 		&model.OwnedMedal{},
 		&model.FreeWindow{},
 		&model.VanityNumber{},
+		&model.SCAccount{},
+		&model.SCLedger{},
 	))
 
 	common.OptionMapRWMutex.Lock()
@@ -1582,6 +1585,59 @@ func TestGrowthFreeWindow(t *testing.T) {
 	assert.True(t, freeWindowGetState(t, env, climberToken).Eligible)
 	freeWindowStart(t, env, climberToken)
 
+	// Renewal extends an open window and charges SC per hour.
+	freeWindowPutConfig(t, env, env.rootToken, freeWindowBodyWithRenew(t, true, 5, 0, []string{"free-model"}, 10, 5))
+	renewerID, renewerToken := growthNewUser(t, "grenew")
+	renewer := freeWindowStart(t, env, renewerToken)
+	_ = renewer
+	scSetBalance(t, renewerID, 100)
+	expiresBefore := renewer.ExpiresAt
+	renewed := adSlotsDecodeSuccess[struct {
+		State   model.FreeWindowState `json:"state"`
+		Balance int64                 `json:"balance"`
+	}](t, adSlotsRequest(env.router, http.MethodPost, "/api/user/free-window/renew", renewerToken,
+		scBody(t, map[string]any{"hours": 2})))
+	assert.Equal(t, expiresBefore+2*3600, renewed.State.ExpiresAt, "the window is extended by the bought hours")
+	assert.True(t, renewed.State.CanRenew)
+	assert.Equal(t, int64(80), renewed.Balance, "two hours at 10 SC each")
+	renewLedger := scLedgerRows(t, renewerID)
+	require.Len(t, renewLedger, 1)
+	assert.Equal(t, model.SCReasonWindowRenew, renewLedger[0].Reason)
+	assert.Equal(t, int64(-20), renewLedger[0].Delta)
+
+	// A renewal never pushes the window past one week from its start.
+	require.NoError(t, model.DB.Model(&model.FreeWindow{}).Where("user_id = ?", renewerID).Updates(map[string]any{
+		"expires_at": renewed.State.StartsAt + (model.FreeWindowMaxHours-1)*3600,
+	}).Error)
+	capped := adSlotsDecodeSuccess[struct {
+		State   model.FreeWindowState `json:"state"`
+		Balance int64                 `json:"balance"`
+	}](t, adSlotsRequest(env.router, http.MethodPost, "/api/user/free-window/renew", renewerToken,
+		scBody(t, map[string]any{"hours": 5})))
+	assert.Equal(t, renewed.State.StartsAt+model.FreeWindowMaxHours*3600, capped.State.ExpiresAt)
+	assert.Equal(t, int64(70), capped.Balance, "only the remaining hour is charged")
+	assert.False(t, capped.State.CanRenew, "a full week cannot be extended further")
+
+	// An insufficient balance, an invalid step and a closed window are refused.
+	adSlotsExpectError(t, adSlotsRequest(env.router, http.MethodPost, "/api/user/free-window/renew", renewerToken,
+		scBody(t, map[string]any{"hours": 0})), http.StatusBadRequest, "hours must be between 1 and 5")
+	scSetBalance(t, renewerID, 5)
+	require.NoError(t, model.DB.Model(&model.FreeWindow{}).Where("user_id = ?", renewerID).Updates(map[string]any{
+		"expires_at": capped.State.StartsAt + 2*3600,
+	}).Error)
+	adSlotsExpectError(t, adSlotsRequest(env.router, http.MethodPost, "/api/user/free-window/renew", renewerToken,
+		scBody(t, map[string]any{"hours": 1})), http.StatusPaymentRequired, "Insufficient SC balance")
+	require.NoError(t, model.DB.Model(&model.FreeWindow{}).Where("user_id = ?", renewerID).Updates(map[string]any{
+		"starts_at":  now - 10*3600,
+		"expires_at": now - 5*3600,
+	}).Error)
+	adSlotsExpectError(t, adSlotsRequest(env.router, http.MethodPost, "/api/user/free-window/renew", renewerToken,
+		scBody(t, map[string]any{"hours": 1})), http.StatusConflict, "The free window is not open")
+	// A zero price turns renewal off.
+	freeWindowPutConfig(t, env, env.rootToken, freeWindowBodyWithRenew(t, true, 5, 0, []string{"free-model"}, 0, 5))
+	adSlotsExpectError(t, adSlotsRequest(env.router, http.MethodPost, "/api/user/free-window/renew", renewerToken,
+		scBody(t, map[string]any{"hours": 1})), http.StatusBadRequest, "Free window renewal is not available")
+
 	// Turning the feature off stops covering immediately, even for an open
 	// window, and the caller can no longer start one.
 	freeWindowPutConfig(t, env, env.rootToken, freeWindowBody(t, false, 5, 0, []string{"free-model"}))
@@ -1601,6 +1657,18 @@ func freeWindowBody(t *testing.T, enabled bool, hours, minTierLevel int, models 
 		"hours":          hours,
 		"min_tier_level": minTierLevel,
 		"models":         models,
+	})
+}
+
+func freeWindowBodyWithRenew(t *testing.T, enabled bool, hours, minTierLevel int, models []string, renewPrice int64, renewMaxHours int) string {
+	t.Helper()
+	return scBody(t, map[string]any{
+		"enabled":                 enabled,
+		"hours":                   hours,
+		"min_tier_level":          minTierLevel,
+		"models":                  models,
+		"renew_price_sc_per_hour": renewPrice,
+		"renew_max_hours":         renewMaxHours,
 	})
 }
 

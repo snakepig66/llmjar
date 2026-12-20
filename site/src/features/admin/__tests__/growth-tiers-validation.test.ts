@@ -438,6 +438,8 @@ describe('free window configuration form', () => {
     hours: 5,
     min_tier_level: 0,
     models: ['gpt-4o-mini', 'deepseek-chat'],
+    renew_price_sc_per_hour: 10,
+    renew_max_hours: 24,
   }
 
   it('maps the stored configuration into the editable form', () => {
@@ -446,6 +448,8 @@ describe('free window configuration form', () => {
       hours: '5',
       minTier: '0',
       models: 'gpt-4o-mini\ndeepseek-chat',
+      renewPrice: '10',
+      renewMaxHours: '24',
     })
     expect(growthFreeWindowSignature(config)).toBe(
       growthFreeWindowSignature({ ...config, models: [...config.models] }),
@@ -469,6 +473,8 @@ describe('free window configuration form', () => {
       hours: '8',
       minTier: '2',
       models: 'gpt-4o-mini\n gpt-4o-mini \ndeepseek-chat',
+      renewPrice: '12',
+      renewMaxHours: '6',
     })
     expect(result.errors).toEqual({})
     expect(result.payload).toEqual({
@@ -476,6 +482,8 @@ describe('free window configuration form', () => {
       hours: 8,
       min_tier_level: 2,
       models: ['gpt-4o-mini', 'deepseek-chat'],
+      renew_price_sc_per_hour: 12,
+      renew_max_hours: 6,
     })
   })
 
@@ -486,6 +494,8 @@ describe('free window configuration form', () => {
         hours,
         minTier: '0',
         models: 'm',
+        renewPrice: '10',
+        renewMaxHours: '24',
       })
       expect(result.payload).toBeNull()
       expect(result.errors.hours).toBe(windowCopy.validation.hours)
@@ -496,6 +506,8 @@ describe('free window configuration form', () => {
         hours: '5',
         minTier,
         models: 'm',
+        renewPrice: '10',
+        renewMaxHours: '24',
       })
       expect(result.payload).toBeNull()
       expect(result.errors.minTier).toBe(windowCopy.validation.minTier)
@@ -508,6 +520,8 @@ describe('free window configuration form', () => {
       hours: '5',
       minTier: '0',
       models: '  \n ',
+      renewPrice: '0',
+      renewMaxHours: '24',
     })
     expect(enabledEmpty.payload).toBeNull()
     expect(enabledEmpty.errors.models).toBe(windowCopy.validation.modelsRequired)
@@ -517,6 +531,8 @@ describe('free window configuration form', () => {
       hours: '5',
       minTier: '0',
       models: '',
+      renewPrice: '0',
+      renewMaxHours: '24',
     })
     expect(disabledEmpty.errors).toEqual({})
     expect(disabledEmpty.payload).toEqual({
@@ -524,6 +540,8 @@ describe('free window configuration form', () => {
       hours: 5,
       min_tier_level: 0,
       models: [],
+      renew_price_sc_per_hour: 0,
+      renew_max_hours: 24,
     })
   })
 })

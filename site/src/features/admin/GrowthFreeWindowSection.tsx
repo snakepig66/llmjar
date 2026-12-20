@@ -128,6 +128,36 @@ export function GrowthFreeWindowSection() {
 
           <div className="grid gap-4 md:grid-cols-2">
             <Field
+              label={freeWindow.fields.renewPrice}
+              htmlFor="growth-free-window-renew-price"
+              hint={freeWindow.renewPriceHint}
+              error={errors.renewPrice}
+            >
+              <TextInput
+                id="growth-free-window-renew-price"
+                invalid={Boolean(errors.renewPrice)}
+                inputMode="numeric"
+                mono
+                value={form.renewPrice}
+                onChange={(event) => patch('renewPrice', event.target.value)}
+              />
+            </Field>
+            <Field
+              label={freeWindow.fields.renewMaxHours}
+              htmlFor="growth-free-window-renew-max"
+              hint={freeWindow.renewMaxHoursHint}
+              error={errors.renewMaxHours}
+            >
+              <TextInput
+                id="growth-free-window-renew-max"
+                invalid={Boolean(errors.renewMaxHours)}
+                inputMode="numeric"
+                mono
+                value={form.renewMaxHours}
+                onChange={(event) => patch('renewMaxHours', event.target.value)}
+              />
+            </Field>
+            <Field
               label={freeWindow.fields.hours}
               htmlFor="growth-free-window-hours"
               hint={freeWindow.hoursHint}

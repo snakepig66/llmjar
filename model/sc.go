@@ -68,6 +68,8 @@ const (
 	SCReasonShopRefund = "shop_refund"
 	// SCReasonVanityPurchase marks a vanity number purchase debit.
 	SCReasonVanityPurchase = "vanity_purchase"
+	// SCReasonWindowRenew marks a free-window renewal debit.
+	SCReasonWindowRenew = "window_renew"
 	// SCReasonReviewRemove marks an SC debit for a seller removing a bad review.
 	SCReasonReviewRemove = "review_remove"
 

@@ -134,6 +134,9 @@ interface RawFreeWindowState {
   starts_at: number
   expires_at: number
   remaining_seconds: number
+  renew_price_sc_per_hour: number
+  renew_max_hours: number
+  can_renew: boolean
 }
 
 function makeFreeWindow(
@@ -151,6 +154,9 @@ function makeFreeWindow(
     starts_at: 0,
     expires_at: 0,
     remaining_seconds: 0,
+    renew_price_sc_per_hour: 0,
+    renew_max_hours: 24,
+    can_renew: false,
     ...overrides,
   }
 }
@@ -173,6 +179,15 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       return jsonResponse({ success: false, message: 'Failed to load free window' }, 500)
     }
     return jsonResponse({ success: true, data: freeWindow })
+  }
+
+  if (parsed.pathname === '/api/user/free-window/renew') {
+    freeWindow = {
+      ...freeWindow,
+      expires_at: freeWindow.expires_at + 3600,
+      remaining_seconds: freeWindow.remaining_seconds + 3600,
+    }
+    return jsonResponse({ success: true, data: { state: freeWindow, balance: 50 } })
   }
 
   if (parsed.pathname === '/api/user/free-window/start') {
@@ -599,6 +614,44 @@ describe('growth & benefits page', () => {
     expect(
       within(windowSection).queryByRole('button', { name: windowCopy.start }),
     ).toBeNull()
+  })
+
+  it('renews an open window with SC when the operator priced it', async () => {
+    freeWindow = makeFreeWindow({
+      active: true,
+      can_start: false,
+      can_renew: true,
+      renew_price_sc_per_hour: 10,
+      renew_max_hours: 6,
+      starts_at: 1766200000,
+      expires_at: 1766200000 + 3600,
+      remaining_seconds: 3600,
+    })
+    renderPage()
+    await waitForOverview()
+
+    const windowSection = sectionOf(windowCopy.title)
+    await within(windowSection).findByText(windowCopy.activeTitle)
+    expect(
+      within(windowSection).getByText(windowCopy.renewHint('10 SC', 6)),
+    ).toBeTruthy()
+
+    fireEvent.change(within(windowSection).getByLabelText(windowCopy.renewHours), {
+      target: { value: '2' },
+    })
+    fireEvent.click(within(windowSection).getByRole('button', { name: windowCopy.renew }))
+
+    await screen.findByText(windowCopy.renewed)
+    await waitFor(() => {
+      expect(
+        recorded.some((call) => call.pathname === '/api/user/free-window/renew'),
+      ).toBe(true)
+    })
+    expect(
+      await within(windowSection).findByText(
+        windowCopy.activeReason(windowCopy.durationHours(2)),
+      ),
+    ).toBeTruthy()
   })
 
   it('explains why the window cannot be opened', async () => {

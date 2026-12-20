@@ -149,6 +149,10 @@ export interface FreeWindowConfig {
   hours: number
   min_tier_level: number
   models: string[]
+  /** 续期单价（SC/小时）；0 表示不开放续期。 */
+  renew_price_sc_per_hour: number
+  /** 单次续期可购买的最长小时数。 */
+  renew_max_hours: number
 }
 
 /** 用户端的窗口状态（GET/POST /api/user/free-window[/start]）。 */
@@ -167,4 +171,7 @@ export interface FreeWindowState extends FreeWindowConfig {
   expires_at: number
   /** 窗口剩余秒数；未开启或已结束时为 0。 */
   remaining_seconds: number
+  /** 续期单价（SC/小时）；0 表示运营未开放续期。 */
+  /** 当前是否可以续期（窗口进行中、已定价且未到一周上限）。 */
+  can_renew: boolean
 }

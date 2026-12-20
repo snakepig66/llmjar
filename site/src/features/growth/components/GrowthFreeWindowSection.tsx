@@ -10,6 +10,7 @@
  */
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
 
 import { copy } from '@/copy'
 import { formatDateTime } from '@/lib/time'
@@ -18,9 +19,10 @@ import {
   Section,
   TableSkeleton,
 } from '@/features/console/components/DataState'
-import { Button, Empty, Notice, Tag, useToast } from '@/ui'
+import { Button, Empty, Input, Notice, Tag, useToast } from '@/ui'
+import { formatCount } from '@/features/console/format'
 
-import { freeWindowQuery, startFreeWindow } from '../api'
+import { freeWindowQuery, renewFreeWindow, startFreeWindow } from '../api'
 import { growthErrorMessage } from '../errors'
 
 const page = copy.pages.consoleGrowth
@@ -43,6 +45,20 @@ export function GrowthFreeWindowSection() {
   const queryClient = useQueryClient()
   const windowQuery = useQuery(freeWindowQuery())
   const state = windowQuery.data
+  const [renewHours, setRenewHours] = useState('1')
+  const [renewError, setRenewError] = useState<string | null>(null)
+
+  const renew = useMutation({
+    mutationFn: renewFreeWindow,
+    onSuccess: (result) => {
+      queryClient.setQueryData(freeWindowQuery().queryKey, result.state)
+      toast.show({ title: windowCopy.renewed, tone: 'success' })
+      void queryClient.invalidateQueries({ queryKey: freeWindowQuery().queryKey })
+    },
+    onError: (error) => {
+      toast.show({ title: growthErrorMessage(error), tone: 'error' })
+    },
+  })
 
   const start = useMutation({
     mutationFn: startFreeWindow,
@@ -88,6 +104,55 @@ export function GrowthFreeWindowSection() {
             {windowCopy.expiresAt(formatDateTime(state.expires_at))}
           </p>
           <p className="mt-1">{windowCopy.activeNext}</p>
+          {state.can_renew ? (
+            <form
+              className="mt-3 flex flex-wrap items-end gap-3"
+              noValidate
+              onSubmit={(event) => {
+                event.preventDefault()
+                const parsed = Number(renewHours.trim())
+                if (!Number.isInteger(parsed) || parsed < 1 || parsed > state.renew_max_hours) {
+                  setRenewError(windowCopy.renewHint('', state.renew_max_hours))
+                  return
+                }
+                setRenewError(null)
+                renew.mutate(parsed)
+              }}
+            >
+              <div>
+                <label className="mb-1 block text-meta font-medium text-ink" htmlFor="free-window-renew-hours">
+                  {windowCopy.renewHours}
+                </label>
+                <Input
+                  id="free-window-renew-hours"
+                  mono
+                  inputMode="numeric"
+                  className="w-24"
+                  value={renewHours}
+                  onChange={(event) => {
+                    setRenewHours(event.target.value)
+                    setRenewError(null)
+                  }}
+                />
+              </div>
+              <Button disabled={renew.isPending} type="submit" size="sm">
+                {renew.isPending ? windowCopy.renewing : windowCopy.renew}
+              </Button>
+              <p className="text-caption tabular-nums text-ink-3">
+                {windowCopy.renewTitle}：{windowCopy.renewCost(`${formatCount(state.renew_price_sc_per_hour * Math.max(1, Number(renewHours) || 1))} SC`)}
+              </p>
+            </form>
+          ) : null}
+          <p className="mt-2 text-caption leading-5 text-ink-3">
+            {state.renew_price_sc_per_hour > 0
+              ? windowCopy.renewHint(`${formatCount(state.renew_price_sc_per_hour)} SC`, state.renew_max_hours)
+              : windowCopy.renewFull}
+          </p>
+          {renewError ? (
+            <p className="mt-1 text-meta text-danger" role="alert">
+              {renewError}
+            </p>
+          ) : null}
         </Notice>
       )
     } else if (state.can_start) {

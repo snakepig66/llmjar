@@ -243,6 +243,7 @@ func SetApiRouter(router *gin.Engine) {
 				// opens the window; the operator configuration is under /growth.
 				selfRoute.GET("/free-window", controller.GetFreeWindow)
 				selfRoute.POST("/free-window/start", controller.StartFreeWindow)
+				selfRoute.POST("/free-window/renew", controller.RenewFreeWindow)
 				// Vanity numbers (渠道靓号): quote, buy for one of the caller's
 				// channels, list the caller's own numbers and the public showcase.
 				selfRoute.GET("/vanity/quote", controller.GetVanityQuote)

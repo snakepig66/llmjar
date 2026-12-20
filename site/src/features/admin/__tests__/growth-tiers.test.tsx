@@ -274,7 +274,7 @@ beforeEach(() => {
   adjustGrowth = 400
   medals = []
   medalSaveError = null
-  freeWindow = { enabled: false, hours: 5, min_tier_level: 0, models: [] }
+  freeWindow = { enabled: false, hours: 5, min_tier_level: 0, models: [], renew_price_sc_per_hour: 0, renew_max_hours: 24 }
   freeWindowSaveError = null
   freeWindowResetError = null
   freeWindowResets = []
@@ -697,6 +697,8 @@ describe('ops free window configuration', () => {
       hours: 8,
       min_tier_level: 2,
       models: ['gpt-4o-mini', 'deepseek-chat'],
+      renew_price_sc_per_hour: 0,
+      renew_max_hours: 24,
     })
   })
 

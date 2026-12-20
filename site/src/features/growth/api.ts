@@ -289,6 +289,8 @@ export function normalizeFreeWindowConfig(raw: unknown): FreeWindowConfig {
     hours: nonNegativeInt(row.hours, 0),
     min_tier_level: nonNegativeInt(row.min_tier_level, 0),
     models: normalizeFreeWindowModels(row.models),
+    renew_price_sc_per_hour: nonNegativeInt(row.renew_price_sc_per_hour, 0),
+    renew_max_hours: nonNegativeInt(row.renew_max_hours, 24),
   }
 }
 
@@ -306,6 +308,9 @@ export function normalizeFreeWindowState(raw: unknown): FreeWindowState {
     starts_at: startsAt,
     expires_at: expiresAt,
     remaining_seconds: nonNegativeInt(row.remaining_seconds, 0),
+    renew_price_sc_per_hour: nonNegativeInt(row.renew_price_sc_per_hour, 0),
+    renew_max_hours: nonNegativeInt(row.renew_max_hours, 0),
+    can_renew: row.can_renew === true,
   }
 }
 
@@ -326,4 +331,17 @@ export const freeWindowQuery = () =>
 /** POST /api/user/free-window/start：开启本周窗口，返回开启后的状态。 */
 export async function startFreeWindow(): Promise<FreeWindowState> {
   return normalizeFreeWindowState(await api.post('/user/free-window/start', {}))
+}
+
+/** POST /api/user/free-window/renew：用 SC 续期，返回延长后的状态与余额。 */
+export async function renewFreeWindow(hours: number): Promise<{
+  state: FreeWindowState
+  balance: number
+}> {
+  const raw = (await api.post('/user/free-window/renew', { hours })) as Record<string, unknown>
+  const balance = Number(raw?.balance)
+  return {
+    state: normalizeFreeWindowState(raw?.state),
+    balance: Number.isFinite(balance) ? Math.trunc(balance) : 0,
+  }
 }

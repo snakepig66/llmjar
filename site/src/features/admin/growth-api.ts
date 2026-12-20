@@ -516,11 +516,16 @@ export interface GrowthFreeWindowForm {
   minTier: string
   /** 每行一个模型；保存时去空白、去空行、去重。 */
   models: string
+  renewPrice: string
+  renewMaxHours: string
 }
 
 export type GrowthFreeWindowField = keyof GrowthFreeWindowForm
 
 export type GrowthFreeWindowErrors = Partial<Record<GrowthFreeWindowField, string>>
+
+/** 续期单价上限与后端一致（1e12）。 */
+export const GROWTH_MAX_FREE_WINDOW_RENEW_PRICE_SC = 1_000_000_000_000
 
 export interface GrowthFreeWindowValidation {
   payload: FreeWindowConfig | null
@@ -536,6 +541,8 @@ export function growthFreeWindowFormFromConfig(
     hours: String(config.hours),
     minTier: String(config.min_tier_level),
     models: config.models.join('\n'),
+    renewPrice: String(config.renew_price_sc_per_hour ?? 0),
+    renewMaxHours: String(config.renew_max_hours ?? 24),
   }
 }
 
@@ -546,6 +553,8 @@ export function growthFreeWindowSignature(config: FreeWindowConfig): string {
     config.hours,
     config.min_tier_level,
     config.models,
+    config.renew_price_sc_per_hour ?? 0,
+    config.renew_max_hours ?? 24,
   ])
 }
 
@@ -599,6 +608,15 @@ export function validateGrowthFreeWindowForm(
     }
   }
 
+  const renewPrice = parseInteger(form.renewPrice, 0, GROWTH_MAX_FREE_WINDOW_RENEW_PRICE_SC)
+  if (renewPrice === null) {
+    errors.renewPrice = freeWindowCopy.validation.renewPrice
+  }
+  const renewMaxHours = parseInteger(form.renewMaxHours, 1, GROWTH_MAX_FREE_WINDOW_HOURS)
+  if (renewMaxHours === null) {
+    errors.renewMaxHours = freeWindowCopy.validation.renewMaxHours
+  }
+
   const models = parseFreeWindowModels(form.models)
   if (form.enabled && models.length === 0) {
     errors.models = freeWindowCopy.validation.modelsRequired
@@ -606,7 +624,7 @@ export function validateGrowthFreeWindowForm(
     errors.models = freeWindowCopy.validation.tooManyModels
   }
 
-  if (hours === null || minTier === null || Object.keys(errors).length > 0) {
+  if (hours === null || minTier === null || renewPrice === null || renewMaxHours === null || Object.keys(errors).length > 0) {
     return { payload: null, errors }
   }
   return {
@@ -615,6 +633,8 @@ export function validateGrowthFreeWindowForm(
       hours,
       min_tier_level: minTier,
       models,
+      renew_price_sc_per_hour: renewPrice,
+      renew_max_hours: renewMaxHours,
     },
     errors,
   }
