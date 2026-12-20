@@ -36,6 +36,7 @@ const page = copy.pages.consoleGrowth
 const overview = page.overview
 const records = page.records
 const adjustmentsCopy = page.adjustments
+const medalsCopy = page.medals
 const errors = page.errors
 const consoleShared = copy.pages.consoleShared
 
@@ -67,12 +68,20 @@ const defaultTiers: RawTier[] = [
   { level: 3, name: 'Lv.3', min_growth: 500, benefits: '' },
 ]
 
+const defaultMedals: GrowthStatus['medals'] = [
+  { code: 'starter', name: '启程', description: '完成首笔充值', icon: '🌱', min_growth: 0, sort: 10, earned: true },
+  { code: 'riser', name: 'Rising', description: '累计 100 成长值', icon: '📈', min_growth: 100, sort: 20, earned: true },
+  { code: 'veteran', name: '老将', description: '', icon: '🏅', min_growth: 500, sort: 30, earned: false },
+]
+
 function makeStatus(overrides: Partial<GrowthStatus> = {}): GrowthStatus {
   return {
     growth: 150,
     tier: { level: 2, name: 'Lv.2', min_growth: 100, benefits: '专属客服' },
     next_tier: { level: 3, name: 'Lv.3', min_growth: 500, benefits: '' },
     progress: { current: 50, span: 400, remaining: 350, to_next: 350, percent: 12 },
+    medals: defaultMedals,
+    earned_medals: 2,
     ...overrides,
   }
 }
@@ -296,6 +305,18 @@ describe('growth & benefits page', () => {
     ).toBeGreaterThan(0)
     expect(historyCalls()[0]?.query).toMatchObject({ page: '1', page_size: '10' })
 
+    // 荣誉勋章：随 /api/user/growth 下发，按 earned 标注点亮状态。
+    const medalSection = sectionOf(medalsCopy.title)
+    await within(medalSection).findByText('启程')
+    expect(
+      within(medalSection).getByText(medalsCopy.earnedCount(2, 3)),
+    ).toBeTruthy()
+    expect(within(medalSection).getByText('Rising')).toBeTruthy()
+    expect(within(medalSection).getByText('老将')).toBeTruthy()
+    expect(within(medalSection).getAllByText(medalsCopy.earnedBadge)).toHaveLength(2)
+    expect(within(medalSection).getAllByText(medalsCopy.lockedBadge)).toHaveLength(1)
+    expect(within(medalSection).getByText(medalsCopy.required('500'))).toBeTruthy()
+
     // 调整记录：运营手工调整的增量（正负）、原因与时间。
     const adjustmentSection = sectionOf(adjustmentsCopy.title)
     await within(adjustmentSection).findByText('活动补发')
@@ -393,6 +414,16 @@ describe('growth & benefits page', () => {
     ).toBeTruthy()
     expect(within(adjustmentSection).getByText(adjustmentsCopy.emptyReason)).toBeTruthy()
     expect(within(adjustmentSection).getByText(adjustmentsCopy.emptyNext)).toBeTruthy()
+  })
+
+  it('shows the medal empty state when the operator configured none', async () => {
+    status = makeStatus({ medals: [], earned_medals: 0 })
+    renderPage()
+    await waitForOverview()
+
+    const medalSection = sectionOf(medalsCopy.title)
+    expect(await within(medalSection).findByText(medalsCopy.emptyTitle)).toBeTruthy()
+    expect(within(medalSection).getByText(medalsCopy.emptyReason)).toBeTruthy()
   })
 
   it('keeps the overview loading until the growth request resolves', async () => {

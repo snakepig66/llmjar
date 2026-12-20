@@ -13,7 +13,8 @@ import {
 const page = copy.pages.adminSidebarAds
 const validation = page.validation
 const NOW = Date.parse('2026-12-19T10:00:00+08:00')
-const FUTURE = '2026-12-20T10:00:00'
+// Far enough out that the fixture never expires: these tests pin NOW instead.
+const FUTURE = '2031-12-20T10:00:00'
 const FUTURE_UNIX = Math.floor(Date.parse(`${FUTURE}+08:00`) / 1000)
 const PAST = '2026-12-18T10:00:00'
 
@@ -49,7 +50,7 @@ describe('formFromSidebarAds', () => {
     expect(form.texts[0]).toEqual({
       text: '文案一',
       url: 'https://example.com',
-      expiresAt: '2026-12-20T10:01:00',
+      expiresAt: '2031-12-20T10:01:00',
     })
     expect(form.rentable).toMatchObject({
       image_1: false,

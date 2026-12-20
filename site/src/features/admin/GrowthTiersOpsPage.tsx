@@ -10,6 +10,7 @@ import { copy } from '@/copy'
 import { PageHeader } from '@/ui'
 
 import { GrowthAdjustSection } from './GrowthAdjustSection'
+import { GrowthMedalsSection } from './GrowthMedalsSection'
 import { GrowthTiersSection } from './GrowthTiersSection'
 
 const page = copy.pages.adminGrowth
@@ -20,6 +21,7 @@ export function GrowthTiersOpsPage() {
       <PageHeader title={page.title} lead={page.lead} />
       <div className="space-y-6">
         <GrowthTiersSection />
+        <GrowthMedalsSection />
         <GrowthAdjustSection />
       </div>
     </div>

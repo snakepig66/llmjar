@@ -187,3 +187,106 @@ func GetUserGrowthAdjustments(c *gin.Context) {
 	pageInfo.SetItems(items)
 	common.ApiSuccess(c, pageInfo)
 }
+
+// Growth medals: the operator configures the list, the site renders it inside
+// the caller's own growth summary. Medal state is derived from the growth value
+// on every read, so there is no per-user award row to keep in sync.
+
+const growthMedalsUpdateAuditAction = "growth.medals.update"
+
+type growthMedalRequest struct {
+	Code        string `json:"code"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Icon        string `json:"icon"`
+	MinGrowth   int64  `json:"min_growth"`
+	Sort        int    `json:"sort"`
+	Enabled     bool   `json:"enabled"`
+}
+
+type growthMedalsRequest struct {
+	Medals []growthMedalRequest `json:"medals"`
+}
+
+type growthMedalView struct {
+	Code        string `json:"code"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Icon        string `json:"icon"`
+	MinGrowth   int64  `json:"min_growth"`
+	Sort        int    `json:"sort"`
+	Enabled     bool   `json:"enabled"`
+}
+
+type growthMedalsResponse struct {
+	Medals []growthMedalView `json:"medals"`
+}
+
+func growthMedalViewsOf(medals []model.GrowthMedal) []growthMedalView {
+	views := make([]growthMedalView, 0, len(medals))
+	for i := range medals {
+		views = append(views, growthMedalView{
+			Code:        medals[i].Code,
+			Name:        medals[i].Name,
+			Description: medals[i].Description,
+			Icon:        medals[i].Icon,
+			MinGrowth:   medals[i].MinGrowth,
+			Sort:        medals[i].Sort,
+			Enabled:     medals[i].Enabled,
+		})
+	}
+	return views
+}
+
+// GetGrowthMedals returns the complete medal configuration, disabled medals
+// included, so the operator page can edit and re-enable them.
+func GetGrowthMedals(c *gin.Context) {
+	medals, err := model.ListGrowthMedals()
+	if err != nil {
+		common.ApiErrorStatus(c, http.StatusInternalServerError, common.NewMessage("Failed to load growth medals"))
+		return
+	}
+	common.ApiSuccess(c, growthMedalsResponse{Medals: growthMedalViewsOf(medals)})
+}
+
+// UpdateGrowthMedals validates the payload, replaces the complete medal list in
+// one transaction and returns the saved list. The audit carries only the count
+// and the codes, never names or descriptions.
+func UpdateGrowthMedals(c *gin.Context) {
+	var request *growthMedalsRequest
+	if err := common.DecodeJson(c.Request.Body, &request); err != nil || request == nil {
+		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid growth medals payload"))
+		return
+	}
+	inputs := make([]model.GrowthMedalInput, 0, len(request.Medals))
+	for i := range request.Medals {
+		inputs = append(inputs, model.GrowthMedalInput{
+			Code:        request.Medals[i].Code,
+			Name:        request.Medals[i].Name,
+			Description: request.Medals[i].Description,
+			Icon:        request.Medals[i].Icon,
+			MinGrowth:   request.Medals[i].MinGrowth,
+			Sort:        request.Medals[i].Sort,
+			Enabled:     request.Medals[i].Enabled,
+		})
+	}
+	medals, err := model.SaveGrowthMedals(inputs)
+	if err != nil {
+		var message *common.Message
+		if errors.As(err, &message) {
+			common.ApiErrorStatus(c, http.StatusBadRequest, message)
+			return
+		}
+		common.ApiErrorStatus(c, http.StatusInternalServerError, common.NewMessage("Failed to save growth medals"))
+		return
+	}
+	codes := make([]string, 0, len(medals))
+	for i := range medals {
+		codes = append(codes, medals[i].Code)
+	}
+	recordManageAudit(c, growthMedalsUpdateAuditAction, map[string]any{
+		"count": len(medals),
+		"codes": codes,
+	})
+	common.ApiSuccess(c, growthMedalsResponse{Medals: growthMedalViewsOf(medals)})
+}

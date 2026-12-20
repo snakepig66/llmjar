@@ -1672,13 +1672,31 @@ T+7（已按 T+7 实现）；流式截断不收费（已实现）；改倍率不
 - 前端新增 12 例（用户页调整区块 1 例并扩展渲染与错误断言、运营表单提交/前端拦截/409 映射 3 例、表单校验 6 例、错误映射 2 例）；site 全量 191 文件 / 1485 测试通过；typecheck/build 通过。
 - 遗留：本批只做成长值调整；免费模型窗口与计费联动仍缺运营口径（平台补贴如何在 marketplace 预冻结/结算里落账），荣誉勋章/奖章商店、`auto-convert`、窗口 reset/renew 未做；未跑 controller 全量套件。
 
+---
+
+## ShareLLM 全量对齐 · 第二十九批（2026-12-21）
+
+### 荣誉勋章 v1（task-55）
+- 新增表 `mp_growth_medals`（code 唯一 slug、name、description、icon、min_growth、sort、enabled、时间戳），注册 AutoMigrate，fresh 与 upgrade 两条路径都建表。
+- 勋章是纯展示荣誉：不写用户授予行，读取时按「当前成长值 ≥ min_growth」判定 `earned`，成长值回落后同一枚勋章自动变灰；只有启用中的勋章下发给用户端。
+- API：
+  - `GET /api/user/growth` 增加 `medals[]{code,name,description,icon,min_growth,sort,earned}` 与 `earned_medals`，与 tier/progress 同一次读取；
+  - `GET /api/growth/medals`（RootAuth，PAT `option:read`）→ 完整配置（含停用项）；
+  - `PUT /api/growth/medals`（RootAuth，PAT `option:write`）整体替换：≤50 枚；code 小写 slug 1..32 且载荷内唯一（后端统一转小写）；name 1..50；description ≤200；icon ≤16；min_growth 0..1e12；sort 0..10000；审计 `growth.medals.update` 只记 count/codes。
+- 文案与等级/调整彻底区隔：勋章用自己的 `code at index` / `medal name at index` / `medal min_growth at index` / `medal sort at index`；运营端错误映射里这些 `... at index` 改成按开头匹配，否则会截获发票（`kind code at index`）与广告位（`description at index`）的同名文案。
+- 用户页新增「荣誉勋章」区块（点亮/未点亮标签、所需成长值、空态、错误重试）；运营页新增勋章配置（增删、启用停用、排序，前端校验与后端一致）。
+- 顺带修掉两个到期即红的时间炸弹：sidebar-ads 的两个用例把「未来到期」写死成 2026-12-20，今天已过期导致套件变红，改成 2031-12-20。
+- 三方言实测 SQLite 3.50.4 / MySQL 8.0.46 / PostgreSQL 16.16（临时 Docker，测后清理）：`TestGrowthMedals`（阈值点亮/停用隐藏/回落变灰/16 类非法载荷/替换与重新添加/审计）与 `TestGrowthMigrationMatrix`（含新表列与唯一索引）通过；`TestGrowth*` 三方言 31.5s 通过；`go build ./...`、`go vet ./model ./controller ./router ./middleware`、router 成长 scope 通过。
+- 前端新增 12 例（用户页勋章 1 例、运营勋章 UI 3 例、勋章校验 6 例、错误映射 2 例；另修 2 例到期用例）；site 全量 191 文件 / 1497 测试通过；typecheck/build 通过。
+- 遗留：奖章商店（SC 购买/履约/发货）与免费模型窗口（平台补贴口径待定）未做；未跑 controller 全量套件。
+
 ## 暂停点与后续待办（2026-12-19 当前工作树提交）
 
-当前分支 `feature/sharellm-parity` 已累计提交 28 批对齐工作；第二十七批后按用户要求暂停，第二十八批（成长值管理员调整）恢复推进。剩余未对齐的大项（建议按此顺序推进）：
+当前分支 `feature/sharellm-parity` 已累计提交 29 批对齐工作；第二十七批后暂停，第二十八批（成长值调整）、第二十九批（荣誉勋章）恢复推进。剩余未对齐的大项（建议按此顺序推进）：
 
 ### 1) 成长/权益深化
 - 免费模型窗口（5 小时/周窗口）与计费联动：需先明确免费模型/平台补贴口径，改动 marketplace 预冻结/结算与窗口配额；成长值来源已是「成功充值 + 运营手工调整」（第二十八批）。
-- 荣誉/勋章、奖章商店（SC 支付/履约/发货）、自动转换（`auto-convert`）、窗口重置/续期/加成（`free-benefit/reset|renew-quote|renew`）等。
+- 荣誉勋章已做（第二十九批，纯展示）；奖章商店（SC 支付/履约/发货）、自动转换（`auto-convert`）、窗口重置/续期/加成（`free-benefit/reset|renew-quote|renew`）等仍未做。
 
 ### 2) 渠道靓号（Vanity Numbers）
 - 7 档定价 option（`vanity_setting.*_price_sc`）、号码模式识别（豹子/顺子/ABAB/回文/谐音/整百等）、SC 购买扣款/占用、绑定卖家渠道/展示到调用方与公开页、我的靓号页、运营配置页；需先定“渠道编号”在当前 listing/vendor 模型中的落点。

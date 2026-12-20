@@ -144,12 +144,15 @@ type GrowthHistoryItem struct {
 	CreatedAt  int64  `json:"created_at"`
 }
 
-// UserGrowthView is the current user's growth summary.
+// UserGrowthView is the current user's growth summary. Medals lists every
+// enabled medal with the reader's earned state; EarnedMedals counts them.
 type UserGrowthView struct {
-	Growth   int64           `json:"growth"`
-	Tier     *GrowthTierView `json:"tier"`
-	NextTier *GrowthTierView `json:"next_tier"`
-	Progress GrowthProgress  `json:"progress"`
+	Growth       int64             `json:"growth"`
+	Tier         *GrowthTierView   `json:"tier"`
+	NextTier     *GrowthTierView   `json:"next_tier"`
+	Progress     GrowthProgress    `json:"progress"`
+	Medals       []GrowthMedalView `json:"medals"`
+	EarnedMedals int               `json:"earned_medals"`
 }
 
 // GrowthAdjustment is one manual operator change of a user's growth value.
@@ -530,8 +533,9 @@ func buildUserGrowthView(growth int64, tiers []GrowthTier) UserGrowthView {
 	return view
 }
 
-// GetUserGrowth returns the caller's growth value, matching tier, next tier and
-// progress. Only the caller's successful top-ups are read.
+// GetUserGrowth returns the caller's growth value, matching tier, next tier,
+// progress and medal state. Only the caller's successful top-ups and
+// adjustments are read.
 func GetUserGrowth(userID int64) (UserGrowthView, error) {
 	growth, err := GetUserGrowthValue(userID)
 	if err != nil {
@@ -541,7 +545,13 @@ func GetUserGrowth(userID int64) (UserGrowthView, error) {
 	if err != nil {
 		return UserGrowthView{}, err
 	}
-	return buildUserGrowthView(growth, tiers), nil
+	medals, err := ListGrowthMedals()
+	if err != nil {
+		return UserGrowthView{}, err
+	}
+	view := buildUserGrowthView(growth, tiers)
+	view.Medals, view.EarnedMedals = GrowthMedalViews(medals, growth)
+	return view, nil
 }
 
 // ListUserGrowthHistory returns one page of the user's successful top-ups,

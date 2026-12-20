@@ -362,6 +362,8 @@ func TestGrowthAccessTokenScopes(t *testing.T) {
 		"GET /api/growth/review-config":    "option:read",
 		"PUT /api/growth/review-config":    "option:write",
 		"POST /api/growth/adjust":          "option:write",
+		"GET /api/growth/medals":           "option:read",
+		"PUT /api/growth/medals":           "option:write",
 	}
 	for key, scope := range expected {
 		rule, ok := middleware.AccessTokenRouteRule(key)

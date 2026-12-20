@@ -437,6 +437,11 @@ func SetApiRouter(router *gin.Engine) {
 			// under UserAuth.
 			growthRoute.PUT("/tiers", controller.UpdateGrowthTiers)
 			growthRoute.POST("/adjust", controller.AdminAdjustGrowth)
+			// Medals are display-only badges derived from the growth value; the
+			// operator page reads the full list (disabled included) and saves it
+			// as a whole, the caller reads them inside /api/user/growth.
+			growthRoute.GET("/medals", controller.GetGrowthMedals)
+			growthRoute.PUT("/medals", controller.UpdateGrowthMedals)
 		}
 		apiRouter.GET("/growth/tiers", middleware.UserAuth(), controller.GetGrowthTiers)
 		// Channel review removal: operator config (root only), the signed-in

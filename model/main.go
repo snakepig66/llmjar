@@ -358,6 +358,7 @@ func migrateDB() error {
 		&InvoiceRequest{},
 		&GrowthTier{},
 		&GrowthAdjustment{},
+		&GrowthMedal{},
 		&Application{},
 		&IPBan{},
 		&IPBanSlot{},

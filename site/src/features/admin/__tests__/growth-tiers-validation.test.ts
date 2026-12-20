@@ -10,12 +10,17 @@ import {
 } from '@/features/growth/types'
 
 import {
+  growthMedalsFormFromRows,
+  growthMedalsSignature,
   growthTiersFormFromTiers,
   growthTiersSignature,
+  newGrowthMedalRow,
   newGrowthTierRow,
   validateGrowthAdjustForm,
+  validateGrowthMedalsForm,
   validateGrowthTiersForm,
   type GrowthAdjustForm,
+  type GrowthMedalRowForm,
   type GrowthTierRowForm,
 } from '../growth-api'
 
@@ -314,5 +319,108 @@ describe('growth adjustment form validation', () => {
       delta: adjustCopy.validation.delta,
       reason: adjustCopy.validation.reasonTooLong,
     })
+  })
+})
+
+describe('growth medal form validation', () => {
+  const medalCopy = copy.pages.adminGrowth.medals
+
+  function medalRow(overrides: Partial<GrowthMedalRowForm> = {}): GrowthMedalRowForm {
+    return {
+      code: 'starter',
+      name: '启程',
+      description: '首笔充值',
+      icon: '🌱',
+      minGrowth: '0',
+      sort: '10',
+      enabled: true,
+      ...overrides,
+    }
+  }
+
+  it('maps the API rows into editable form rows and keeps enabled state', () => {
+    const form = growthMedalsFormFromRows([
+      { code: 'a', name: 'A', description: '', icon: '', min_growth: 100, sort: 20, enabled: false },
+    ])
+    expect(form.rows).toEqual([
+      { code: 'a', name: 'A', description: '', icon: '', minGrowth: '100', sort: '20', enabled: false },
+    ])
+    expect(
+      growthMedalsSignature([
+        { code: 'a', name: 'A', description: '', icon: '', min_growth: 100, sort: 20, enabled: false },
+      ]),
+    ).not.toBe(
+      growthMedalsSignature([
+        { code: 'a', name: 'A', description: '', icon: '', min_growth: 100, sort: 20, enabled: true },
+      ]),
+    )
+  })
+
+  it('trims the fields, lower-cases the code and builds the payload', () => {
+    const result = validateGrowthMedalsForm({
+      rows: [medalRow({ code: ' Starter ', name: ' 启程 ', description: ' 首笔 ', icon: ' 🌱 ' })],
+    })
+    expect(result.errors).toEqual({ rows: [{}] })
+    expect(result.payload).toEqual({
+      medals: [
+        { code: 'starter', name: '启程', description: '首笔', icon: '🌱', min_growth: 0, sort: 10, enabled: true },
+      ],
+    })
+  })
+
+  it('accepts an empty list and rejects more than 50 medals', () => {
+    expect(validateGrowthMedalsForm({ rows: [] }).payload).toEqual({ medals: [] })
+    const rows = Array.from({ length: 51 }, (_, index) =>
+      medalRow({ code: `m${index}` }),
+    )
+    const result = validateGrowthMedalsForm({ rows })
+    expect(result.payload).toBeNull()
+    expect(result.errors.general).toBe(medalCopy.validation.count)
+  })
+
+  it('rejects blank, malformed and duplicate codes', () => {
+    const blank = validateGrowthMedalsForm({ rows: [medalRow({ code: '   ' })] })
+    expect(blank.errors.rows[0]?.code).toBe(medalCopy.validation.codeFormat)
+
+    const malformed = validateGrowthMedalsForm({ rows: [medalRow({ code: 'bad code' })] })
+    expect(malformed.errors.rows[0]?.code).toBe(medalCopy.validation.codeSlug)
+
+    const duplicate = validateGrowthMedalsForm({
+      rows: [medalRow({ code: 'same' }), medalRow({ code: 'SAME' })],
+    })
+    expect(duplicate.errors.rows[1]?.code).toBe(medalCopy.validation.codeDuplicate)
+  })
+
+  it('validates the name, description, icon, growth threshold and sort', () => {
+    const result = validateGrowthMedalsForm({
+      rows: [
+        medalRow({ name: '  ' }),
+        medalRow({
+          code: 'long',
+          name: '长'.repeat(51),
+          description: 'd'.repeat(201),
+          icon: 'i'.repeat(17),
+          minGrowth: '-1',
+          sort: '10001',
+        }),
+      ],
+    })
+    expect(result.payload).toBeNull()
+    expect(result.errors.rows[0]?.name).toBe(medalCopy.validation.nameRequired)
+    expect(result.errors.rows[1]?.name).toBe(medalCopy.validation.nameTooLong)
+    expect(result.errors.rows[1]?.description).toBe(medalCopy.validation.descriptionTooLong)
+    expect(result.errors.rows[1]?.icon).toBe(medalCopy.validation.iconTooLong)
+    expect(result.errors.rows[1]?.minGrowth).toBe(medalCopy.validation.minGrowthFormat)
+    expect(result.errors.rows[1]?.sort).toBe(medalCopy.validation.sortFormat)
+  })
+
+  it('appends a new row after the highest sort value', () => {
+    const next = newGrowthMedalRow([
+      medalRow({ code: 'a', sort: '10' }),
+      medalRow({ code: 'b', sort: '40' }),
+    ])
+    expect(next.sort).toBe('50')
+    expect(next.enabled).toBe(true)
+    expect(next.code).toBe('')
   })
 })

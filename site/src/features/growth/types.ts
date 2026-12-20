@@ -17,6 +17,12 @@ export const GROWTH_HISTORY_PAGE_SIZE = 10
 export const GROWTH_MAX_ADJUSTMENT = 1_000_000_000_000
 export const GROWTH_MAX_ADJUST_REASON_RUNES = 500
 export const GROWTH_ADJUSTMENT_PAGE_SIZE = 10
+export const GROWTH_MAX_MEDALS = 50
+export const GROWTH_MAX_MEDAL_CODE_RUNES = 32
+export const GROWTH_MAX_MEDAL_NAME_RUNES = 50
+export const GROWTH_MAX_MEDAL_DESC_RUNES = 200
+export const GROWTH_MAX_MEDAL_ICON_RUNES = 16
+export const GROWTH_MAX_MEDAL_SORT = 10000
 
 export interface GrowthTier {
   level: number
@@ -38,11 +44,39 @@ export interface GrowthProgress {
   percent: number
 }
 
+export interface GrowthMedal {
+  code: string
+  name: string
+  description: string
+  icon: string
+  min_growth: number
+  sort: number
+  earned: boolean
+}
+
 export interface GrowthStatus {
   growth: number
   tier: GrowthTier | null
   next_tier: GrowthTier | null
   progress: GrowthProgress
+  medals: GrowthMedal[]
+  earned_medals: number
+}
+
+/** 运营端勋章配置行（含 enabled，用户端视图只给已启用的）。 */
+export interface GrowthMedalConfig {
+  code: string
+  name: string
+  description: string
+  icon: string
+  min_growth: number
+  sort: number
+  enabled: boolean
+}
+
+/** PUT /api/growth/medals 的请求体。 */
+export interface GrowthMedalsPayload {
+  medals: GrowthMedalConfig[]
 }
 
 export interface GrowthHistoryItem {

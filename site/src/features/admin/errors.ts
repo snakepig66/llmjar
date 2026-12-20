@@ -75,6 +75,28 @@ export function adminErrorMessage(error: unknown): string {
   if (match(raw, ['failed to adjust growth'])) {
     return growthAdjust.errors.failed
   }
+  // 荣誉勋章配置：文案与等级/调整都不同，按更具体的措辞匹配。
+  const medalCopy = copy.pages.adminGrowth.medals
+  if (match(raw, ['invalid growth medals payload'])) return medalCopy.errors.invalidPayload
+  if (match(raw, ['medals must contain at most'])) return medalCopy.validation.count
+  // 勋章自己的文案以 "code at index" / "medal name at index" 等开头；发票与广告
+  // 位也用 "... at index"，所以这里必须按开头匹配，不能用子串截获。
+  if (normalized.startsWith('code at index')) {
+    if (match(raw, ['is duplicated'])) return medalCopy.validation.codeDuplicate
+    if (match(raw, ['lower-case slug'])) return medalCopy.validation.codeSlug
+    return medalCopy.validation.codeFormat
+  }
+  if (normalized.startsWith('medal name at index')) {
+    return match(raw, ['must not exceed'])
+      ? medalCopy.validation.nameTooLong
+      : medalCopy.validation.nameRequired
+  }
+  if (normalized.startsWith('description at index')) return medalCopy.validation.descriptionTooLong
+  if (normalized.startsWith('icon at index')) return medalCopy.validation.iconTooLong
+  if (match(raw, ['medal min_growth at index'])) return medalCopy.validation.minGrowthFormat
+  if (match(raw, ['medal sort at index'])) return medalCopy.validation.sortFormat
+  if (match(raw, ['failed to load growth medals'])) return medalCopy.errors.load
+  if (match(raw, ['failed to save growth medals'])) return medalCopy.errors.save
   if (match(raw, ['tiers must contain between 1 and 20', 'tiers must contain'])) {
     return growthErrors.tiersCount
   }

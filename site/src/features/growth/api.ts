@@ -29,6 +29,7 @@ import {
   type GrowthAdjustmentItem,
   type GrowthAdjustmentPage,
   type GrowthAdjustmentResult,
+  type GrowthMedal,
   type GrowthHistoryItem,
   type GrowthHistoryPage,
   type GrowthProgress,
@@ -111,16 +112,40 @@ function normalizeProgress(
   return { current, span, remaining, to_next: toNext, percent }
 }
 
+export function normalizeGrowthMedal(raw: unknown): GrowthMedal {
+  const row = record(raw)
+  return {
+    code: text(row.code),
+    name: text(row.name),
+    description: text(row.description),
+    icon: text(row.icon),
+    min_growth: nonNegativeInt(row.min_growth, 0),
+    sort: nonNegativeInt(row.sort, 0),
+    earned: row.earned === true,
+  }
+}
+
+/** 接受 { medals: [...] } 与裸数组两种形状；保持后端返回的顺序。 */
+export function normalizeMedalList(raw: unknown): GrowthMedal[] {
+  const row = record(raw)
+  const list = Array.isArray(raw) ? raw : Array.isArray(row.medals) ? row.medals : []
+  return list.map(normalizeGrowthMedal)
+}
+
 export function normalizeGrowthStatus(raw: unknown): GrowthStatus {
   const row = record(raw)
   const growth = int(row.growth)
   const tier = normalizeNullableTier(row.tier)
   const nextTier = normalizeNullableTier(row.next_tier)
+  const medals = normalizeMedalList(row.medals)
+  const earned = medals.filter((medal) => medal.earned).length
   return {
     growth,
     tier,
     next_tier: nextTier,
     progress: normalizeProgress(row.progress, growth, tier, nextTier),
+    medals,
+    earned_medals: nonNegativeInt(row.earned_medals, earned),
   }
 }
 

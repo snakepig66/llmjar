@@ -14,10 +14,13 @@
  *  - name trim 后 1..50 个 Unicode 字符；benefits trim 后 ≤500（可空）。
  */
 
+import { queryOptions } from '@tanstack/react-query'
+
 import { copy } from '@/copy'
 import { api } from '@/lib/api'
 import { runeLength } from '@/features/direct-ip/validation'
 import {
+  GROWTH_QUERY_PREFIX,
   normalizeGrowthAdjustmentResult,
   normalizeTierList,
 } from '@/features/growth/api'
@@ -26,12 +29,20 @@ import {
   GROWTH_MAX_ADJUST_REASON_RUNES,
   GROWTH_MAX_BENEFITS_RUNES,
   GROWTH_MAX_LEVEL,
+  GROWTH_MAX_MEDAL_CODE_RUNES,
+  GROWTH_MAX_MEDAL_DESC_RUNES,
+  GROWTH_MAX_MEDAL_ICON_RUNES,
+  GROWTH_MAX_MEDAL_NAME_RUNES,
+  GROWTH_MAX_MEDAL_SORT,
+  GROWTH_MAX_MEDALS,
   GROWTH_MAX_MIN_GROWTH,
   GROWTH_MAX_NAME_RUNES,
   GROWTH_MAX_TIERS,
   GROWTH_MIN_LEVEL,
   type GrowthAdjustmentPayload,
   type GrowthAdjustmentResult,
+  type GrowthMedalConfig,
+  type GrowthMedalsPayload,
   type GrowthTier,
   type GrowthTiersPayload,
 } from '@/features/growth/types'
@@ -290,4 +301,205 @@ export async function submitAdminGrowthAdjust(
   payload: GrowthAdjustmentPayload,
 ): Promise<GrowthAdjustmentResult> {
   return normalizeGrowthAdjustmentResult(await api.post('/growth/adjust', payload))
+}
+
+const medalsCopy = copy.pages.adminGrowth.medals
+
+export interface GrowthMedalRowForm {
+  code: string
+  name: string
+  description: string
+  icon: string
+  minGrowth: string
+  sort: string
+  enabled: boolean
+}
+
+export type GrowthMedalRowField = Exclude<keyof GrowthMedalRowForm, 'enabled'>
+
+export type GrowthMedalRowErrors = Partial<Record<GrowthMedalRowField, string>>
+
+export interface GrowthMedalsFormState {
+  rows: GrowthMedalRowForm[]
+}
+
+export interface GrowthMedalsFieldErrors {
+  /** 与具体勋章无关的错误（例如数量上限）。 */
+  general?: string
+  /** 与 form.rows 下标一一对应的字段错误。 */
+  rows: GrowthMedalRowErrors[]
+}
+
+export interface GrowthMedalsValidation {
+  payload: GrowthMedalsPayload | null
+  errors: GrowthMedalsFieldErrors
+}
+
+const MEDAL_CODE_RE = /^[a-z0-9][a-z0-9_-]*$/
+
+/** 后端勋章配置 -> 可编辑表单；数字字段以字符串编辑，保存时严格解析。 */
+export function growthMedalsFormFromRows(
+  medals: GrowthMedalConfig[],
+): GrowthMedalsFormState {
+  return {
+    rows: medals.map((medal) => ({
+      code: medal.code,
+      name: medal.name,
+      description: medal.description,
+      icon: medal.icon,
+      minGrowth: String(medal.min_growth),
+      sort: String(medal.sort),
+      enabled: medal.enabled,
+    })),
+  }
+}
+
+/** 只用于判断服务端配置是否变化；任一字段变化都重置表单基线。 */
+export function growthMedalsSignature(medals: GrowthMedalConfig[]): string {
+  return JSON.stringify(
+    medals.map((medal) => [
+      medal.code,
+      medal.name,
+      medal.description,
+      medal.icon,
+      medal.min_growth,
+      medal.sort,
+      medal.enabled,
+    ]),
+  )
+}
+
+/** 新增一枚勋章的默认值：顺序接在最后一枚之后，门槛与文案留空由运营填写。 */
+export function newGrowthMedalRow(rows: GrowthMedalRowForm[]): GrowthMedalRowForm {
+  let nextSort = 0
+  for (const row of rows) {
+    const parsed = Number(row.sort.trim())
+    if (Number.isSafeInteger(parsed) && parsed >= nextSort) nextSort = parsed + 10
+  }
+  return {
+    code: '',
+    name: '',
+    description: '',
+    icon: '',
+    minGrowth: '0',
+    sort: String(Math.min(GROWTH_MAX_MEDAL_SORT, nextSort)),
+    enabled: true,
+  }
+}
+
+/** 校验并生成 PUT payload，与后端校验规则一致。 */
+export function validateGrowthMedalsForm(
+  form: GrowthMedalsFormState,
+): GrowthMedalsValidation {
+  const rows = form.rows
+  const rowErrors: GrowthMedalRowErrors[] = rows.map(() => ({}))
+  if (rows.length > GROWTH_MAX_MEDALS) {
+    return { payload: null, errors: { general: medalsCopy.validation.count, rows: rowErrors } }
+  }
+  const payloadRows: GrowthMedalConfig[] = []
+  const seenCodes = new Set<string>()
+  let hasError = false
+
+  rows.forEach((row, index) => {
+    const errors = rowErrors[index] as GrowthMedalRowErrors
+    const code = row.code.trim().toLowerCase()
+    if (runeLength(code) < 1 || runeLength(code) > GROWTH_MAX_MEDAL_CODE_RUNES) {
+      errors.code = medalsCopy.validation.codeFormat
+    } else if (!MEDAL_CODE_RE.test(code)) {
+      errors.code = medalsCopy.validation.codeSlug
+    } else if (seenCodes.has(code)) {
+      errors.code = medalsCopy.validation.codeDuplicate
+    }
+    seenCodes.add(code)
+
+    const name = row.name.trim()
+    if (name === '') {
+      errors.name = medalsCopy.validation.nameRequired
+    } else if (runeLength(name) > GROWTH_MAX_MEDAL_NAME_RUNES) {
+      errors.name = medalsCopy.validation.nameTooLong
+    }
+
+    const description = row.description.trim()
+    if (runeLength(description) > GROWTH_MAX_MEDAL_DESC_RUNES) {
+      errors.description = medalsCopy.validation.descriptionTooLong
+    }
+
+    const icon = row.icon.trim()
+    if (runeLength(icon) > GROWTH_MAX_MEDAL_ICON_RUNES) {
+      errors.icon = medalsCopy.validation.iconTooLong
+    }
+
+    const minGrowthText = row.minGrowth.trim()
+    let minGrowth: number | null = null
+    if (INTEGER_RE.test(minGrowthText)) {
+      const parsed = Number(minGrowthText)
+      if (Number.isSafeInteger(parsed) && parsed >= 0 && parsed <= GROWTH_MAX_MIN_GROWTH) {
+        minGrowth = parsed
+      }
+    }
+    if (minGrowth === null) errors.minGrowth = medalsCopy.validation.minGrowthFormat
+
+    const sortText = row.sort.trim()
+    let sort: number | null = null
+    if (INTEGER_RE.test(sortText)) {
+      const parsed = Number(sortText)
+      if (Number.isSafeInteger(parsed) && parsed >= 0 && parsed <= GROWTH_MAX_MEDAL_SORT) {
+        sort = parsed
+      }
+    }
+    if (sort === null) errors.sort = medalsCopy.validation.sortFormat
+
+    if (Object.keys(errors).length > 0 || minGrowth === null || sort === null) {
+      hasError = true
+      return
+    }
+    payloadRows.push({
+      code,
+      name,
+      description,
+      icon,
+      min_growth: minGrowth,
+      sort,
+      enabled: row.enabled,
+    })
+  })
+
+  if (hasError) return { payload: null, errors: { rows: rowErrors } }
+  return { payload: { medals: payloadRows }, errors: { rows: rowErrors } }
+}
+
+function normalizeMedalConfigList(raw: unknown): GrowthMedalConfig[] {
+  const record = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  const list = Array.isArray(raw)
+    ? raw
+    : Array.isArray(record.medals)
+      ? record.medals
+      : []
+  return list.map((entry) => {
+    const row = entry && typeof entry === 'object' ? (entry as Record<string, unknown>) : {}
+    return {
+      code: String(row.code ?? ''),
+      name: String(row.name ?? ''),
+      description: String(row.description ?? ''),
+      icon: String(row.icon ?? ''),
+      min_growth: Number(row.min_growth ?? 0) || 0,
+      sort: Number(row.sort ?? 0) || 0,
+      enabled: row.enabled === true,
+    }
+  })
+}
+
+export const growthMedalsQuery = () =>
+  queryOptions({
+    queryKey: [...GROWTH_QUERY_PREFIX, 'medals', 'config'],
+    queryFn: async (): Promise<GrowthMedalConfig[]> =>
+      normalizeMedalConfigList(await api.get('/growth/medals')),
+    staleTime: 10_000,
+  })
+
+/** 保存勋章配置：PUT /api/growth/medals，返回保存后的完整列表。 */
+export async function saveAdminGrowthMedals(
+  payload: GrowthMedalsPayload,
+): Promise<GrowthMedalConfig[]> {
+  return normalizeMedalConfigList(await api.put('/growth/medals', payload))
 }

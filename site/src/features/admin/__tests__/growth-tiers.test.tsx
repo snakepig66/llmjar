@@ -21,6 +21,7 @@ const validation = page.validation
 const errors = page.errors
 const adminCommon = copy.pages.adminCommon
 const adjust = page.adjust
+const medalsCopy = page.medals
 
 interface RawTier {
   level: number
@@ -62,6 +63,8 @@ let saveStatus = 400
 let adjustError: string | null = null
 let adjustStatus = 200
 let adjustGrowth = 400
+let medals: Array<Record<string, unknown>> = []
+let medalSaveError: string | null = null
 let recorded: RecordedRequest[] = []
 
 const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -97,6 +100,29 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
       : []
     tiers = [...next].sort((left, right) => left.level - right.level)
     return jsonResponse({ success: true, data: { tiers } })
+  }
+
+  if (method === 'GET' && parsed.pathname === '/api/growth/medals') {
+    return jsonResponse({ success: true, data: { medals } })
+  }
+
+  if (method === 'PUT' && parsed.pathname === '/api/growth/medals') {
+    if (medalSaveError) {
+      return jsonResponse({ success: false, message: medalSaveError }, 400)
+    }
+    const next = Array.isArray(body?.medals)
+      ? (body?.medals as Array<Record<string, unknown>>).map((medal) => ({
+          code: String(medal.code),
+          name: String(medal.name),
+          description: String(medal.description ?? ''),
+          icon: String(medal.icon ?? ''),
+          min_growth: Number(medal.min_growth ?? 0),
+          sort: Number(medal.sort ?? 0),
+          enabled: medal.enabled === true,
+        }))
+      : []
+    medals = next
+    return jsonResponse({ success: true, data: { medals } })
   }
 
   if (method === 'POST' && parsed.pathname === '/api/growth/adjust') {
@@ -198,6 +224,8 @@ beforeEach(() => {
   adjustError = null
   adjustStatus = 200
   adjustGrowth = 400
+  medals = []
+  medalSaveError = null
   recorded = []
   fetchMock.mockClear()
   vi.stubGlobal('fetch', fetchMock)
@@ -488,5 +516,66 @@ describe('ops growth adjustment', () => {
 
     expect(await screen.findByText(adjust.errors.belowZero)).toBeTruthy()
     expect(postAdjustCalls()).toHaveLength(1)
+  })
+})
+
+describe('ops growth medals', () => {
+  it('loads the configuration, adds a medal and saves it', async () => {
+    medals = [
+      { code: 'starter', name: '启程', description: '首笔充值', icon: '🌱', min_growth: 0, sort: 10, enabled: true },
+    ]
+    renderPage()
+    await screen.findByDisplayValue('starter')
+
+    expect(screen.getByText(medalsCopy.count(1))).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: medalsCopy.add }))
+    expect(screen.getByText(medalsCopy.count(2))).toBeTruthy()
+
+    const codeInputs = screen.getAllByPlaceholderText(medalsCopy.fields.codePlaceholder)
+    const nameInputs = screen.getAllByPlaceholderText(medalsCopy.fields.namePlaceholder)
+    fireEvent.change(codeInputs[1] as HTMLInputElement, { target: { value: 'riser' } })
+    fireEvent.change(nameInputs[1] as HTMLInputElement, { target: { value: '上升期' } })
+
+    fireEvent.click(screen.getByRole('button', { name: medalsCopy.save }))
+
+    await screen.findByText(medalsCopy.saved)
+    const put = recorded.find(
+      (call) => call.method === 'PUT' && call.pathname === '/api/growth/medals',
+    )
+    expect(put?.body).toEqual({
+      medals: [
+        { code: 'starter', name: '启程', description: '首笔充值', icon: '🌱', min_growth: 0, sort: 10, enabled: true },
+        { code: 'riser', name: '上升期', description: '', icon: '', min_growth: 0, sort: 20, enabled: true },
+      ],
+    })
+  })
+
+  it('blocks an invalid medal before sending it', async () => {
+    medals = []
+    renderPage()
+    await screen.findByText(medalsCopy.emptyTitle)
+
+    fireEvent.click(screen.getByRole('button', { name: medalsCopy.add }))
+    fireEvent.click(screen.getByRole('button', { name: medalsCopy.save }))
+
+    expect(await screen.findByText(medalsCopy.validation.codeFormat)).toBeTruthy()
+    expect(screen.getByText(medalsCopy.validation.nameRequired)).toBeTruthy()
+    expect(
+      recorded.filter(
+        (call) => call.method === 'PUT' && call.pathname === '/api/growth/medals',
+      ),
+    ).toHaveLength(0)
+  })
+
+  it('maps a duplicate-code rejection to Chinese copy', async () => {
+    medals = [
+      { code: 'starter', name: '启程', description: '', icon: '', min_growth: 0, sort: 10, enabled: true },
+    ]
+    medalSaveError = 'code at index 2 is duplicated'
+    renderPage()
+    await screen.findByDisplayValue('starter')
+
+    fireEvent.click(screen.getByRole('button', { name: medalsCopy.save }))
+    expect(await screen.findByText(medalsCopy.validation.codeDuplicate)).toBeTruthy()
   })
 })

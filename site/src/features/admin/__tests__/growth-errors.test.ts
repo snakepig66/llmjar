@@ -78,3 +78,39 @@ describe('admin growth adjustment error mapping', () => {
     ).toBe(adjust.errors.belowZero)
   })
 })
+
+describe('admin growth medal error mapping', () => {
+  const medals = copy.pages.adminGrowth.medals
+
+  it('maps the medal contract messages to Chinese copy', () => {
+    const cases: Array<[string, string]> = [
+      ['Invalid growth medals payload', medals.errors.invalidPayload],
+      ['medals must contain at most 50 entries', medals.validation.count],
+      ['code at index 1 must be 1 to 32 characters', medals.validation.codeFormat],
+      ['code at index 1 must be a lower-case slug', medals.validation.codeSlug],
+      ['code at index 2 is duplicated', medals.validation.codeDuplicate],
+      ['medal name at index 1 must be 1 to 50 characters', medals.validation.nameRequired],
+      ['medal name at index 1 must not exceed 50 characters', medals.validation.nameTooLong],
+      ['description at index 1 must not exceed 200 characters', medals.validation.descriptionTooLong],
+      ['icon at index 1 must not exceed 16 characters', medals.validation.iconTooLong],
+      ['medal min_growth at index 1 must be between 0 and 1000000000000', medals.validation.minGrowthFormat],
+      ['medal sort at index 1 must be between 0 and 10000', medals.validation.sortFormat],
+      ['Failed to load growth medals', medals.errors.load],
+      ['Failed to save growth medals', medals.errors.save],
+    ]
+    for (const [message, expected] of cases) {
+      expect(adminErrorMessage(apiError(message))).toBe(expected)
+      expect(adminErrorMessage(new Error(message))).toBe(expected)
+    }
+  })
+
+  it('keeps the tier and medal thresholds apart', () => {
+    // 等级与勋章共用 min_growth 概念，文案必须各自落在自己的校验文案上。
+    expect(adminErrorMessage(apiError('min_growth at index 1 must not be negative'))).toBe(
+      growth.minGrowthInvalid,
+    )
+    expect(
+      adminErrorMessage(apiError('medal min_growth at index 1 must be between 0 and 1000000000000')),
+    ).toBe(medals.validation.minGrowthFormat)
+  })
+})

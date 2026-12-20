@@ -71,6 +71,8 @@ func newGrowthTestRouter() *gin.Engine {
 	growthRoot := api.Group("/growth", middleware.RootAuth())
 	growthRoot.PUT("/tiers", UpdateGrowthTiers)
 	growthRoot.POST("/adjust", AdminAdjustGrowth)
+	growthRoot.GET("/medals", GetGrowthMedals)
+	growthRoot.PUT("/medals", UpdateGrowthMedals)
 
 	userRoute := api.Group("/user", middleware.UserAuth())
 	userRoute.GET("/growth", GetUserGrowth)
@@ -112,6 +114,7 @@ func setupGrowthTestEnv(t *testing.T, kind, dsn string) *growthTestEnv {
 		&model.TopUp{},
 		&model.GrowthTier{},
 		&model.GrowthAdjustment{},
+		&model.GrowthMedal{},
 	))
 
 	common.OptionMapRWMutex.Lock()
@@ -690,6 +693,8 @@ func TestGrowthTierValidationAndPermissions(t *testing.T) {
 		{http.MethodGet, "/api/user/growth/history", ""},
 		{http.MethodGet, "/api/user/growth/adjustments", ""},
 		{http.MethodPost, "/api/growth/adjust", `{"user_id":1,"delta":10}`},
+		{http.MethodGet, "/api/growth/medals", ""},
+		{http.MethodPut, "/api/growth/medals", `{"medals":[]}`},
 	}
 	for _, route := range anonymousRoutes {
 		t.Run("anonymous "+route.method+" "+route.path, func(t *testing.T) {
@@ -705,6 +710,8 @@ func TestGrowthTierValidationAndPermissions(t *testing.T) {
 		adSlotsExpectError(t, adSlotsRequest(env.router, http.MethodPost, "/api/growth/adjust", token,
 			scBody(t, map[string]any{"user_id": env.buyerID, "delta": 10})),
 			http.StatusForbidden, "Unauthorized, insufficient privileges")
+		adSlotsExpectError(t, adSlotsRequest(env.router, http.MethodPut, "/api/growth/medals", token,
+			`{"medals":[]}`), http.StatusForbidden, "Unauthorized, insufficient privileges")
 	}
 	afterDenied, err := model.ListGrowthTiers()
 	require.NoError(t, err)
@@ -780,6 +787,11 @@ func TestGrowthPATScopes(t *testing.T) {
 	}})
 	expectScopeDenied(t, adSlotsRequest(env.router, http.MethodPut, "/api/growth/tiers", rootOptionRead, validBody), "option:write")
 	expectScopeDenied(t, adSlotsRequest(env.router, http.MethodPut, "/api/growth/tiers", rootWalletRead, validBody), "option:write")
+	assert.NotNil(t, growthGetMedals(t, env, rootOptionRead), "option:read lists the medal configuration")
+	expectScopeDenied(t, adSlotsRequest(env.router, http.MethodGet, "/api/growth/medals", rootWalletRead, ""), "option:read")
+	medalBody := growthMedalBody(t, map[string]any{"code": "pat", "name": "PAT", "min_growth": 0, "enabled": true})
+	expectScopeDenied(t, adSlotsRequest(env.router, http.MethodPut, "/api/growth/medals", rootOptionRead, medalBody), "option:write")
+	expectScopeDenied(t, adSlotsRequest(env.router, http.MethodPut, "/api/growth/medals", rootWalletRead, medalBody), "option:write")
 	adjustBody := scBody(t, map[string]any{"user_id": env.buyerID, "delta": 5})
 	expectScopeDenied(t, adSlotsRequest(env.router, http.MethodPost, "/api/growth/adjust", rootOptionRead, adjustBody), "option:write")
 	expectScopeDenied(t, adSlotsRequest(env.router, http.MethodPost, "/api/growth/adjust", rootWalletRead, adjustBody), "option:write")
@@ -824,6 +836,12 @@ func verifyGrowthSchema(t *testing.T, db *gorm.DB, dialect string) {
 		[]string{"id", "user_id", "delta", "reason", "operator_id", "ref", "created_at"},
 		[]string{"user_id", "delta", "operator_id", "created_at"},
 		[]string{"reason", "ref"}, "")
+	require.True(t, db.Migrator().HasTable(&model.GrowthMedal{}), dialect+": mp_growth_medals table missing")
+	require.True(t, db.Migrator().HasIndex(&model.GrowthMedal{}, "idx_growth_medal_code"), dialect+": unique index idx_growth_medal_code missing")
+	verifySCTableColumns(t, db, dialect, "mp_growth_medals", &model.GrowthMedal{},
+		[]string{"id", "code", "name", "description", "icon", "min_growth", "sort", "enabled", "created_at", "updated_at"},
+		[]string{"min_growth", "sort", "created_at", "updated_at"},
+		[]string{"code", "name", "description", "icon"}, "")
 }
 
 func TestGrowthMigrationMatrix(t *testing.T) {
@@ -1002,6 +1020,7 @@ func runGrowthMigrationMatrix(t *testing.T, dialect adSlotsTestDialect, upgrade 
 		Tier:     &model.GrowthTierView{Level: 2, Name: "Lv.2", MinGrowth: 100, Benefits: ""},
 		NextTier: &model.GrowthTierView{Level: 3, Name: "Lv.3", MinGrowth: 500, Benefits: ""},
 		Progress: model.GrowthProgress{Current: 4, Span: 400, Remaining: 396, ToNext: 396, Percent: 1},
+		Medals:   []model.GrowthMedalView{},
 	}
 	assert.Equal(t, expectedSeedGrowth, growthGet(t, env, buyerToken))
 
@@ -1037,6 +1056,7 @@ func runGrowthMigrationMatrix(t *testing.T, dialect adSlotsTestDialect, upgrade 
 		Tier:     &model.GrowthTierView{Level: 2, Name: "Builder", MinGrowth: 50, Benefits: "Custom benefit"},
 		NextTier: &model.GrowthTierView{Level: 5, Name: "Elite", MinGrowth: 500, Benefits: ""},
 		Progress: model.GrowthProgress{Current: 54, Span: 450, Remaining: 396, ToNext: 396, Percent: 12},
+		Medals:   []model.GrowthMedalView{},
 	}
 	assert.Equal(t, expectedCustomGrowth, growthGet(t, env, buyerToken))
 	audits := growthAudits(t, "growth.tiers.update")
@@ -1088,6 +1108,7 @@ func runGrowthMigrationMatrix(t *testing.T, dialect adSlotsTestDialect, upgrade 
 		Tier:     &model.GrowthTierView{Level: 1, Name: "Seedling", MinGrowth: 0, Benefits: ""},
 		NextTier: &model.GrowthTierView{Level: 2, Name: "Builder", MinGrowth: 50, Benefits: "Custom benefit"},
 		Progress: model.GrowthProgress{Current: 5, Span: 50, Remaining: 45, ToNext: 45, Percent: 10},
+		Medals:   []model.GrowthMedalView{},
 	}
 	assert.Equal(t, expectedAfter, growthGet(t, env, afterToken))
 	assert.Equal(t, 1, growthHistory(t, env, afterToken, "?page_size=10").Total)
@@ -1231,4 +1252,155 @@ func runGrowthAdjustments(t *testing.T, dialect adSlotsTestDialect, dsn string) 
 	assert.Equal(t, fmt.Sprint(userID), adSlotsAuditParam(t, audit.Other.Op.Params, "user_id"))
 	assert.Equal(t, "-300", adSlotsAuditParam(t, audit.Other.Op.Params, "delta"))
 	assert.Equal(t, "0", adSlotsAuditParam(t, audit.Other.Op.Params, "growth_after"))
+}
+
+// ---------------------------------------------------------------------------
+// Growth medals: operator-configured badges derived from the growth value, the
+// earned rule at read time, list replacement, validation and the audit trail.
+// ---------------------------------------------------------------------------
+
+func growthGetMedals(t *testing.T, env *growthTestEnv, token string) []growthMedalView {
+	t.Helper()
+	result := adSlotsDecodeSuccess[growthMedalsResponse](t,
+		adSlotsRequest(env.router, http.MethodGet, "/api/growth/medals", token, ""))
+	require.NotNil(t, result.Medals)
+	return result.Medals
+}
+
+func growthPutMedals(t *testing.T, env *growthTestEnv, token, body string) []growthMedalView {
+	t.Helper()
+	result := adSlotsDecodeSuccess[growthMedalsResponse](t,
+		adSlotsRequest(env.router, http.MethodPut, "/api/growth/medals", token, body))
+	require.NotNil(t, result.Medals)
+	return result.Medals
+}
+
+func growthMedalBody(t *testing.T, medals ...map[string]any) string {
+	t.Helper()
+	return scBody(t, map[string]any{"medals": medals})
+}
+
+func TestGrowthMedals(t *testing.T) {
+	for _, dialect := range adSlotsTestDialects() {
+		t.Run(dialect.name, func(t *testing.T) {
+			dsn := os.Getenv(dialect.env)
+			if dialect.env != "" && dsn == "" {
+				t.Skip("set " + dialect.env + " to run the " + dialect.name + " growth medal checks")
+			}
+			runGrowthMedals(t, dialect, dsn)
+		})
+	}
+}
+
+func runGrowthMedals(t *testing.T, dialect adSlotsTestDialect, dsn string) {
+	env := setupGrowthTestEnv(t, dialect.name, dsn)
+	require.NoError(t, model.EnsureGrowthTiers())
+
+	assert.Empty(t, growthGetMedals(t, env, env.rootToken), "a fresh installation has no medals")
+
+	saved := growthPutMedals(t, env, env.rootToken, growthMedalBody(t,
+		map[string]any{"code": "veteran", "name": "老将", "description": "累计 500 成长值", "icon": "🏅", "min_growth": 500, "sort": 30, "enabled": true},
+		map[string]any{"code": "starter", "name": "启程", "description": "", "icon": "🌱", "min_growth": 0, "sort": 10, "enabled": true},
+		map[string]any{"code": "riser", "name": " Rising ", "description": " 累计 100 成长值 ", "icon": "📈", "min_growth": 100, "sort": 20, "enabled": true},
+		map[string]any{"code": "hidden", "name": "未上线", "description": "", "icon": "", "min_growth": 0, "sort": 40, "enabled": false},
+	))
+	require.Len(t, saved, 4)
+	assert.Equal(t, []string{"starter", "riser", "veteran", "hidden"}, []string{saved[0].Code, saved[1].Code, saved[2].Code, saved[3].Code})
+	assert.Equal(t, "Rising", saved[1].Name, "names are trimmed")
+	assert.Equal(t, "riser", saved[1].Code, "codes are lower-cased")
+	assert.Equal(t, "累计 100 成长值", saved[1].Description, "descriptions are trimmed")
+
+	// A user with no growth has earned the zero threshold medal only; the
+	// disabled medal is not offered and the count matches.
+	userID, token := growthNewUser(t, "gmedal")
+	view := growthGet(t, env, token)
+	require.Len(t, view.Medals, 3, "disabled medals are hidden from the caller")
+	assert.Equal(t, []string{"starter", "riser", "veteran"}, []string{view.Medals[0].Code, view.Medals[1].Code, view.Medals[2].Code})
+	assert.True(t, view.Medals[0].Earned)
+	assert.False(t, view.Medals[1].Earned)
+	assert.False(t, view.Medals[2].Earned)
+	assert.Equal(t, 1, view.EarnedMedals)
+
+	// Growth from a top-up crosses the second threshold; the third needs more.
+	growthSeedTopUp(t, userID, 120.00, common.TopUpStatusSuccess, 900)
+	view = growthGet(t, env, token)
+	assert.True(t, view.Medals[1].Earned)
+	assert.False(t, view.Medals[2].Earned)
+	assert.Equal(t, 2, view.EarnedMedals)
+
+	// Dropping below the threshold through an adjustment removes the medal
+	// again: awards are derived, never stored.
+	growthPostAdjust(t, env, env.rootToken, scBody(t, map[string]any{"user_id": userID, "delta": -100, "reason": "test"}))
+	view = growthGet(t, env, token)
+	assert.False(t, view.Medals[1].Earned)
+	assert.Equal(t, 1, view.EarnedMedals)
+
+	invalid := []struct {
+		name    string
+		body    string
+		message string
+	}{
+		{"malformed json", `{"medals":`, "Invalid growth medals payload"},
+		{"null body", `null`, "Invalid growth medals payload"},
+		{"wrong medals type", `{"medals":"bad"}`, "Invalid growth medals payload"},
+		{"too many medals", growthMedalBody(t, tooManyMedals()...), "medals must contain at most 50 entries"},
+		{"blank code", growthMedalBody(t, map[string]any{"code": "  ", "name": "A", "min_growth": 0}), "code at index 1 must be 1 to 32 characters"},
+		{"leading hyphen code", growthMedalBody(t, map[string]any{"code": "-bad", "name": "A", "min_growth": 0}), "code at index 1 must be a lower-case slug"},
+		{"bad code characters", growthMedalBody(t, map[string]any{"code": "star ter", "name": "A", "min_growth": 0}), "code at index 1 must be a lower-case slug"},
+		{"duplicate code", growthMedalBody(t,
+			map[string]any{"code": "dup", "name": "A", "min_growth": 0},
+			map[string]any{"code": "DUP", "name": "B", "min_growth": 10},
+		), "code at index 2 is duplicated"},
+		{"blank name", growthMedalBody(t, map[string]any{"code": "a", "name": "  ", "min_growth": 0}), "medal name at index 1 must be 1 to 50 characters"},
+		{"long name", growthMedalBody(t, map[string]any{"code": "a", "name": strings.Repeat("名", model.GrowthMaxMedalNameRunes+1), "min_growth": 0}), "medal name at index 1 must be 1 to 50 characters"},
+		{"long description", growthMedalBody(t, map[string]any{"code": "a", "name": "A", "description": strings.Repeat("d", model.GrowthMaxMedalDescRunes+1), "min_growth": 0}), "description at index 1 must not exceed 200 characters"},
+		{"long icon", growthMedalBody(t, map[string]any{"code": "a", "name": "A", "icon": strings.Repeat("i", model.GrowthMaxMedalIconRunes+1), "min_growth": 0}), "icon at index 1 must not exceed 16 characters"},
+		{"negative threshold", growthMedalBody(t, map[string]any{"code": "a", "name": "A", "min_growth": -1}), "medal min_growth at index 1 must be between 0 and 1000000000000"},
+		{"threshold too big", growthMedalBody(t, map[string]any{"code": "a", "name": "A", "min_growth": model.GrowthMaxMinGrowth + 1}), "medal min_growth at index 1 must be between 0 and 1000000000000"},
+		{"negative sort", growthMedalBody(t, map[string]any{"code": "a", "name": "A", "min_growth": 0, "sort": -1}), "medal sort at index 1 must be between 0 and 10000"},
+		{"sort too big", growthMedalBody(t, map[string]any{"code": "a", "name": "A", "min_growth": 0, "sort": model.GrowthMaxMedalSort + 1}), "medal sort at index 1 must be between 0 and 10000"},
+	}
+	for _, tc := range invalid {
+		t.Run("invalid "+tc.name, func(t *testing.T) {
+			adSlotsExpectError(t, adSlotsRequest(env.router, http.MethodPut, "/api/growth/medals", env.rootToken, tc.body),
+				http.StatusBadRequest, tc.message)
+		})
+	}
+	assert.Len(t, growthGetMedals(t, env, env.rootToken), 4, "rejected payloads must not change the stored medals")
+
+	// Replacing the list drops removed codes and can add them back.
+	trimmed := growthPutMedals(t, env, env.rootToken, growthMedalBody(t,
+		map[string]any{"code": "starter", "name": "启程", "min_growth": 0, "sort": 10, "enabled": true},
+	))
+	require.Len(t, trimmed, 1)
+	readded := growthPutMedals(t, env, env.rootToken, growthMedalBody(t,
+		map[string]any{"code": "starter", "name": "启程", "min_growth": 0, "sort": 10, "enabled": true},
+		map[string]any{"code": "riser", "name": "Rising", "min_growth": 100, "sort": 20, "enabled": true},
+	))
+	assert.Equal(t, []string{"starter", "riser"}, []string{readded[0].Code, readded[1].Code})
+
+	// The audit carries the codes only, never names or descriptions.
+	audits := growthAudits(t, "growth.medals.update")
+	require.Len(t, audits, 3)
+	audit := audits[len(audits)-1]
+	require.NotNil(t, audit.Other.Op)
+	assert.Equal(t, "growth.medals.update", audit.Other.Op.Action)
+	assert.Equal(t, "2", adSlotsAuditParam(t, audit.Other.Op.Params, "count"))
+	rawAudit, err := common.Marshal(audit.Other)
+	require.NoError(t, err)
+	assert.Contains(t, string(rawAudit), "starter")
+	assert.NotContains(t, string(rawAudit), "启程")
+	assert.NotContains(t, string(rawAudit), "Rising")
+}
+
+// tooManyMedals builds one more medal than the list allows, each with a unique
+// code so the count bound is what fails.
+func tooManyMedals() []map[string]any {
+	medals := make([]map[string]any, 0, model.GrowthMaxMedals+1)
+	for i := range model.GrowthMaxMedals + 1 {
+		medals = append(medals, map[string]any{
+			"code": fmt.Sprintf("m%d", i), "name": fmt.Sprintf("Medal %d", i), "min_growth": i, "sort": i,
+		})
+	}
+	return medals
 }

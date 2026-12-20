@@ -253,6 +253,8 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"GET /api/growth/tiers":                              accessTokenScopeRule("wallet:read"),
 	"PUT /api/growth/tiers":                              accessTokenScopeRule("option:write"),
 	"POST /api/growth/adjust":                            accessTokenScopeRule("option:write"),
+	"GET /api/growth/medals":                             accessTokenScopeRule("option:read"),
+	"PUT /api/growth/medals":                             accessTokenScopeRule("option:write"),
 	"GET /api/admin/direct-ip/config":                    accessTokenScopeRule("option:read"),
 	"PUT /api/admin/direct-ip/config":                    accessTokenScopeRule("option:write"),
 	"GET /api/admin/direct-ip/applications":              accessTokenScopeRule("option:read"),

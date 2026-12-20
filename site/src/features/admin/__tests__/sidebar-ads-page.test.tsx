@@ -134,7 +134,7 @@ afterEach(() => {
 
 describe('ops sidebar ads page', () => {
   it('loads the saved configuration into slot inputs, expiry inputs and rentable switches', async () => {
-    const future = Math.floor(Date.parse('2026-12-20T10:00:00+08:00') / 1000)
+    const future = Math.floor(Date.parse('2031-12-20T10:00:00+08:00') / 1000)
     saved = {
       ...emptyAds(),
       images: [
@@ -154,7 +154,7 @@ describe('ops sidebar ads page', () => {
     expect((within(imageGroup(1)).getByLabelText(form.url) as HTMLInputElement).value).toBe('/models')
     expect(
       (within(imageGroup(1)).getByLabelText(form.expiresAt) as HTMLInputElement).value,
-    ).toMatch(/^2026-12-20T10:00(:00)?$/)
+    ).toMatch(/^2031-12-20T10:00(:00)?$/)
     expect((within(textGroup(1)).getByLabelText(form.text) as HTMLInputElement).value).toBe('已保存文案')
     expect(
       screen.getByRole('switch', { name: form.rentableLabel(page.slot.image(1)) }).getAttribute(
@@ -257,7 +257,7 @@ describe('ops sidebar ads page', () => {
       target: { value: ' https://example.com/promo ' },
     })
     fireEvent.change(within(imageGroup(1)).getByLabelText(form.expiresAt), {
-      target: { value: '2026-12-20T10:00:00' },
+      target: { value: '2031-12-20T10:00:00' },
     })
     fireEvent.change(within(textGroup(1)).getByLabelText(form.text), {
       target: { value: ' 限时优惠 ' },
@@ -281,7 +281,7 @@ describe('ops sidebar ads page', () => {
             { text: '', url: '' },
           ],
           manual_expires: {
-            image_1: Math.floor(Date.parse('2026-12-20T10:00:00+08:00') / 1000),
+            image_1: Math.floor(Date.parse('2031-12-20T10:00:00+08:00') / 1000),
           },
           rentable: ['image_2'],
         },
