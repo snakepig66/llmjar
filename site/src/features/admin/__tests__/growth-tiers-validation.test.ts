@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 
 import { copy } from '@/copy'
 import {
+  GROWTH_MAX_FREE_WINDOW_HOURS,
+  GROWTH_MAX_FREE_WINDOW_MODELS,
   GROWTH_MAX_ADJUSTMENT,
   GROWTH_MAX_ADJUST_REASON_RUNES,
   GROWTH_MAX_MIN_GROWTH,
@@ -10,6 +12,9 @@ import {
 } from '@/features/growth/types'
 
 import {
+  growthFreeWindowFormFromConfig,
+  growthFreeWindowSignature,
+  parseFreeWindowModels,
   growthMedalsFormFromRows,
   growthMedalsSignature,
   growthTiersFormFromTiers,
@@ -17,6 +22,7 @@ import {
   newGrowthMedalRow,
   newGrowthTierRow,
   validateGrowthAdjustForm,
+  validateGrowthFreeWindowForm,
   validateGrowthMedalsForm,
   validateGrowthTiersForm,
   type GrowthAdjustForm,
@@ -422,5 +428,102 @@ describe('growth medal form validation', () => {
     expect(next.sort).toBe('50')
     expect(next.enabled).toBe(true)
     expect(next.code).toBe('')
+  })
+})
+
+describe('free window configuration form', () => {
+  const windowCopy = copy.pages.adminGrowth.freeWindow
+  const config = {
+    enabled: true,
+    hours: 5,
+    min_tier_level: 0,
+    models: ['gpt-4o-mini', 'deepseek-chat'],
+  }
+
+  it('maps the stored configuration into the editable form', () => {
+    expect(growthFreeWindowFormFromConfig(config)).toEqual({
+      enabled: true,
+      hours: '5',
+      minTier: '0',
+      models: 'gpt-4o-mini\ndeepseek-chat',
+    })
+    expect(growthFreeWindowSignature(config)).toBe(
+      growthFreeWindowSignature({ ...config, models: [...config.models] }),
+    )
+    expect(growthFreeWindowSignature(config)).not.toBe(
+      growthFreeWindowSignature({ ...config, hours: 6 }),
+    )
+  })
+
+  it('splits, trims and de-duplicates the model list', () => {
+    expect(parseFreeWindowModels(' a \n b , a ，c、\n\n')).toEqual(['a', 'b', 'c'])
+    expect(parseFreeWindowModels('')).toEqual([])
+    expect(
+      parseFreeWindowModels(Array.from({ length: 120 }, (_, i) => `m${i}`).join('\n')),
+    ).toHaveLength(GROWTH_MAX_FREE_WINDOW_MODELS)
+  })
+
+  it('accepts a valid configuration and normalizes the model list', () => {
+    const result = validateGrowthFreeWindowForm({
+      enabled: true,
+      hours: '8',
+      minTier: '2',
+      models: 'gpt-4o-mini\n gpt-4o-mini \ndeepseek-chat',
+    })
+    expect(result.errors).toEqual({})
+    expect(result.payload).toEqual({
+      enabled: true,
+      hours: 8,
+      min_tier_level: 2,
+      models: ['gpt-4o-mini', 'deepseek-chat'],
+    })
+  })
+
+  it('rejects out-of-range hours and tiers', () => {
+    for (const hours of ['0', String(GROWTH_MAX_FREE_WINDOW_HOURS + 1), '1.5', 'abc', '']) {
+      const result = validateGrowthFreeWindowForm({
+        enabled: false,
+        hours,
+        minTier: '0',
+        models: 'm',
+      })
+      expect(result.payload).toBeNull()
+      expect(result.errors.hours).toBe(windowCopy.validation.hours)
+    }
+    for (const minTier of ['-1', '100', 'x', '']) {
+      const result = validateGrowthFreeWindowForm({
+        enabled: false,
+        hours: '5',
+        minTier,
+        models: 'm',
+      })
+      expect(result.payload).toBeNull()
+      expect(result.errors.minTier).toBe(windowCopy.validation.minTier)
+    }
+  })
+
+  it('requires models only while the window is enabled', () => {
+    const enabledEmpty = validateGrowthFreeWindowForm({
+      enabled: true,
+      hours: '5',
+      minTier: '0',
+      models: '  \n ',
+    })
+    expect(enabledEmpty.payload).toBeNull()
+    expect(enabledEmpty.errors.models).toBe(windowCopy.validation.modelsRequired)
+
+    const disabledEmpty = validateGrowthFreeWindowForm({
+      enabled: false,
+      hours: '5',
+      minTier: '0',
+      models: '',
+    })
+    expect(disabledEmpty.errors).toEqual({})
+    expect(disabledEmpty.payload).toEqual({
+      enabled: false,
+      hours: 5,
+      min_tier_level: 0,
+      models: [],
+    })
   })
 })

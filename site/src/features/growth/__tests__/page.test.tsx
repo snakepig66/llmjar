@@ -37,6 +37,7 @@ const overview = page.overview
 const records = page.records
 const adjustmentsCopy = page.adjustments
 const medalsCopy = page.medals
+const windowCopy = page.freeWindow
 const errors = page.errors
 const consoleShared = copy.pages.consoleShared
 
@@ -121,6 +122,43 @@ let adjustments: RawAdjustmentItem[] = []
 let adjustmentsError = false
 let recorded: RecordedRequest[] = []
 
+interface RawFreeWindowState {
+  enabled: boolean
+  hours: number
+  min_tier_level: number
+  models: string[]
+  eligible: boolean
+  active: boolean
+  can_start: boolean
+  week_key: string
+  starts_at: number
+  expires_at: number
+  remaining_seconds: number
+}
+
+function makeFreeWindow(
+  overrides: Partial<RawFreeWindowState> = {},
+): RawFreeWindowState {
+  return {
+    enabled: true,
+    hours: 5,
+    min_tier_level: 0,
+    models: ['gpt-4o-mini', 'deepseek-chat'],
+    eligible: true,
+    active: false,
+    can_start: true,
+    week_key: '2026-W51',
+    starts_at: 0,
+    expires_at: 0,
+    remaining_seconds: 0,
+    ...overrides,
+  }
+}
+
+let freeWindow: RawFreeWindowState = makeFreeWindow()
+let freeWindowError = false
+let freeWindowStarts = 0
+
 const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
   const url = String(input)
   const parsed = new URL(url, 'http://localhost')
@@ -129,6 +167,25 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
     pathname: parsed.pathname,
     query: Object.fromEntries(parsed.searchParams.entries()),
   })
+
+  if (parsed.pathname === '/api/user/free-window') {
+    if (freeWindowError) {
+      return jsonResponse({ success: false, message: 'Failed to load free window' }, 500)
+    }
+    return jsonResponse({ success: true, data: freeWindow })
+  }
+
+  if (parsed.pathname === '/api/user/free-window/start') {
+    freeWindowStarts += 1
+    freeWindow = makeFreeWindow({
+      active: true,
+      can_start: false,
+      starts_at: 1766200000,
+      expires_at: 1766200000 + freeWindow.hours * 3600,
+      remaining_seconds: freeWindow.hours * 3600,
+    })
+    return jsonResponse({ success: true, data: freeWindow })
+  }
 
   if (parsed.pathname === '/api/growth/tiers') {
     if (tiersError) {
@@ -231,6 +288,9 @@ beforeEach(() => {
   historyError = false
   adjustments = defaultAdjustments
   adjustmentsError = false
+  freeWindow = makeFreeWindow()
+  freeWindowError = false
+  freeWindowStarts = 0
   recorded = []
   fetchMock.mockClear()
   vi.stubGlobal('fetch', fetchMock)
@@ -484,6 +544,91 @@ describe('growth & benefits page', () => {
     await within(ladderSection).findAllByText('Lv.1')
     await within(historySection).findByText('T202612190002')
     await within(adjustmentSection).findByText('活动补发')
+  })
+
+  it('shows the weekly free-model window and starts it', async () => {
+    renderPage()
+    await waitForOverview()
+
+    const windowSection = sectionOf(windowCopy.title)
+    await within(windowSection).findByText(windowCopy.idleTitle)
+    expect(
+      within(windowSection).getByText(windowCopy.idleReason(5, 2)),
+    ).toBeTruthy()
+    expect(within(windowSection).getByText('gpt-4o-mini')).toBeTruthy()
+    expect(within(windowSection).getByText('deepseek-chat')).toBeTruthy()
+    expect(within(windowSection).getByText(windowCopy.modelsHint)).toBeTruthy()
+    expect(within(windowSection).getByText(windowCopy.notice)).toBeTruthy()
+
+    fireEvent.click(
+      within(windowSection).getByRole('button', { name: windowCopy.start }),
+    )
+
+    await within(windowSection).findByText(windowCopy.activeTitle)
+    expect(freeWindowStarts).toBe(1)
+    expect(
+      within(windowSection).getByText(
+        windowCopy.activeReason(windowCopy.durationHours(5)),
+      ),
+    ).toBeTruthy()
+    expect(within(windowSection).getByText(windowCopy.activeNext)).toBeTruthy()
+    expect(
+      within(windowSection).getByText(
+        windowCopy.startedAt(formatDateTime(1766200000)),
+      ),
+    ).toBeTruthy()
+    expect(
+      within(windowSection).queryByRole('button', { name: windowCopy.start }),
+    ).toBeNull()
+  })
+
+  it('explains why the window cannot be opened', async () => {
+    freeWindow = makeFreeWindow({ enabled: false })
+    renderPage()
+    await waitForOverview()
+
+    let windowSection = sectionOf(windowCopy.title)
+    await within(windowSection).findByText(windowCopy.disabledTitle)
+    expect(within(windowSection).getByText(windowCopy.disabledReason)).toBeTruthy()
+
+    cleanup()
+    freeWindow = makeFreeWindow({ eligible: false, can_start: false, min_tier_level: 2 })
+    freeWindowError = false
+    renderPage()
+    await waitForOverview()
+
+    windowSection = sectionOf(windowCopy.title)
+    await within(windowSection).findByText(windowCopy.lockedTitle)
+    expect(within(windowSection).getByText(windowCopy.lockedReason(2))).toBeTruthy()
+    expect(
+      within(windowSection).queryByRole('button', { name: windowCopy.start }),
+    ).toBeNull()
+
+    cleanup()
+    freeWindow = makeFreeWindow({ can_start: false })
+    renderPage()
+    await waitForOverview()
+
+    windowSection = sectionOf(windowCopy.title)
+    await within(windowSection).findByText(windowCopy.usedTitle)
+    expect(within(windowSection).getByText(windowCopy.usedReason)).toBeTruthy()
+    expect(
+      within(windowSection).queryByRole('button', { name: windowCopy.start }),
+    ).toBeNull()
+  })
+
+  it('falls back to a translated error when the window fails to load', async () => {
+    freeWindowError = true
+    renderPage()
+    await waitForOverview()
+
+    const windowSection = sectionOf(windowCopy.title)
+    await within(windowSection).findByText(errors.loadFreeWindow)
+    expect(
+      within(windowSection).getByRole('button', {
+        name: consoleShared.retry,
+      }),
+    ).toBeTruthy()
   })
 
   it('requests the next history page and renders the records returned for it', async () => {

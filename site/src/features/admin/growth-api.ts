@@ -21,6 +21,7 @@ import { api } from '@/lib/api'
 import { runeLength } from '@/features/direct-ip/validation'
 import {
   GROWTH_QUERY_PREFIX,
+  normalizeFreeWindowConfig,
   normalizeGrowthAdjustmentResult,
   normalizeTierList,
 } from '@/features/growth/api'
@@ -34,11 +35,14 @@ import {
   GROWTH_MAX_MEDAL_ICON_RUNES,
   GROWTH_MAX_MEDAL_NAME_RUNES,
   GROWTH_MAX_MEDAL_SORT,
+  GROWTH_MAX_FREE_WINDOW_HOURS,
+  GROWTH_MAX_FREE_WINDOW_MODELS,
   GROWTH_MAX_MEDALS,
   GROWTH_MAX_MIN_GROWTH,
   GROWTH_MAX_NAME_RUNES,
   GROWTH_MAX_TIERS,
   GROWTH_MIN_LEVEL,
+  type FreeWindowConfig,
   type GrowthAdjustmentPayload,
   type GrowthAdjustmentResult,
   type GrowthMedalConfig,
@@ -502,4 +506,137 @@ export async function saveAdminGrowthMedals(
   payload: GrowthMedalsPayload,
 ): Promise<GrowthMedalConfig[]> {
   return normalizeMedalConfigList(await api.put('/growth/medals', payload))
+}
+
+const freeWindowCopy = copy.pages.adminGrowth.freeWindow
+
+export interface GrowthFreeWindowForm {
+  enabled: boolean
+  hours: string
+  minTier: string
+  /** 每行一个模型；保存时去空白、去空行、去重。 */
+  models: string
+}
+
+export type GrowthFreeWindowField = keyof GrowthFreeWindowForm
+
+export type GrowthFreeWindowErrors = Partial<Record<GrowthFreeWindowField, string>>
+
+export interface GrowthFreeWindowValidation {
+  payload: FreeWindowConfig | null
+  errors: GrowthFreeWindowErrors
+}
+
+/** 后端配置 -> 可编辑表单；数字字段以字符串编辑，保存时严格解析。 */
+export function growthFreeWindowFormFromConfig(
+  config: FreeWindowConfig,
+): GrowthFreeWindowForm {
+  return {
+    enabled: config.enabled,
+    hours: String(config.hours),
+    minTier: String(config.min_tier_level),
+    models: config.models.join('\n'),
+  }
+}
+
+/** 只用于判断服务端配置是否变化；任一字段变化都重置表单基线。 */
+export function growthFreeWindowSignature(config: FreeWindowConfig): string {
+  return JSON.stringify([
+    config.enabled,
+    config.hours,
+    config.min_tier_level,
+    config.models,
+  ])
+}
+
+/** 把多行/多逗号分隔的输入拆成去重后的模型清单（保序，最多 100 个）。 */
+export function parseFreeWindowModels(raw: string): string[] {
+  const models: string[] = []
+  const seen = new Set<string>()
+  for (const item of raw.split(/[\n,，、]/)) {
+    const name = item.trim()
+    if (name === '' || seen.has(name)) continue
+    seen.add(name)
+    models.push(name)
+    if (models.length >= GROWTH_MAX_FREE_WINDOW_MODELS) break
+  }
+  return models
+}
+
+/** 校验与后端一致：时长 1..168、等级 0..99、开启时至少一个模型、最多 100 个。 */
+export function validateGrowthFreeWindowForm(
+  form: GrowthFreeWindowForm,
+): GrowthFreeWindowValidation {
+  const errors: GrowthFreeWindowErrors = {}
+
+  const hoursText = form.hours.trim()
+  let hours: number | null = null
+  if (!INTEGER_RE.test(hoursText)) {
+    errors.hours = freeWindowCopy.validation.hours
+  } else {
+    const parsed = Number(hoursText)
+    if (
+      !Number.isSafeInteger(parsed) ||
+      parsed < 1 ||
+      parsed > GROWTH_MAX_FREE_WINDOW_HOURS
+    ) {
+      errors.hours = freeWindowCopy.validation.hours
+    } else {
+      hours = parsed
+    }
+  }
+
+  const minTierText = form.minTier.trim()
+  let minTier: number | null = null
+  if (!INTEGER_RE.test(minTierText)) {
+    errors.minTier = freeWindowCopy.validation.minTier
+  } else {
+    const parsed = Number(minTierText)
+    if (!Number.isSafeInteger(parsed) || parsed < 0 || parsed > GROWTH_MAX_LEVEL) {
+      errors.minTier = freeWindowCopy.validation.minTier
+    } else {
+      minTier = parsed
+    }
+  }
+
+  const models = parseFreeWindowModels(form.models)
+  if (form.enabled && models.length === 0) {
+    errors.models = freeWindowCopy.validation.modelsRequired
+  } else if (models.length > GROWTH_MAX_FREE_WINDOW_MODELS) {
+    errors.models = freeWindowCopy.validation.tooManyModels
+  }
+
+  if (hours === null || minTier === null || Object.keys(errors).length > 0) {
+    return { payload: null, errors }
+  }
+  return {
+    payload: {
+      enabled: form.enabled,
+      hours,
+      min_tier_level: minTier,
+      models,
+    },
+    errors,
+  }
+}
+
+/** GET /api/growth/free-window：运营配置（option:read）。 */
+export const growthFreeWindowQuery = () =>
+  queryOptions({
+    queryKey: [...GROWTH_QUERY_PREFIX, 'admin', 'free-window'],
+    queryFn: async (): Promise<FreeWindowConfig> =>
+      normalizeFreeWindowConfig(await api.get('/growth/free-window')),
+    staleTime: 10_000,
+  })
+
+/** PUT /api/growth/free-window：保存配置，返回保存后的完整配置。 */
+export async function saveAdminGrowthFreeWindow(
+  payload: FreeWindowConfig,
+): Promise<FreeWindowConfig> {
+  return normalizeFreeWindowConfig(await api.put('/growth/free-window', payload))
+}
+
+/** POST /api/growth/free-window/reset：清除某个用户本周的窗口。 */
+export async function resetAdminGrowthFreeWindow(userId: number): Promise<void> {
+  await api.post('/growth/free-window/reset', { user_id: userId })
 }

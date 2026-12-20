@@ -8,6 +8,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/logger"
+	"github.com/QuantumNous/new-api/marketplace"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
@@ -205,6 +206,7 @@ func ModelPriceHelper(c *gin.Context, info *relaycommon.RelayInfo, promptTokens 
 	if common.DebugEnabled {
 		logger.LogDebug(c, "model_price_helper result: %s", priceData.ToSetting())
 	}
+	priceData = applyFreeWindowGrant(c, info, priceData)
 	info.PriceData = priceData
 	return priceData, nil
 }
@@ -275,7 +277,42 @@ func ModelPriceHelperPerCall(c *gin.Context, info *relaycommon.RelayInfo) (hostt
 		Quota:          quota,
 		GroupRatioInfo: groupRatioInfo,
 	}
-	return priceData, nil
+	return applyFreeWindowGrant(c, info, priceData), nil
+}
+
+// applyFreeWindowGrant makes a platform relay free while the caller's weekly
+// free-model window is open. The window reuses the existing free-model path
+// (zero ratios, nothing pre-consumed), so settlement charges nothing without
+// new arithmetic. Marketplace relays are excluded: the seller is still owed,
+// and subsidising that needs its own ledger entry. Tiered-expression pricing is
+// excluded too, because its snapshot does not read these ratios.
+func applyFreeWindowGrant(c *gin.Context, info *relaycommon.RelayInfo, priceData hosttypes.PriceData) hosttypes.PriceData {
+	if priceData.FreeModel || info == nil || info.UserId <= 0 {
+		return priceData
+	}
+	if info.TieredBillingSnapshot != nil || marketplace.IsRelayRequest(c) {
+		return priceData
+	}
+	if !model.FreeWindowCovers(int64(info.UserId), info.OriginModelName, common.GetTimestamp()) {
+		return priceData
+	}
+	priceData.FreeModel = true
+	priceData.ModelRatio = 0
+	priceData.CompletionRatio = 0
+	priceData.ModelPrice = 0
+	priceData.CacheRatio = 0
+	priceData.CacheCreationRatio = 0
+	priceData.CacheCreation5mRatio = 0
+	priceData.CacheCreation1hRatio = 0
+	priceData.CacheCreation12hRatio = 0
+	priceData.ImageRatio = 0
+	priceData.AudioRatio = 0
+	priceData.AudioCompletionRatio = 0
+	priceData.Quota = 0
+	priceData.QuotaToPreConsume = 0
+	info.ImageQuotaBeforeGroup = 0
+	logger.LogInfo(c, common.LogText("model %s is served by the free window of user %d", info.OriginModelName, info.UserId))
+	return priceData
 }
 
 func HasModelBillingConfig(modelName string) bool {

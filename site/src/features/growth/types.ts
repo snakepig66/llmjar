@@ -23,6 +23,10 @@ export const GROWTH_MAX_MEDAL_NAME_RUNES = 50
 export const GROWTH_MAX_MEDAL_DESC_RUNES = 200
 export const GROWTH_MAX_MEDAL_ICON_RUNES = 16
 export const GROWTH_MAX_MEDAL_SORT = 10000
+/** 窗口时长上限（一周 168 小时），与 model.FreeWindowMaxHours 一致。 */
+export const GROWTH_MAX_FREE_WINDOW_HOURS = 168
+/** 免费模型清单条数上限，与 model.FreeWindowMaxModels 一致。 */
+export const GROWTH_MAX_FREE_WINDOW_MODELS = 100
 
 export interface GrowthTier {
   level: number
@@ -130,4 +134,35 @@ export interface GrowthAdjustmentResult {
   growth: number
   delta: number
   ref: string
+}
+
+/**
+ * 每周免费模型窗口的配置（GET/PUT /api/growth/free-window）。
+ *
+ * 窗口是时间区间而不是小时额度：开启后连续 `hours` 小时内，`models` 里的模型
+ * 不扣额度，到期自动结束；每周（北京时间 ISO 周）只能开启一次，不累计、不结转。
+ */
+export interface FreeWindowConfig {
+  enabled: boolean
+  hours: number
+  min_tier_level: number
+  models: string[]
+}
+
+/** 用户端的窗口状态（GET/POST /api/user/free-window[/start]）。 */
+export interface FreeWindowState extends FreeWindowConfig {
+  /** 当前成长等级是否达到 min_tier_level。 */
+  eligible: boolean
+  /** 当前时刻窗口是否仍在进行中。 */
+  active: boolean
+  /** 本周是否还能开启（功能已开放、等级达标、本周尚未开启）。 */
+  can_start: boolean
+  /** 已开启窗口所属的 ISO 周，例如 2026-W52；未开启时是当前周。 */
+  week_key: string
+  /** 窗口开始时间（Unix 秒）；未开启时为 0。 */
+  starts_at: number
+  /** 窗口结束时间（Unix 秒）；未开启时为 0。 */
+  expires_at: number
+  /** 窗口剩余秒数；未开启或已结束时为 0。 */
+  remaining_seconds: number
 }

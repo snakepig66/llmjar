@@ -359,6 +359,7 @@ func migrateDB() error {
 		&GrowthTier{},
 		&GrowthAdjustment{},
 		&GrowthMedal{},
+		&FreeWindow{},
 		&Application{},
 		&IPBan{},
 		&IPBanSlot{},

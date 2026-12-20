@@ -26,6 +26,9 @@ import { centsFromRaw } from '@/features/direct-ip/money'
 import {
   GROWTH_ADJUSTMENT_PAGE_SIZE,
   GROWTH_HISTORY_PAGE_SIZE,
+  GROWTH_MAX_FREE_WINDOW_MODELS,
+  type FreeWindowConfig,
+  type FreeWindowState,
   type GrowthAdjustmentItem,
   type GrowthAdjustmentPage,
   type GrowthAdjustmentResult,
@@ -261,4 +264,65 @@ export function normalizeGrowthAdjustmentResult(
     delta: int(row.delta),
     ref: text(row.ref),
   }
+}
+
+/** 模型清单做与后端一致的防御性归一化：去空白、去空串、去重、限量。 */
+export function normalizeFreeWindowModels(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return []
+  const models: string[] = []
+  const seen = new Set<string>()
+  for (const item of raw) {
+    const name = text(item).trim()
+    if (name === '' || seen.has(name)) continue
+    seen.add(name)
+    models.push(name)
+    if (models.length >= GROWTH_MAX_FREE_WINDOW_MODELS) break
+  }
+  return models
+}
+
+export function normalizeFreeWindowConfig(raw: unknown): FreeWindowConfig {
+  const row = record(raw)
+  return {
+    enabled: row.enabled === true,
+    hours: nonNegativeInt(row.hours, 0),
+    min_tier_level: nonNegativeInt(row.min_tier_level, 0),
+    models: normalizeFreeWindowModels(row.models),
+  }
+}
+
+export function normalizeFreeWindowState(raw: unknown): FreeWindowState {
+  const row = record(raw)
+  const config = normalizeFreeWindowConfig(row)
+  const startsAt = nonNegativeInt(row.starts_at, 0)
+  const expiresAt = nonNegativeInt(row.expires_at, 0)
+  return {
+    ...config,
+    eligible: row.eligible === true,
+    active: row.active === true,
+    can_start: row.can_start === true,
+    week_key: text(row.week_key),
+    starts_at: startsAt,
+    expires_at: expiresAt,
+    remaining_seconds: nonNegativeInt(row.remaining_seconds, 0),
+  }
+}
+
+/**
+ * GET /api/user/free-window：当前周的窗口状态。
+ *
+ * 窗口进行中时 remaining_seconds 是快照值，页面按加载时刻展示；需要精确剩余
+ * 时间时重新拉取即可。
+ */
+export const freeWindowQuery = () =>
+  queryOptions({
+    queryKey: [...GROWTH_QUERY_PREFIX, 'user', 'free-window'],
+    queryFn: async (): Promise<FreeWindowState> =>
+      normalizeFreeWindowState(await api.get('/user/free-window')),
+    staleTime: 10_000,
+  })
+
+/** POST /api/user/free-window/start：开启本周窗口，返回开启后的状态。 */
+export async function startFreeWindow(): Promise<FreeWindowState> {
+  return normalizeFreeWindowState(await api.post('/user/free-window/start', {}))
 }

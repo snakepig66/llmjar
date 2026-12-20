@@ -354,16 +354,21 @@ func TestApplicationAccessTokenScopes(t *testing.T) {
 
 func TestGrowthAccessTokenScopes(t *testing.T) {
 	expected := map[string]string{
-		"GET /api/growth/tiers":            "wallet:read",
-		"PUT /api/growth/tiers":            "option:write",
-		"GET /api/user/growth":             "wallet:read",
-		"GET /api/user/growth/history":     "wallet:read",
-		"GET /api/user/growth/adjustments": "wallet:read",
-		"GET /api/growth/review-config":    "option:read",
-		"PUT /api/growth/review-config":    "option:write",
-		"POST /api/growth/adjust":          "option:write",
-		"GET /api/growth/medals":           "option:read",
-		"PUT /api/growth/medals":           "option:write",
+		"GET /api/growth/tiers":              "wallet:read",
+		"PUT /api/growth/tiers":              "option:write",
+		"GET /api/user/growth":               "wallet:read",
+		"GET /api/user/growth/history":       "wallet:read",
+		"GET /api/user/growth/adjustments":   "wallet:read",
+		"GET /api/growth/review-config":      "option:read",
+		"PUT /api/growth/review-config":      "option:write",
+		"POST /api/growth/adjust":            "option:write",
+		"GET /api/growth/medals":             "option:read",
+		"PUT /api/growth/medals":             "option:write",
+		"GET /api/user/free-window":          "wallet:read",
+		"POST /api/user/free-window/start":   "wallet:write",
+		"GET /api/growth/free-window":        "option:read",
+		"PUT /api/growth/free-window":        "option:write",
+		"POST /api/growth/free-window/reset": "option:write",
 	}
 	for key, scope := range expected {
 		rule, ok := middleware.AccessTokenRouteRule(key)

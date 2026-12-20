@@ -239,6 +239,10 @@ func SetApiRouter(router *gin.Engine) {
 				selfRoute.GET("/growth", controller.GetUserGrowth)
 				selfRoute.GET("/growth/history", controller.GetUserGrowthHistory)
 				selfRoute.GET("/growth/adjustments", controller.GetUserGrowthAdjustments)
+				// Weekly free-model window: the caller reads their own state and
+				// opens the window; the operator configuration is under /growth.
+				selfRoute.GET("/free-window", controller.GetFreeWindow)
+				selfRoute.POST("/free-window/start", controller.StartFreeWindow)
 
 				// Custom OAuth bindings
 				selfRoute.GET("/oauth/bindings", controller.GetUserOAuthBindings)
@@ -442,6 +446,11 @@ func SetApiRouter(router *gin.Engine) {
 			// as a whole, the caller reads them inside /api/user/growth.
 			growthRoute.GET("/medals", controller.GetGrowthMedals)
 			growthRoute.PUT("/medals", controller.UpdateGrowthMedals)
+			// Free-model window configuration and the support reset. The caller
+			// endpoints are registered under /api/user above.
+			growthRoute.GET("/free-window", controller.GetFreeWindowConfig)
+			growthRoute.PUT("/free-window", controller.UpdateFreeWindowConfig)
+			growthRoute.POST("/free-window/reset", controller.ResetFreeWindow)
 		}
 		apiRouter.GET("/growth/tiers", middleware.UserAuth(), controller.GetGrowthTiers)
 		// Channel review removal: operator config (root only), the signed-in

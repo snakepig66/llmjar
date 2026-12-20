@@ -4,10 +4,13 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/i18n"
+	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/dto"
@@ -18,9 +21,12 @@ import (
 	"github.com/QuantumNous/new-api/setting/model_setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
+	hosttypes "github.com/QuantumNous/new-api/types"
 	"github.com/gin-gonic/gin"
+	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 func TestModelPriceHelperTieredUsesPreloadedRequestInput(t *testing.T) {
@@ -802,3 +808,86 @@ func (s *priceTestReservation) GetPreConsumedQuota() int { return s.held }
 func (s *priceTestReservation) Reserve(quota int) error  { s.held = max(s.held, quota); return nil }
 
 func (s *priceTestReservation) ReserveBeforeSubmit(quota int) error { return s.Reserve(quota) }
+
+// TestApplyFreeWindowGrantZeroesAnEligibleRelay pins the billing side of the
+// weekly free-model window: an eligible platform relay during an open window
+// carries no charge at all, while an unlisted model, a closed window and an
+// already-free relay keep their price. The marketplace exclusion is covered by
+// marketplace.IsRelayRequest's own tests.
+func TestApplyFreeWindowGrantZeroesAnEligibleRelay(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	previousDB := model.DB
+	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "free-window.db")), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&model.FreeWindow{}))
+	model.DB = db
+	t.Cleanup(func() { model.DB = previousDB })
+
+	common.OptionMapRWMutex.Lock()
+	previousOptions := common.OptionMap
+	common.OptionMap = map[string]string{
+		model.FreeWindowOptionKey: `{"enabled":true,"hours":5,"min_tier_level":0,"models":["free-model"]}`,
+	}
+	common.OptionMapRWMutex.Unlock()
+	t.Cleanup(func() {
+		common.OptionMapRWMutex.Lock()
+		common.OptionMap = previousOptions
+		common.OptionMapRWMutex.Unlock()
+	})
+
+	now := time.Now().Unix()
+	require.NoError(t, db.Create(&model.FreeWindow{
+		UserId:    7,
+		WeekKey:   "2026-W01",
+		StartsAt:  now - 60,
+		ExpiresAt: now + 3600,
+		CreatedAt: now,
+		UpdatedAt: now,
+	}).Error)
+
+	priced := func() hosttypes.PriceData {
+		var data hosttypes.PriceData
+		data.ModelRatio = 1.5
+		data.CompletionRatio = 2
+		data.ModelPrice = 0.02
+		data.CacheRatio = 0.1
+		data.CacheCreationRatio = 0.2
+		data.ImageRatio = 3
+		data.AudioRatio = 1
+		data.AudioCompletionRatio = 3
+		data.Quota = 1200
+		data.QuotaToPreConsume = 1200
+		data.UsePrice = true
+		return data
+	}
+
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	info := &relaycommon.RelayInfo{UserId: 7, OriginModelName: "free-model", ImageQuotaBeforeGroup: 100}
+	granted := applyFreeWindowGrant(ctx, info, priced())
+
+	assert.True(t, granted.FreeModel, "an open window makes the listed model free")
+	assert.Zero(t, granted.ModelRatio, "every ratio is cleared")
+	assert.Zero(t, granted.CompletionRatio)
+	assert.Zero(t, granted.CacheRatio)
+	assert.Zero(t, granted.CacheCreationRatio)
+	assert.Zero(t, granted.ImageRatio)
+	assert.Zero(t, granted.AudioRatio)
+	assert.Zero(t, granted.AudioCompletionRatio)
+	assert.Zero(t, granted.ModelPrice, "and so is the per-call price")
+	assert.Zero(t, granted.Quota, "nothing is charged per call")
+	assert.Zero(t, granted.QuotaToPreConsume, "nothing is pre-consumed")
+	assert.Zero(t, info.ImageQuotaBeforeGroup, "the frozen image base is cleared with the rest of the price")
+
+	other := &relaycommon.RelayInfo{UserId: 7, OriginModelName: "paid-model"}
+	assert.Equal(t, priced(), applyFreeWindowGrant(ctx, other, priced()), "an unlisted model keeps its price")
+
+	stranger := &relaycommon.RelayInfo{UserId: 8, OriginModelName: "free-model"}
+	assert.False(t, applyFreeWindowGrant(ctx, stranger, priced()).FreeModel, "another user has no window")
+
+	require.NoError(t, db.Model(&model.FreeWindow{}).Where("user_id = ?", 7).Updates(map[string]any{
+		"expires_at": now - 1,
+	}).Error)
+	closed := priced()
+	assert.Equal(t, closed, applyFreeWindowGrant(ctx, info, closed), "a closed window charges normally")
+}

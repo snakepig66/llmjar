@@ -1690,12 +1690,31 @@ T+7（已按 T+7 实现）；流式截断不收费（已实现）；改倍率不
 - 前端新增 12 例（用户页勋章 1 例、运营勋章 UI 3 例、勋章校验 6 例、错误映射 2 例；另修 2 例到期用例）；site 全量 191 文件 / 1497 测试通过；typecheck/build 通过。
 - 遗留：奖章商店（SC 购买/履约/发货）与免费模型窗口（平台补贴口径待定）未做；未跑 controller 全量套件。
 
+---
+
+## ShareLLM 全量对齐 · 第三十批（2026-12-21）
+
+### 每周免费模型窗口 v1（task-54）
+- 新增表 `mp_free_windows`（user_id 唯一索引、week_key varchar(16)、starts_at/expires_at/created_at/updated_at 均为 bigint 且无数据库默认值），注册 AutoMigrate，fresh 与 upgrade 两条路径都建表；窗口每人每周一行，换周时原地替换而不是追加。
+- 口径：窗口是**时间区间**而不是小时额度（默认 5 小时、上限 168 小时），开启后连续 N 小时内运营清单里的模型免费，到期自动结束，不累计、不结转；每周（固定 +08:00 的 ISO 周）只能开启一次；`min_tier_level` 以上才可开启（0 表示不限制）；只覆盖平台自营模型，**模型市场的卖家供给不参与**（卖家仍要被结算，平台补贴需要独立的账目口径，本批不做）。
+- 计费不改算式：`relay/helper/price.go` 在按量/按次两条定价成功出口调用 `applyFreeWindowGrant`，命中后把 PriceData 的所有 ratio/price/Quota/QuotaToPreConsume 置零并标记 `FreeModel`，即复用既有免费模型路径，不动预冻结/结算/退款算术；`TieredBillingSnapshot`（表达式计费不读这些 ratio）与 marketplace 请求直接跳过。
+- API：
+  - `GET /api/user/free-window`（UserAuth，PAT `wallet:read`）→ `{enabled,hours,min_tier_level,models,eligible,active,can_start,week_key,starts_at,expires_at,remaining_seconds}`；
+  - `POST /api/user/free-window/start`（UserAuth，PAT `wallet:write`）：关闭 400、等级不足 403、本周已用 409，成功返回开启后的同一结构；
+  - `GET /api/growth/free-window`（RootAuth，PAT `option:read`）、`PUT /api/growth/free-window`（RootAuth，PAT `option:write`）：hours 1..168、min_tier_level 0..99、开启时至少一个模型、模型清单 trim + 去重且 ≤100，保存到 option `growth.free_window` 并审计 `growth.free_window.config`（只记 enabled/hours/min_tier_level/models）；
+  - `POST /api/growth/free-window/reset`（RootAuth，PAT `option:write`）body `{user_id}`：清除该用户本周窗口（误开撤回），审计 `growth.free_window.reset`；已免费结算的请求不回补。
+- 并发与方言：开启在事务内先 `SELECT ... FOR UPDATE` 锁用户行（SQLite 由写锁串行化，helper 自动跳过），同周并发的两次开启只有一次成功；配置解析对损坏 JSON/越界值回落到安全默认（关闭 + 默认 5 小时）。
+- 用户页 `/console/growth` 新增「免费模型窗口」区块：未开放/等级不足/本周可开启/进行中/本周已用五种状态、剩余时间、开始与结束时间、免费模型标签与「卖家供给的模型不参与」说明，开启按钮 toast 并失效 `['growth']` 查询；运营页 `/console/ops/growth-tiers` 新增窗口配置（开关 + 时长 + 门槛 + 每行一个模型的清单，条数实时显示）与「重置用户的免费窗口」表单，前端校验与后端一致。
+- 三方言实测 SQLite 3.50.4 / MySQL 8.0.46 / PostgreSQL 16.16（临时 Docker，测后清理）：`TestGrowthFreeWindow`（默认关闭、8 类非法配置、非 root 403、保存归一化、开启/本周重复 409、覆盖大小写与过期、等级门槛 403 与充值后放行、按用户隔离、reset 撤回、换周单行替换、关闭后立即失效、审计）、`TestFreeWindowGrant`（价格全清零 + 图片基数清零、未列模型/他人/过期不免费）与 `TestGrowthMigrationMatrix`（含新表列与唯一索引）通过；`TestGrowth*` 三方言 25.7s 通过；`go build ./...`、`go vet ./relay/helper ./controller ./model ./router ./middleware`、自定义分析器（`bin/llmjar-lint`）与 `make fmt-check` 通过；router 成长 scope 测试通过。
+- 前端新增 11 例（用户页窗口 3 例、运营窗口 UI 3 例、窗口表单校验 5 例）；site 全量 191 文件 / 1508 测试通过；typecheck/build 通过。
+- 遗留：平台补贴不在 marketplace 预冻结/结算里落账，所以 marketplace 请求一律不参与窗口；窗口续期/加成（`free-benefit/renew-quote|renew`）与奖章商店未做；未跑 controller 全量套件。
+
 ## 暂停点与后续待办（2026-12-19 当前工作树提交）
 
 当前分支 `feature/sharellm-parity` 已累计提交 29 批对齐工作；第二十七批后暂停，第二十八批（成长值调整）、第二十九批（荣誉勋章）恢复推进。剩余未对齐的大项（建议按此顺序推进）：
 
 ### 1) 成长/权益深化
-- 免费模型窗口（5 小时/周窗口）与计费联动：需先明确免费模型/平台补贴口径，改动 marketplace 预冻结/结算与窗口配额；成长值来源已是「成功充值 + 运营手工调整」（第二十八批）。
+- 免费模型窗口已做（第三十批）：每周一次、时长可配、等级门槛、列表内模型走既有免费模型路径；marketplace 请求不参与（卖家补贴口径仍未定）。窗口续期/加成（`free-benefit/renew-quote|renew`）待做。
 - 荣誉勋章已做（第二十九批，纯展示）；奖章商店（SC 支付/履约/发货）、自动转换（`auto-convert`）、窗口重置/续期/加成（`free-benefit/reset|renew-quote|renew`）等仍未做。
 
 ### 2) 渠道靓号（Vanity Numbers）

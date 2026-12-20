@@ -139,6 +139,8 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"GET /api/user/growth":                         accessTokenScopeRule("wallet:read"),
 	"GET /api/user/growth/history":                 accessTokenScopeRule("wallet:read"),
 	"GET /api/user/growth/adjustments":             accessTokenScopeRule("wallet:read"),
+	"GET /api/user/free-window":                    accessTokenScopeRule("wallet:read"),
+	"POST /api/user/free-window/start":             accessTokenScopeRule("wallet:write"),
 	"GET /api/user/oauth/bindings":                 accessTokenScopeRule("account_security:read"),
 	"DELETE /api/user/oauth/bindings/:provider_id": accessTokenScopeRule("account_security:write"),
 
@@ -255,6 +257,9 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"POST /api/growth/adjust":                            accessTokenScopeRule("option:write"),
 	"GET /api/growth/medals":                             accessTokenScopeRule("option:read"),
 	"PUT /api/growth/medals":                             accessTokenScopeRule("option:write"),
+	"GET /api/growth/free-window":                        accessTokenScopeRule("option:read"),
+	"PUT /api/growth/free-window":                        accessTokenScopeRule("option:write"),
+	"POST /api/growth/free-window/reset":                 accessTokenScopeRule("option:write"),
 	"GET /api/admin/direct-ip/config":                    accessTokenScopeRule("option:read"),
 	"PUT /api/admin/direct-ip/config":                    accessTokenScopeRule("option:write"),
 	"GET /api/admin/direct-ip/applications":              accessTokenScopeRule("option:read"),

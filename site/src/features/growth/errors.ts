@@ -28,6 +28,18 @@ export function growthErrorMessage(error: unknown): string {
   if (match(raw, ['failed to load growth adjustments', 'failed to load growth adjustment'])) {
     return errors.loadAdjustments
   }
+  if (match(raw, ['failed to load free window'])) {
+    return errors.loadFreeWindow
+  }
+  if (match(raw, ['already used this week'])) {
+    return errors.freeWindowUsed
+  }
+  if (match(raw, ['growth tier does not unlock'])) {
+    return errors.freeWindowTier
+  }
+  if (match(raw, ['not available', 'failed to start the free window'])) {
+    return errors.freeWindowUnavailable
+  }
   if (match(raw, ['failed to load growth tiers', 'failed to load tiers'])) {
     return errors.loadTiers
   }

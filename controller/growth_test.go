@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/i18n"
@@ -73,11 +74,16 @@ func newGrowthTestRouter() *gin.Engine {
 	growthRoot.POST("/adjust", AdminAdjustGrowth)
 	growthRoot.GET("/medals", GetGrowthMedals)
 	growthRoot.PUT("/medals", UpdateGrowthMedals)
+	growthRoot.GET("/free-window", GetFreeWindowConfig)
+	growthRoot.PUT("/free-window", UpdateFreeWindowConfig)
+	growthRoot.POST("/free-window/reset", ResetFreeWindow)
 
 	userRoute := api.Group("/user", middleware.UserAuth())
 	userRoute.GET("/growth", GetUserGrowth)
 	userRoute.GET("/growth/history", GetUserGrowthHistory)
 	userRoute.GET("/growth/adjustments", GetUserGrowthAdjustments)
+	userRoute.GET("/free-window", GetFreeWindow)
+	userRoute.POST("/free-window/start", StartFreeWindow)
 	return router
 }
 
@@ -115,6 +121,7 @@ func setupGrowthTestEnv(t *testing.T, kind, dsn string) *growthTestEnv {
 		&model.GrowthTier{},
 		&model.GrowthAdjustment{},
 		&model.GrowthMedal{},
+		&model.FreeWindow{},
 	))
 
 	common.OptionMapRWMutex.Lock()
@@ -792,6 +799,18 @@ func TestGrowthPATScopes(t *testing.T) {
 	medalBody := growthMedalBody(t, map[string]any{"code": "pat", "name": "PAT", "min_growth": 0, "enabled": true})
 	expectScopeDenied(t, adSlotsRequest(env.router, http.MethodPut, "/api/growth/medals", rootOptionRead, medalBody), "option:write")
 	expectScopeDenied(t, adSlotsRequest(env.router, http.MethodPut, "/api/growth/medals", rootWalletRead, medalBody), "option:write")
+	// The free window follows the same split: the operator configuration needs
+	// option scopes, the caller's own window needs wallet scopes.
+	assert.Equal(t, model.FreeWindowDefaultHours, freeWindowGetConfig(t, env, rootOptionRead).Hours)
+	expectScopeDenied(t, adSlotsRequest(env.router, http.MethodGet, "/api/growth/free-window", rootWalletRead, ""), "option:read")
+	windowBody := freeWindowBody(t, false, 5, 0, []string{"free-model"})
+	expectScopeDenied(t, adSlotsRequest(env.router, http.MethodPut, "/api/growth/free-window", rootOptionRead, windowBody), "option:write")
+	expectScopeDenied(t, adSlotsRequest(env.router, http.MethodPost, "/api/growth/free-window/reset", rootWalletRead,
+		scBody(t, map[string]any{"user_id": env.buyerID})), "option:write")
+	expectScopeDenied(t, adSlotsRequest(env.router, http.MethodGet, "/api/user/free-window", buyerWrite, ""), "wallet:read")
+	expectScopeDenied(t, adSlotsRequest(env.router, http.MethodPost, "/api/user/free-window/start", buyerRead, ""), "wallet:write")
+	adSlotsDecodeSuccess[model.FreeWindowState](t,
+		adSlotsRequest(env.router, http.MethodGet, "/api/user/free-window", buyerRead, ""))
 	adjustBody := scBody(t, map[string]any{"user_id": env.buyerID, "delta": 5})
 	expectScopeDenied(t, adSlotsRequest(env.router, http.MethodPost, "/api/growth/adjust", rootOptionRead, adjustBody), "option:write")
 	expectScopeDenied(t, adSlotsRequest(env.router, http.MethodPost, "/api/growth/adjust", rootWalletRead, adjustBody), "option:write")
@@ -836,6 +855,12 @@ func verifyGrowthSchema(t *testing.T, db *gorm.DB, dialect string) {
 		[]string{"id", "user_id", "delta", "reason", "operator_id", "ref", "created_at"},
 		[]string{"user_id", "delta", "operator_id", "created_at"},
 		[]string{"reason", "ref"}, "")
+	require.True(t, db.Migrator().HasTable(&model.FreeWindow{}), dialect+": mp_free_windows table missing")
+	require.True(t, db.Migrator().HasIndex(&model.FreeWindow{}, "idx_free_window_user"), dialect+": unique index idx_free_window_user missing")
+	verifySCTableColumns(t, db, dialect, "mp_free_windows", &model.FreeWindow{},
+		[]string{"id", "user_id", "week_key", "starts_at", "expires_at", "created_at", "updated_at"},
+		[]string{"user_id", "starts_at", "expires_at", "created_at", "updated_at"},
+		[]string{"week_key"}, "")
 	require.True(t, db.Migrator().HasTable(&model.GrowthMedal{}), dialect+": mp_growth_medals table missing")
 	require.True(t, db.Migrator().HasIndex(&model.GrowthMedal{}, "idx_growth_medal_code"), dialect+": unique index idx_growth_medal_code missing")
 	verifySCTableColumns(t, db, dialect, "mp_growth_medals", &model.GrowthMedal{},
@@ -1403,4 +1428,189 @@ func tooManyMedals() []map[string]any {
 		})
 	}
 	return medals
+}
+
+// ---------------------------------------------------------------------------
+// Weekly free-model window
+// ---------------------------------------------------------------------------
+
+// TestGrowthFreeWindow covers the weekly free-model window end to end on
+// SQLite. Contracts asserted here:
+//   - the default configuration is disabled, five hours and no models; a
+//     disabled window is not eligible, cannot be started and covers nothing
+//   - PUT /api/growth/free-window validates hours (1..168), min_tier_level
+//     (0..99) and requires at least one model when enabled, trims and
+//     de-duplicates the model list, is root-only and audited without secrets
+//   - POST /api/user/free-window/start opens exactly one window per ISO week,
+//     refuses a second start in the same week and reports the interval back
+//   - the tier gate refuses a start below min_tier_level and allows it once a
+//     top-up crosses the threshold
+//   - covers is case-insensitive, per user and limited to the open interval
+//   - POST /api/growth/free-window/reset is root-only, validates user_id and
+//     lets the caller start again
+func TestGrowthFreeWindow(t *testing.T) {
+	env := setupGrowthTestEnv(t, "sqlite", "")
+	require.NoError(t, model.EnsureGrowthTiers())
+
+	// Disabled by default: the feature never runs until the operator opts in.
+	config := freeWindowGetConfig(t, env, env.rootToken)
+	assert.False(t, config.Enabled)
+	assert.Equal(t, model.FreeWindowDefaultHours, config.Hours)
+	assert.Equal(t, 0, config.MinTierLevel)
+
+	disabledState := freeWindowGetState(t, env, env.buyerToken)
+	assert.False(t, disabledState.Enabled)
+	assert.False(t, disabledState.Eligible)
+	assert.False(t, disabledState.CanStart)
+	adSlotsExpectError(t, adSlotsRequest(env.router, http.MethodPost, "/api/user/free-window/start", env.buyerToken, ""),
+		http.StatusBadRequest, "The free window is not available")
+
+	invalid := []struct {
+		name    string
+		body    string
+		message string
+	}{
+		{"malformed json", `{"enabled":`, "Invalid free window payload"},
+		{"null body", `null`, "Invalid free window payload"},
+		{"zero hours", freeWindowBody(t, true, 0, 0, []string{"free-model"}), "hours must be between 1 and 168"},
+		{"too many hours", freeWindowBody(t, true, model.FreeWindowMaxHours+1, 0, []string{"free-model"}), "hours must be between 1 and 168"},
+		{"negative tier", freeWindowBody(t, true, 5, -1, []string{"free-model"}), "min_tier_level must be between 0 and 99"},
+		{"tier too high", freeWindowBody(t, true, 5, model.GrowthMaxLevel+1, []string{"free-model"}), "min_tier_level must be between 0 and 99"},
+		{"enabled without models", freeWindowBody(t, true, 5, 0, nil), "at least one model is required when the free window is enabled"},
+		{"blank models only", freeWindowBody(t, true, 5, 0, []string{" ", ""}), "at least one model is required when the free window is enabled"},
+	}
+	for _, tc := range invalid {
+		t.Run("invalid "+tc.name, func(t *testing.T) {
+			adSlotsExpectError(t, adSlotsRequest(env.router, http.MethodPut, "/api/growth/free-window", env.rootToken, tc.body),
+				http.StatusBadRequest, tc.message)
+		})
+	}
+	adSlotsExpectError(t, adSlotsRequest(env.router, http.MethodPut, "/api/growth/free-window", env.buyerToken,
+		freeWindowBody(t, true, 5, 0, []string{"free-model"})),
+		http.StatusForbidden, "Unauthorized, insufficient privileges")
+	assert.False(t, freeWindowGetConfig(t, env, env.rootToken).Enabled, "rejected payloads must not change the configuration")
+
+	// A valid save trims, de-duplicates and preserves the operator's order.
+	saved := freeWindowPutConfig(t, env, env.rootToken, freeWindowBody(t, true, 3, 0, []string{" free-model ", "", "Free-Model", "free-model", "text-model"}))
+	assert.True(t, saved.Enabled)
+	assert.Equal(t, 3, saved.Hours)
+	assert.Equal(t, []string{"free-model", "Free-Model", "text-model"}, saved.Models)
+
+	configAudits := growthAudits(t, "growth.free_window.config")
+	require.Len(t, configAudits, 1)
+	assert.Equal(t, "3", adSlotsAuditParam(t, configAudits[0].Other.Op.Params, "hours"))
+	assert.Equal(t, "0", adSlotsAuditParam(t, configAudits[0].Other.Op.Params, "min_tier_level"))
+
+	// The caller can open the window once and reads it back.
+	before := freeWindowGetState(t, env, env.buyerToken)
+	assert.True(t, before.Enabled)
+	assert.True(t, before.Eligible)
+	assert.True(t, before.CanStart)
+	assert.False(t, before.Active)
+
+	started := freeWindowStart(t, env, env.buyerToken)
+	assert.True(t, started.Active)
+	assert.False(t, started.CanStart, "the week is used")
+	assert.Equal(t, 3*3600, int(started.ExpiresAt-started.StartsAt))
+	assert.Positive(t, started.Remaining)
+
+	now := time.Now().Unix()
+	assert.True(t, model.FreeWindowCovers(env.buyerID, "FREE-MODEL", now), "covers is case-insensitive")
+	assert.True(t, model.FreeWindowCovers(env.buyerID, "free-model", now+60))
+	assert.False(t, model.FreeWindowCovers(env.buyerID, "text-model", now+3*3600), "expires after the configured hours")
+	assert.False(t, model.FreeWindowCovers(env.buyerID, "paid-model", now), "unlisted models are charged")
+	assert.False(t, model.FreeWindowCovers(env.otherID, "free-model", now), "the window is per user")
+
+	adSlotsExpectError(t, adSlotsRequest(env.router, http.MethodPost, "/api/user/free-window/start", env.buyerToken, ""),
+		http.StatusConflict, "The free window was already used this week")
+
+	// The operator reset is root-only, validated and audited.
+	adSlotsExpectError(t, adSlotsRequest(env.router, http.MethodPost, "/api/growth/free-window/reset", env.buyerToken,
+		scBody(t, map[string]any{"user_id": env.buyerID})),
+		http.StatusForbidden, "Unauthorized, insufficient privileges")
+	adSlotsExpectError(t, adSlotsRequest(env.router, http.MethodPost, "/api/growth/free-window/reset", env.rootToken,
+		scBody(t, map[string]any{"user_id": 0})),
+		http.StatusBadRequest, "user_id must be a positive integer")
+	adSlotsDecodeSuccess[gin.H](t, adSlotsRequest(env.router, http.MethodPost, "/api/growth/free-window/reset", env.rootToken,
+		scBody(t, map[string]any{"user_id": env.buyerID})))
+	assert.True(t, freeWindowGetState(t, env, env.buyerToken).CanStart, "a reset lets the caller start again")
+	freeWindowStart(t, env, env.buyerToken)
+
+	resetAudits := growthAudits(t, "growth.free_window.reset")
+	require.Len(t, resetAudits, 1)
+	assert.Equal(t, fmt.Sprint(env.buyerID), adSlotsAuditParam(t, resetAudits[0].Other.Op.Params, "user_id"))
+
+	// One row per user: next week's start replaces the stored window instead of
+	// adding a second one.
+	require.NoError(t, model.DB.Model(&model.FreeWindow{}).Where("user_id = ?", env.buyerID).Updates(map[string]any{
+		"week_key":   "2000-W01",
+		"starts_at":  now - 10*24*3600,
+		"expires_at": now - 9*24*3600,
+	}).Error)
+	next := freeWindowGetState(t, env, env.buyerToken)
+	assert.False(t, next.Active)
+	assert.True(t, next.CanStart)
+	freeWindowStart(t, env, env.buyerToken)
+	var rows int64
+	require.NoError(t, model.DB.Model(&model.FreeWindow{}).Where("user_id = ?", env.buyerID).Count(&rows).Error)
+	assert.Equal(t, int64(1), rows)
+
+	// Tier gate: a fresh user below min_tier_level is refused, then allowed once
+	// growth crosses the threshold.
+	freeWindowPutConfig(t, env, env.rootToken, freeWindowBody(t, true, 5, 3, []string{"free-model"}))
+	climberID, climberToken := growthNewUser(t, "gwindow")
+	below := freeWindowGetState(t, env, climberToken)
+	assert.False(t, below.Eligible)
+	assert.False(t, below.CanStart)
+	adSlotsExpectError(t, adSlotsRequest(env.router, http.MethodPost, "/api/user/free-window/start", climberToken, ""),
+		http.StatusForbidden, "The growth tier does not unlock the free window")
+
+	growthSeedTopUp(t, climberID, 500.00, common.TopUpStatusSuccess, 700)
+	assert.True(t, freeWindowGetState(t, env, climberToken).Eligible)
+	freeWindowStart(t, env, climberToken)
+
+	// Turning the feature off stops covering immediately, even for an open
+	// window, and the caller can no longer start one.
+	freeWindowPutConfig(t, env, env.rootToken, freeWindowBody(t, false, 5, 0, []string{"free-model"}))
+	assert.False(t, model.FreeWindowCovers(climberID, "free-model", time.Now().Unix()))
+	assert.False(t, freeWindowGetState(t, env, climberToken).Enabled)
+	adSlotsExpectError(t, adSlotsRequest(env.router, http.MethodPost, "/api/user/free-window/start", env.otherToken, ""),
+		http.StatusBadRequest, "The free window is not available")
+}
+
+func freeWindowBody(t *testing.T, enabled bool, hours, minTierLevel int, models []string) string {
+	t.Helper()
+	if models == nil {
+		models = []string{}
+	}
+	return scBody(t, map[string]any{
+		"enabled":        enabled,
+		"hours":          hours,
+		"min_tier_level": minTierLevel,
+		"models":         models,
+	})
+}
+
+func freeWindowGetConfig(t *testing.T, env *growthTestEnv, token string) model.FreeWindowConfig {
+	t.Helper()
+	return adSlotsDecodeSuccess[model.FreeWindowConfig](t,
+		adSlotsRequest(env.router, http.MethodGet, "/api/growth/free-window", token, ""))
+}
+
+func freeWindowPutConfig(t *testing.T, env *growthTestEnv, token, body string) model.FreeWindowConfig {
+	t.Helper()
+	return adSlotsDecodeSuccess[model.FreeWindowConfig](t,
+		adSlotsRequest(env.router, http.MethodPut, "/api/growth/free-window", token, body))
+}
+
+func freeWindowGetState(t *testing.T, env *growthTestEnv, token string) model.FreeWindowState {
+	t.Helper()
+	return adSlotsDecodeSuccess[model.FreeWindowState](t,
+		adSlotsRequest(env.router, http.MethodGet, "/api/user/free-window", token, ""))
+}
+
+func freeWindowStart(t *testing.T, env *growthTestEnv, token string) model.FreeWindowState {
+	t.Helper()
+	return adSlotsDecodeSuccess[model.FreeWindowState](t,
+		adSlotsRequest(env.router, http.MethodPost, "/api/user/free-window/start", token, ""))
 }

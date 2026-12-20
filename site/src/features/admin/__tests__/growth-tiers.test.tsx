@@ -22,6 +22,7 @@ const errors = page.errors
 const adminCommon = copy.pages.adminCommon
 const adjust = page.adjust
 const medalsCopy = page.medals
+const windowCopy = page.freeWindow
 
 interface RawTier {
   level: number
@@ -65,6 +66,15 @@ let adjustStatus = 200
 let adjustGrowth = 400
 let medals: Array<Record<string, unknown>> = []
 let medalSaveError: string | null = null
+let freeWindow: Record<string, unknown> = {
+  enabled: false,
+  hours: 5,
+  min_tier_level: 0,
+  models: [],
+}
+let freeWindowSaveError: string | null = null
+let freeWindowResetError: string | null = null
+let freeWindowResets: number[] = []
 let recorded: RecordedRequest[] = []
 
 const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -123,6 +133,31 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
       : []
     medals = next
     return jsonResponse({ success: true, data: { medals } })
+  }
+
+  if (method === 'GET' && parsed.pathname === '/api/growth/free-window') {
+    return jsonResponse({ success: true, data: freeWindow })
+  }
+
+  if (method === 'PUT' && parsed.pathname === '/api/growth/free-window') {
+    if (freeWindowSaveError) {
+      return jsonResponse({ success: false, message: freeWindowSaveError }, 400)
+    }
+    freeWindow = {
+      enabled: body?.enabled === true,
+      hours: Number(body?.hours ?? 0),
+      min_tier_level: Number(body?.min_tier_level ?? 0),
+      models: Array.isArray(body?.models) ? body?.models : [],
+    }
+    return jsonResponse({ success: true, data: freeWindow })
+  }
+
+  if (method === 'POST' && parsed.pathname === '/api/growth/free-window/reset') {
+    if (freeWindowResetError) {
+      return jsonResponse({ success: false, message: freeWindowResetError }, 400)
+    }
+    freeWindowResets.push(Number(body?.user_id ?? 0))
+    return jsonResponse({ success: true, data: { user_id: Number(body?.user_id ?? 0) } })
   }
 
   if (method === 'POST' && parsed.pathname === '/api/growth/adjust') {
@@ -226,6 +261,10 @@ beforeEach(() => {
   adjustGrowth = 400
   medals = []
   medalSaveError = null
+  freeWindow = { enabled: false, hours: 5, min_tier_level: 0, models: [] }
+  freeWindowSaveError = null
+  freeWindowResetError = null
+  freeWindowResets = []
   recorded = []
   fetchMock.mockClear()
   vi.stubGlobal('fetch', fetchMock)
@@ -577,5 +616,130 @@ describe('ops growth medals', () => {
 
     fireEvent.click(screen.getByRole('button', { name: medalsCopy.save }))
     expect(await screen.findByText(medalsCopy.validation.codeDuplicate)).toBeTruthy()
+  })
+})
+
+describe('ops free window configuration', () => {
+  function windowSection(): HTMLElement {
+    const heading = screen.getByRole('heading', { name: windowCopy.title })
+    const section = heading.closest('section')
+    if (!section) throw new Error('free window section missing')
+    return section as HTMLElement
+  }
+
+  function windowField(label: string): HTMLInputElement | HTMLTextAreaElement {
+    return within(windowSection()).getByLabelText(label) as
+      | HTMLInputElement
+      | HTMLTextAreaElement
+  }
+
+  async function waitForWindowForm() {
+    const section = windowSection()
+    await within(section).findByText(windowCopy.modelsCount(0))
+    return section
+  }
+
+  it('loads the configuration, saves it and shows the saved model count', async () => {
+    renderPage()
+    const section = await waitForWindowForm()
+
+    expect(windowField(windowCopy.fields.hours)).toHaveProperty('value', '5')
+    expect(windowField(windowCopy.fields.minTier)).toHaveProperty('value', '0')
+    expect(
+      (windowField(windowCopy.fields.models) as HTMLTextAreaElement).value,
+    ).toBe('')
+
+    fireEvent.change(windowField(windowCopy.fields.hours), {
+      target: { value: '8' },
+    })
+    fireEvent.change(windowField(windowCopy.fields.minTier), {
+      target: { value: '2' },
+    })
+    fireEvent.change(windowField(windowCopy.fields.models), {
+      target: { value: 'gpt-4o-mini\n deepseek-chat \ngpt-4o-mini\n\n' },
+    })
+    expect(
+      within(section).getByText(windowCopy.modelsCount(2)),
+    ).toBeTruthy()
+
+    fireEvent.click(
+      within(section).getByRole('switch', { name: windowCopy.fields.enabled }),
+    )
+    fireEvent.click(within(section).getByRole('button', { name: windowCopy.save }))
+
+    await waitFor(() => {
+      expect(
+        recorded.some(
+          (call) =>
+            call.method === 'PUT' && call.pathname === '/api/growth/free-window',
+        ),
+      ).toBe(true)
+    })
+    const put = recorded.find(
+      (call) => call.method === 'PUT' && call.pathname === '/api/growth/free-window',
+    )
+    expect(put?.body).toEqual({
+      enabled: true,
+      hours: 8,
+      min_tier_level: 2,
+      models: ['gpt-4o-mini', 'deepseek-chat'],
+    })
+  })
+
+  it('validates hours, tier and the required model list before saving', async () => {
+    renderPage()
+    const section = await waitForWindowForm()
+
+    fireEvent.change(windowField(windowCopy.fields.hours), {
+      target: { value: '0' },
+    })
+    fireEvent.change(windowField(windowCopy.fields.minTier), {
+      target: { value: '100' },
+    })
+    fireEvent.click(
+      within(section).getByRole('switch', { name: windowCopy.fields.enabled }),
+    )
+    fireEvent.click(within(section).getByRole('button', { name: windowCopy.save }))
+
+    expect(
+      await within(section).findByText(windowCopy.validation.hours),
+    ).toBeTruthy()
+    expect(within(section).getByText(windowCopy.validation.minTier)).toBeTruthy()
+    expect(
+      within(section).getByText(windowCopy.validation.modelsRequired),
+    ).toBeTruthy()
+    expect(
+      recorded.filter(
+        (call) =>
+          call.method === 'PUT' && call.pathname === '/api/growth/free-window',
+      ),
+    ).toHaveLength(0)
+  })
+
+  it('resets one user window and validates the user id', async () => {
+    renderPage()
+    const section = await waitForWindowForm()
+
+    fireEvent.change(windowField(windowCopy.reset.userId), {
+      target: { value: '0' },
+    })
+    fireEvent.click(
+      within(section).getByRole('button', { name: windowCopy.reset.submit }),
+    )
+    expect(await within(section).findByText(windowCopy.reset.validation.userId)).toBeTruthy()
+    expect(freeWindowResets).toHaveLength(0)
+
+    fireEvent.change(windowField(windowCopy.reset.userId), {
+      target: { value: '42' },
+    })
+    fireEvent.click(
+      within(section).getByRole('button', { name: windowCopy.reset.submit }),
+    )
+    await waitFor(() => {
+      expect(freeWindowResets).toEqual([42])
+    })
+    expect(
+      (windowField(windowCopy.reset.userId) as HTMLInputElement).value,
+    ).toBe('')
   })
 })
