@@ -2857,6 +2857,8 @@ console.log(response.choices[0].message.content)
         disabled: '已下架',
         buy: '购买',
         buyLabel: (name: string) => `购买 ${name}`,
+        medalTag: '含荣誉勋章',
+        medalHint: '发货后勋章会立即点亮，且不会因成长值回落而变灰。',
         imageAlt: (name: string) => `${name} 商品图片`,
         stock: {
           unlimited: '不限库存',
@@ -3500,6 +3502,8 @@ console.log(response.choices[0].message.content)
         earnedBadge: '已点亮',
         lockedBadge: '未点亮',
         required: (min: string) => `成长值 ≥ ${min}`,
+        purchasedBadge: 'SC 商店购买',
+        purchasedHint: '这枚勋章由 SC 商店购买获得，不会因成长值回落而变灰。',
         earnedCount: (earned: number, total: number) => `已点亮 ${earned} / ${total} 枚`,
         emptyTitle: '还没有可展示的勋章',
         emptyReason: '运营还没有配置荣誉勋章，所以暂时无法展示。',
@@ -6506,6 +6510,10 @@ console.log(response.choices[0].message.content)
         imageUrl: '图片地址（可选）',
         imageUrlHint: '仅支持 http(s) 链接或站内 / 路径，最多 500 个字符。',
         imageUrlPlaceholder: '站内路径 /sc/item.png 或 https://…',
+        medalCode: '赠予荣誉勋章（可选）',
+        medalCodeHint:
+          '填写成长勋章配置里的 code：订单发货时把该勋章永久授予买家（不随成长值回落变灰）；留空表示普通商品。',
+        medalCodePlaceholder: '例如 veteran',
         enabled: '上架销售',
         enabledHint: '关闭后商品不会出现在用户的 SC 商店，已存在的订单不受影响。',
         save: '保存商品',
@@ -6518,6 +6526,7 @@ console.log(response.choices[0].message.content)
           sortOrderInvalid: '排序值须为 0–1,000,000 的整数。',
           imageUrlInvalid: '图片地址无效或不安全：只支持 http(s) 链接或站内 / 路径。',
           imageUrlTooLong: '图片地址最多 500 个字符。',
+          medalCodeTooLong: '勋章 code 最多 32 个字符。',
         },
       },
       orders: {

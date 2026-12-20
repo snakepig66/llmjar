@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/QuantumNous/new-api/common"
 )
@@ -70,7 +71,8 @@ type GrowthMedalInput struct {
 }
 
 // GrowthMedalView is the public shape of one medal, including whether the
-// reader has earned it.
+// reader has earned it and whether it came from the medal shop instead of the
+// growth threshold.
 type GrowthMedalView struct {
 	Code        string `json:"code"`
 	Name        string `json:"name"`
@@ -79,6 +81,68 @@ type GrowthMedalView struct {
 	MinGrowth   int64  `json:"min_growth"`
 	Sort        int    `json:"sort"`
 	Earned      bool   `json:"earned"`
+	Purchased   bool   `json:"purchased"`
+}
+
+// OwnedMedal is one medal a user owns from the medal shop. Earning a medal by
+// growth value is derived on read and never stored; a purchased medal is owned
+// permanently, so it needs its own row. The granting order is kept for audit
+// and the (user_id, code) pair is unique, which makes granting idempotent even
+// if a fulfilment were replayed.
+type OwnedMedal struct {
+	Id        int64  `json:"id" gorm:"primaryKey;autoIncrement"`
+	UserId    int64  `json:"user_id" gorm:"type:bigint;not null;uniqueIndex:idx_owned_medal_user_code,priority:1"`
+	Code      string `json:"code" gorm:"type:varchar(32);not null;uniqueIndex:idx_owned_medal_user_code,priority:2"`
+	OrderId   int64  `json:"order_id" gorm:"type:bigint;not null"`
+	CreatedAt int64  `json:"created_at" gorm:"type:bigint;not null"`
+}
+
+func (OwnedMedal) TableName() string { return "mp_owned_medals" }
+
+// grantOwnedMedal records that userID owns code because of the given shop order.
+// A duplicate grant is a no-op: the unique (user_id, code) pair keeps the first
+// row, so a replayed fulfilment cannot create a second badge.
+func grantOwnedMedal(tx *gorm.DB, userID int64, code string, orderID int64) error {
+	code = strings.ToLower(strings.TrimSpace(code))
+	if userID <= 0 || code == "" {
+		return nil
+	}
+	return tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&OwnedMedal{
+		UserId:    userID,
+		Code:      code,
+		OrderId:   orderID,
+		CreatedAt: common.GetTimestamp(),
+	}).Error
+}
+
+// ListOwnedMedalCodes returns the codes userID owns through the medal shop.
+func ListOwnedMedalCodes(userID int64) (map[string]bool, error) {
+	owned := make(map[string]bool)
+	if userID <= 0 {
+		return owned, nil
+	}
+	codes := make([]string, 0)
+	if err := DB.Model(&OwnedMedal{}).Where("user_id = ?", userID).Pluck("code", &codes).Error; err != nil {
+		return nil, err
+	}
+	for _, code := range codes {
+		owned[code] = true
+	}
+	return owned, nil
+}
+
+// GrowthMedalCodeExists reports whether code is a configured medal, so a shop
+// item can only be bound to a medal the operator actually defined.
+func GrowthMedalCodeExists(code string) (bool, error) {
+	normalized := strings.ToLower(strings.TrimSpace(code))
+	if normalized == "" {
+		return false, nil
+	}
+	var count int64
+	if err := DB.Model(&GrowthMedal{}).Where("code = ?", normalized).Count(&count).Error; err != nil {
+		return false, err
+	}
+	return count > 0, nil
 }
 
 // ValidateGrowthMedalInputs enforces the write-side contract: 0..50 medals;
@@ -229,14 +293,15 @@ func SaveGrowthMedals(inputs []GrowthMedalInput) ([]GrowthMedal, error) {
 // each one earned when the growth value has reached its threshold. Disabled
 // medals are omitted: turning a medal off hides it from everyone without
 // deleting its configuration.
-func GrowthMedalViews(medals []GrowthMedal, growth int64) ([]GrowthMedalView, int) {
+func GrowthMedalViews(medals []GrowthMedal, growth int64, owned map[string]bool) ([]GrowthMedalView, int) {
 	views := make([]GrowthMedalView, 0, len(medals))
 	earnedCount := 0
 	for i := range medals {
 		if !medals[i].Enabled {
 			continue
 		}
-		earned := growth >= medals[i].MinGrowth
+		purchased := owned[medals[i].Code]
+		earned := growth >= medals[i].MinGrowth || purchased
 		if earned {
 			earnedCount++
 		}
@@ -248,6 +313,7 @@ func GrowthMedalViews(medals []GrowthMedal, growth int64) ([]GrowthMedalView, in
 			MinGrowth:   medals[i].MinGrowth,
 			Sort:        medals[i].Sort,
 			Earned:      earned,
+			Purchased:   purchased,
 		})
 	}
 	return views, earnedCount

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { copy } from '@/copy'
+import { SC_SHOP_MEDAL_CODE_RUNES } from '@/features/sc/sc'
 
 import {
   reviewRewardConfigFormFromConfig,
@@ -26,6 +27,7 @@ function validItemForm(
     stock: '5',
     sortOrder: '1',
     imageUrl: '',
+    medalCode: '',
     enabled: true,
     ...overrides,
   }
@@ -40,6 +42,7 @@ describe('scShopItemFormFromItem', () => {
       stock: '0',
       sortOrder: '0',
       imageUrl: '',
+      medalCode: '',
       enabled: false,
     })
   })
@@ -62,6 +65,7 @@ describe('scShopItemFormFromItem', () => {
       stock: '-1',
       sortOrder: '9',
       imageUrl: '/sc/card.png',
+      medalCode: '',
       enabled: true,
     })
   })
@@ -88,6 +92,7 @@ describe('validateSCShopItemForm', () => {
       enabled: true,
       sort_order: 2,
       image_url: 'https://cdn.example.com/sc.png',
+      medal_code: '',
     })
   })
 
@@ -253,5 +258,38 @@ describe('SC adjustment form', () => {
     })
     expect(result.payload).toBeNull()
     expect(result.errors.reason).toBe(adjustValidation.reasonTooLong)
+  })
+})
+
+describe('sc shop item medal binding', () => {
+  it('maps the stored medal code into the form and defaults it to empty', () => {
+    expect(scShopItemFormFromItem(null).medalCode).toBe('')
+    expect(
+      scShopItemFormFromItem({
+        id: 1,
+        name: '老兵勋章',
+        description: '',
+        price_sc: 10,
+        stock: -1,
+        enabled: true,
+        sort_order: 0,
+        image_url: '',
+        medal_code: 'veteran',
+      }).medalCode,
+    ).toBe('veteran')
+  })
+
+  it('sends a trimmed lower-case medal code and rejects an over-long one', () => {
+    const ok = validateSCShopItemForm(validItemForm({ medalCode: '  Veteran ' }))
+    expect(ok.payload?.medal_code).toBe('veteran')
+
+    const cleared = validateSCShopItemForm(validItemForm({ medalCode: '   ' }))
+    expect(cleared.payload?.medal_code).toBe('')
+
+    const tooLong = validateSCShopItemForm(
+      validItemForm({ medalCode: 'a'.repeat(SC_SHOP_MEDAL_CODE_RUNES + 1) }),
+    )
+    expect(tooLong.payload).toBeNull()
+    expect(tooLong.errors.medalCode).toBe(itemValidation.medalCodeTooLong)
   })
 })

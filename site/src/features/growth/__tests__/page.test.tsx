@@ -70,9 +70,9 @@ const defaultTiers: RawTier[] = [
 ]
 
 const defaultMedals: GrowthStatus['medals'] = [
-  { code: 'starter', name: '启程', description: '完成首笔充值', icon: '🌱', min_growth: 0, sort: 10, earned: true },
-  { code: 'riser', name: 'Rising', description: '累计 100 成长值', icon: '📈', min_growth: 100, sort: 20, earned: true },
-  { code: 'veteran', name: '老将', description: '', icon: '🏅', min_growth: 500, sort: 30, earned: false },
+  { code: 'starter', name: '启程', description: '完成首笔充值', icon: '🌱', min_growth: 0, sort: 10, earned: true, purchased: false },
+  { code: 'riser', name: 'Rising', description: '累计 100 成长值', icon: '📈', min_growth: 100, sort: 20, earned: true, purchased: false },
+  { code: 'veteran', name: '老将', description: '', icon: '🏅', min_growth: 500, sort: 30, earned: false, purchased: false },
 ]
 
 function makeStatus(overrides: Partial<GrowthStatus> = {}): GrowthStatus {
@@ -544,6 +544,25 @@ describe('growth & benefits page', () => {
     await within(ladderSection).findAllByText('Lv.1')
     await within(historySection).findByText('T202612190002')
     await within(adjustmentSection).findByText('活动补发')
+  })
+
+  it('marks a medal bought in the SC shop as purchased', async () => {
+    status = makeStatus({
+      medals: [
+        { code: 'starter', name: '启程', description: '完成首笔充值', icon: '🌱', min_growth: 0, sort: 10, earned: true, purchased: false },
+        { code: 'patron', name: '赞助者', description: '支持站点', icon: '💎', min_growth: 900, sort: 20, earned: true, purchased: true },
+      ],
+      earned_medals: 2,
+    })
+    renderPage()
+    await waitForOverview()
+
+    const medalsSection = sectionOf(medalsCopy.title)
+    await within(medalsSection).findByText('赞助者')
+    expect(within(medalsSection).getByText(medalsCopy.purchasedBadge)).toBeTruthy()
+    expect(within(medalsSection).getByText(medalsCopy.purchasedHint)).toBeTruthy()
+    expect(within(medalsSection).getAllByText(medalsCopy.earnedBadge)).toHaveLength(2)
+    expect(within(medalsSection).queryByText(medalsCopy.required('900'))).toBeNull()
   })
 
   it('shows the weekly free-model window and starts it', async () => {

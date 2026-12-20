@@ -121,6 +121,7 @@ func setupGrowthTestEnv(t *testing.T, kind, dsn string) *growthTestEnv {
 		&model.GrowthTier{},
 		&model.GrowthAdjustment{},
 		&model.GrowthMedal{},
+		&model.OwnedMedal{},
 		&model.FreeWindow{},
 	))
 
@@ -855,6 +856,11 @@ func verifyGrowthSchema(t *testing.T, db *gorm.DB, dialect string) {
 		[]string{"id", "user_id", "delta", "reason", "operator_id", "ref", "created_at"},
 		[]string{"user_id", "delta", "operator_id", "created_at"},
 		[]string{"reason", "ref"}, "")
+	require.True(t, db.Migrator().HasTable(&model.OwnedMedal{}), dialect+": mp_owned_medals table missing")
+	require.True(t, db.Migrator().HasIndex(&model.OwnedMedal{}, "idx_owned_medal_user_code"), dialect+": unique index idx_owned_medal_user_code missing")
+	verifySCTableColumns(t, db, dialect, "mp_owned_medals", &model.OwnedMedal{},
+		[]string{"id", "user_id", "code", "order_id", "created_at"},
+		[]string{"user_id", "order_id", "created_at"}, []string{"code"}, "")
 	require.True(t, db.Migrator().HasTable(&model.FreeWindow{}), dialect+": mp_free_windows table missing")
 	require.True(t, db.Migrator().HasIndex(&model.FreeWindow{}, "idx_free_window_user"), dialect+": unique index idx_free_window_user missing")
 	verifySCTableColumns(t, db, dialect, "mp_free_windows", &model.FreeWindow{},

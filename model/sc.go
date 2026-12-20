@@ -146,8 +146,12 @@ type SCShopItem struct {
 	Enabled     bool   `json:"enabled" gorm:"not null"`
 	SortOrder   int    `json:"sort_order" gorm:"not null"`
 	ImageUrl    string `json:"image_url" gorm:"type:varchar(500);not null"`
-	CreatedAt   int64  `json:"created_at" gorm:"bigint;not null"`
-	UpdatedAt   int64  `json:"updated_at" gorm:"bigint;not null"`
+	// MedalCode binds the item to a configured medal: fulfilling an order for
+	// it grants that medal to the buyer permanently (mp_owned_medals). Empty
+	// means the item is a plain physical/digital good with no badge.
+	MedalCode string `json:"medal_code" gorm:"type:varchar(32);not null"`
+	CreatedAt int64  `json:"created_at" gorm:"bigint;not null"`
+	UpdatedAt int64  `json:"updated_at" gorm:"bigint;not null"`
 }
 
 func (SCShopItem) TableName() string { return "mp_sc_shop_items" }
@@ -188,6 +192,7 @@ type SCShopItemUpdate struct {
 	Enabled     *bool
 	SortOrder   *int
 	ImageUrl    *string
+	MedalCode   *string
 }
 
 // ReviewRewardConfig is stored at growth.review_config. Both values default to
@@ -722,10 +727,20 @@ func CreateSCShopItem(item SCShopItem) (*SCShopItem, error) {
 	item.Name = strings.TrimSpace(item.Name)
 	item.Description = strings.TrimSpace(item.Description)
 	item.ImageUrl = strings.TrimSpace(item.ImageUrl)
+	item.MedalCode = strings.ToLower(strings.TrimSpace(item.MedalCode))
 	if item.Name == "" || item.PriceSC <= 0 || item.PriceSC > SCShopMaxPriceSC ||
 		item.Stock < SCShopStockUnlimited || item.Stock > SCShopMaxStock ||
 		item.SortOrder < 0 || item.SortOrder > SCShopMaxSortOrder {
 		return nil, common.NewMessage("Invalid SC shop item")
+	}
+	if item.MedalCode != "" {
+		exists, err := GrowthMedalCodeExists(item.MedalCode)
+		if err != nil {
+			return nil, err
+		}
+		if !exists {
+			return nil, common.NewMessage("medal_code must match a configured medal")
+		}
 	}
 	now := common.GetTimestamp()
 	item.CreatedAt = now
@@ -770,6 +785,19 @@ func UpdateSCShopItem(id int64, update SCShopItemUpdate) (*SCShopItem, error) {
 		}
 		if update.ImageUrl != nil {
 			updates["image_url"] = *update.ImageUrl
+		}
+		if update.MedalCode != nil {
+			medalCode := strings.ToLower(strings.TrimSpace(*update.MedalCode))
+			if medalCode != "" {
+				exists, err := GrowthMedalCodeExists(medalCode)
+				if err != nil {
+					return err
+				}
+				if !exists {
+					return common.NewMessage("medal_code must match a configured medal")
+				}
+			}
+			updates["medal_code"] = medalCode
 		}
 		if len(updates) == 0 {
 			updated = item
@@ -1031,6 +1059,21 @@ func FulfillSCOrder(orderID, operatorID int64, note string) (*SCOrder, error) {
 		}
 		if result.RowsAffected != 1 {
 			return ErrSCOrderNotPending
+		}
+		// A medal item delivers its badge with the fulfilment; a deleted item
+		// cannot happen for a pending order (deletion is blocked while one
+		// exists), so a missing row only means a plain good.
+		var item SCShopItem
+		switch err := tx.First(&item, order.ItemId).Error; {
+		case err == nil:
+			if item.MedalCode != "" {
+				if err := grantOwnedMedal(tx, order.UserId, item.MedalCode, order.Id); err != nil {
+					return err
+				}
+			}
+		case errors.Is(err, gorm.ErrRecordNotFound):
+		default:
+			return err
 		}
 		order.Status = SCOrderStatusFulfilled
 		order.Note = note

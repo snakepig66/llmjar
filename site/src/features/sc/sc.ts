@@ -22,6 +22,8 @@ export const SC_ORDERS_PAGE_SIZE = 10
 export const SC_SHOP_MAX_NAME_RUNES = 100
 export const SC_SHOP_MAX_DESCRIPTION_RUNES = 500
 export const SC_SHOP_MAX_IMAGE_URL_RUNES = 500
+/** 商品可绑定一枚荣誉勋章：code 与后端 varchar(32) 一致。 */
+export const SC_SHOP_MEDAL_CODE_RUNES = 32
 export const SC_SHOP_MAX_PRICE_SC = 1_000_000_000_000
 export const SC_SHOP_MAX_STOCK = 1_000_000_000
 export const SC_SHOP_MAX_SORT_ORDER = 1_000_000
@@ -54,6 +56,8 @@ export interface SCShopItem {
   enabled: boolean
   sort_order: number
   image_url: string
+  /** 绑定的荣誉勋章 code；订单发货时把该勋章永久授予买家，空表示普通商品。 */
+  medal_code?: string
   created_at?: number
   updated_at?: number
 }

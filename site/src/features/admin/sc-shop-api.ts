@@ -32,6 +32,7 @@ import {
   SC_SHOP_MAX_PRICE_SC,
   SC_SHOP_MAX_SORT_ORDER,
   SC_SHOP_MAX_STOCK,
+  SC_SHOP_MEDAL_CODE_RUNES,
   SC_SHOP_STOCK_UNLIMITED,
   scTextLength,
   type ReviewRewardConfig,
@@ -56,6 +57,7 @@ export interface SCShopItemPayload {
   enabled: boolean
   sort_order: number
   image_url: string
+  medal_code: string
 }
 
 export interface SCShopItemFormState {
@@ -65,11 +67,15 @@ export interface SCShopItemFormState {
   stock: string
   sortOrder: string
   imageUrl: string
+  medalCode: string
   enabled: boolean
 }
 
 export type SCShopItemFieldErrors = Partial<
-  Record<'name' | 'description' | 'price' | 'stock' | 'sortOrder' | 'imageUrl', string>
+  Record<
+    'name' | 'description' | 'price' | 'stock' | 'sortOrder' | 'imageUrl' | 'medalCode',
+    string
+  >
 >
 
 export interface SCShopItemValidation {
@@ -125,6 +131,7 @@ export function scShopItemFormFromItem(item?: SCShopItem | null): SCShopItemForm
       stock: '0',
       sortOrder: '0',
       imageUrl: '',
+      medalCode: '',
       enabled: false,
     }
   }
@@ -135,6 +142,7 @@ export function scShopItemFormFromItem(item?: SCShopItem | null): SCShopItemForm
     stock: String(item.stock),
     sortOrder: String(item.sort_order),
     imageUrl: item.image_url,
+    medalCode: item.medal_code ?? '',
     enabled: item.enabled,
   }
 }
@@ -174,6 +182,11 @@ export function validateSCShopItemForm(
     }
   }
 
+  const medalCode = form.medalCode.trim().toLowerCase()
+  if (scTextLength(medalCode) > SC_SHOP_MEDAL_CODE_RUNES) {
+    errors.medalCode = validation.medalCodeTooLong
+  }
+
   if (
     Object.keys(errors).length > 0 ||
     price === null ||
@@ -192,6 +205,7 @@ export function validateSCShopItemForm(
       enabled: form.enabled,
       sort_order: sortOrder,
       image_url: imageUrl,
+      medal_code: medalCode,
     },
     errors: {},
   }

@@ -112,6 +112,12 @@ export function ScShopSection(props: ScShopSectionProps) {
                     {item.description}
                   </p>
                 ) : null}
+                {item.medal_code ? (
+                  <div className="mt-1.5 space-y-1">
+                    <Tag tone="brand">{shop.medalTag}</Tag>
+                    <p className="text-caption leading-5 text-ink-3">{shop.medalHint}</p>
+                  </div>
+                ) : null}
                 <div className="mt-3 flex items-end justify-between gap-3">
                   <div className="min-w-0">
                     <div className="text-caption text-ink-3">{shop.price}</div>

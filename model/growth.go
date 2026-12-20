@@ -549,8 +549,12 @@ func GetUserGrowth(userID int64) (UserGrowthView, error) {
 	if err != nil {
 		return UserGrowthView{}, err
 	}
+	owned, err := ListOwnedMedalCodes(userID)
+	if err != nil {
+		return UserGrowthView{}, err
+	}
 	view := buildUserGrowthView(growth, tiers)
-	view.Medals, view.EarnedMedals = GrowthMedalViews(medals, growth)
+	view.Medals, view.EarnedMedals = GrowthMedalViews(medals, growth, owned)
 	return view, nil
 }
 

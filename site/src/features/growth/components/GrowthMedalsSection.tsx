@@ -73,6 +73,9 @@ export function GrowthMedalsSection() {
                       ? medalsCopy.earnedBadge
                       : medalsCopy.lockedBadge}
                   </Tag>
+                  {medal.purchased ? (
+                    <Tag tone="neutral">{medalsCopy.purchasedBadge}</Tag>
+                  ) : null}
                 </div>
                 {medal.description ? (
                   <p className="mt-1 text-meta leading-5 text-ink-2">
@@ -80,7 +83,9 @@ export function GrowthMedalsSection() {
                   </p>
                 ) : null}
                 <p className="mt-1 text-caption tabular-nums text-ink-3">
-                  {medalsCopy.required(formatCount(medal.min_growth))}
+                  {medal.purchased
+                    ? medalsCopy.purchasedHint
+                    : medalsCopy.required(formatCount(medal.min_growth))}
                 </p>
               </div>
             </li>

@@ -217,6 +217,22 @@ export function ScShopItemDrawer(props: ScShopItemDrawerProps) {
               onChange={(event) => update({ imageUrl: event.target.value })}
             />
           </Field>
+          <Field
+            label={formCopy.medalCode}
+            htmlFor="sc-item-medal-code"
+            hint={formCopy.medalCodeHint}
+            error={errors.medalCode}
+          >
+            <TextInput
+              id="sc-item-medal-code"
+              mono
+              value={form.medalCode}
+              invalid={Boolean(errors.medalCode)}
+              disabled={mutation.isPending}
+              placeholder={formCopy.medalCodePlaceholder}
+              onChange={(event) => update({ medalCode: event.target.value })}
+            />
+          </Field>
         </div>
         <Switch
           checked={form.enabled}

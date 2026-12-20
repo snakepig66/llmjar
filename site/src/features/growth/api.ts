@@ -125,6 +125,7 @@ export function normalizeGrowthMedal(raw: unknown): GrowthMedal {
     min_growth: nonNegativeInt(row.min_growth, 0),
     sort: nonNegativeInt(row.sort, 0),
     earned: row.earned === true,
+    purchased: row.purchased === true,
   }
 }
 

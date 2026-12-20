@@ -56,6 +56,8 @@ export interface GrowthMedal {
   min_growth: number
   sort: number
   earned: boolean
+  /** 由 SC 商店购买获得（不随成长值回落变灰）。 */
+  purchased: boolean
 }
 
 export interface GrowthStatus {

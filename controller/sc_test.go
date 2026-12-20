@@ -138,6 +138,11 @@ func setupSCTestEnv(t *testing.T, kind, dsn string) *scTestEnv {
 		&model.SCLedger{},
 		&model.SCShopItem{},
 		&model.SCOrder{},
+		&model.TopUp{},
+		&model.GrowthTier{},
+		&model.GrowthAdjustment{},
+		&model.GrowthMedal{},
+		&model.OwnedMedal{},
 		&marketplace.ListingReview{},
 	))
 
@@ -1980,6 +1985,7 @@ func verifySCSchema(t *testing.T, db *gorm.DB, dialect string) {
 		{"mp_sc_accounts", &model.SCAccount{}},
 		{"mp_sc_ledger", &model.SCLedger{}},
 		{"mp_sc_shop_items", &model.SCShopItem{}},
+		{"mp_owned_medals", &model.OwnedMedal{}},
 		{"mp_sc_orders", &model.SCOrder{}},
 	} {
 		require.True(t, db.Migrator().HasTable(table.model), dialect+": "+table.name+" table missing")
@@ -2010,8 +2016,12 @@ func verifySCSchema(t *testing.T, db *gorm.DB, dialect string) {
 		[]string{"id", "user_id", "delta", "reason", "ref", "note", "created_at"},
 		[]string{"delta", "created_at"}, []string{"reason", "ref", "note"}, "")
 	verifySCTableColumns(t, db, dialect, "mp_sc_shop_items", &model.SCShopItem{},
-		[]string{"id", "name", "description", "price_sc", "stock", "enabled", "sort_order", "image_url", "created_at", "updated_at"},
-		[]string{"price_sc", "created_at", "updated_at"}, []string{"name", "description", "image_url"}, "")
+		[]string{"id", "name", "description", "price_sc", "stock", "enabled", "sort_order", "image_url", "medal_code", "created_at", "updated_at"},
+		[]string{"price_sc", "created_at", "updated_at"}, []string{"name", "description", "image_url", "medal_code"}, "")
+	require.True(t, db.Migrator().HasIndex(&model.OwnedMedal{}, "idx_owned_medal_user_code"), dialect+": unique index idx_owned_medal_user_code missing")
+	verifySCTableColumns(t, db, dialect, "mp_owned_medals", &model.OwnedMedal{},
+		[]string{"id", "user_id", "code", "order_id", "created_at"},
+		[]string{"user_id", "order_id", "created_at"}, []string{"code"}, "")
 	verifySCTableColumns(t, db, dialect, "mp_sc_orders", &model.SCOrder{},
 		[]string{"id", "user_id", "item_id", "item_name_snapshot", "quantity", "unit_price_sc", "total_sc", "status", "note", "created_at", "updated_at", "fulfilled_by", "fulfilled_at"},
 		[]string{"unit_price_sc", "total_sc", "created_at", "updated_at", "fulfilled_by", "fulfilled_at"},
@@ -2220,4 +2230,85 @@ func TestSCMigrationMatrix(t *testing.T) {
 			})
 		}
 	}
+}
+
+// TestSCMedalShop covers the medal binding of a shop item: an item may carry a
+// configured medal code, fulfilling its order grants that medal permanently, and
+// the grant shows up in the caller's growth view as a purchased badge.
+func TestSCMedalShop(t *testing.T) {
+	env := setupSCTestEnv(t, "sqlite", "")
+	root := env.rootToken
+
+	_, err := model.SaveGrowthMedals([]model.GrowthMedalInput{{
+		Code: "veteran", Name: "老兵", Description: "", Icon: "🎖", MinGrowth: 500, Sort: 10, Enabled: true,
+	}})
+	require.NoError(t, err)
+
+	// An unknown medal code and an over-long one are both rejected.
+	adSlotsExpectError(t, adSlotsRequest(env.router, http.MethodPost, "/api/admin/sc-shop/items", root,
+		scBody(t, map[string]any{"name": "老兵勋章", "price_sc": 30, "stock": 5, "enabled": true, "medal_code": "missing"})),
+		http.StatusBadRequest, "medal_code must match a configured medal")
+	adSlotsExpectError(t, adSlotsRequest(env.router, http.MethodPost, "/api/admin/sc-shop/items", root,
+		scBody(t, map[string]any{"name": "老兵勋章", "price_sc": 30, "stock": 5, "enabled": true,
+			"medal_code": strings.Repeat("a", model.GrowthMaxMedalCodeRunes+1)})),
+		http.StatusBadRequest, "medal_code must not exceed 32 characters")
+
+	item := scCreateItem(t, env, scBody(t, map[string]any{
+		"name": "老兵勋章", "price_sc": 30, "stock": 5, "enabled": true, "sort_order": 10, "medal_code": " Veteran ",
+	}))
+	assert.Equal(t, "veteran", item.MedalCode, "the binding is trimmed and lower-cased")
+
+	scSetBalance(t, env.buyerID, 100)
+	purchase := scPurchaseResponseOf(t, env, env.buyerToken, item.Id, 1)
+
+	view, err := model.GetUserGrowth(env.buyerID)
+	require.NoError(t, err)
+	require.Len(t, view.Medals, 1)
+	assert.False(t, view.Medals[0].Earned, "the badge is delivered on fulfilment, not on purchase")
+	assert.False(t, view.Medals[0].Purchased)
+	assert.Zero(t, view.EarnedMedals)
+
+	fulfilled := adSlotsDecodeSuccess[model.SCOrder](t, adSlotsRequest(env.router, http.MethodPost,
+		fmt.Sprintf("/api/admin/sc-shop/orders/%d/fulfill", purchase.Order.Id), root, scBody(t, map[string]any{"note": "已发货"})))
+	assert.Equal(t, model.SCOrderStatusFulfilled, fulfilled.Status)
+
+	view, err = model.GetUserGrowth(env.buyerID)
+	require.NoError(t, err)
+	assert.True(t, view.Medals[0].Earned)
+	assert.True(t, view.Medals[0].Purchased)
+	assert.Equal(t, 1, view.EarnedMedals)
+
+	// A replayed fulfilment cannot grant the badge twice.
+	adSlotsExpectError(t, adSlotsRequest(env.router, http.MethodPost,
+		fmt.Sprintf("/api/admin/sc-shop/orders/%d/fulfill", purchase.Order.Id), root, ""),
+		http.StatusConflict, "Only pending SC orders can be fulfilled")
+	var owned int64
+	require.NoError(t, model.DB.Model(&model.OwnedMedal{}).Where("user_id = ?", env.buyerID).Count(&owned).Error)
+	assert.Equal(t, int64(1), owned)
+
+	// A cancelled order grants nothing, and another buyer never sees the badge.
+	cancelled := scPurchaseResponseOf(t, env, env.buyerToken, item.Id, 1)
+	adSlotsDecodeSuccess[model.SCOrder](t, adSlotsRequest(env.router, http.MethodPost,
+		fmt.Sprintf("/api/admin/sc-shop/orders/%d/cancel", cancelled.Order.Id), root, scBody(t, map[string]any{"note": "取消"})))
+	require.NoError(t, model.DB.Model(&model.OwnedMedal{}).Where("user_id = ?", env.buyerID).Count(&owned).Error)
+	assert.Equal(t, int64(1), owned, "a cancelled order leaves the badge count unchanged")
+
+	otherView, err := model.GetUserGrowth(env.otherID)
+	require.NoError(t, err)
+	require.Len(t, otherView.Medals, 1)
+	assert.False(t, otherView.Medals[0].Earned)
+
+	// Unbinding the item stops further grants while earlier buyers keep theirs.
+	unbound := adSlotsDecodeSuccess[model.SCShopItem](t, adSlotsRequest(env.router, http.MethodPut,
+		fmt.Sprintf("/api/admin/sc-shop/items/%d", item.Id), root, scBody(t, map[string]any{"medal_code": ""})))
+	assert.Empty(t, unbound.MedalCode)
+	scSetBalance(t, env.otherID, 100)
+	plain := scPurchaseResponseOf(t, env, env.otherToken, item.Id, 1)
+	adSlotsDecodeSuccess[model.SCOrder](t, adSlotsRequest(env.router, http.MethodPost,
+		fmt.Sprintf("/api/admin/sc-shop/orders/%d/fulfill", plain.Order.Id), root, scBody(t, map[string]any{"note": "已发货"})))
+	otherView, err = model.GetUserGrowth(env.otherID)
+	require.NoError(t, err)
+	assert.False(t, otherView.Medals[0].Earned, "an unbound item delivers no badge")
+	require.NoError(t, model.DB.Model(&model.OwnedMedal{}).Where("user_id = ?", env.otherID).Count(&owned).Error)
+	assert.Zero(t, owned)
 }

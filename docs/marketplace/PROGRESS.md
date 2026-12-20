@@ -1709,13 +1709,27 @@ T+7（已按 T+7 实现）；流式截断不收费（已实现）；改倍率不
 - 前端新增 11 例（用户页窗口 3 例、运营窗口 UI 3 例、窗口表单校验 5 例）；site 全量 191 文件 / 1508 测试通过；typecheck/build 通过。
 - 遗留：平台补贴不在 marketplace 预冻结/结算里落账，所以 marketplace 请求一律不参与窗口；窗口续期/加成（`free-benefit/renew-quote|renew`）与奖章商店未做；未跑 controller 全量套件。
 
+---
+
+## ShareLLM 全量对齐 · 第三十一批（2026-12-21）
+
+### 奖章商店 v1（task-56）
+- 口径：SC 商店的商品可以绑定一枚成长勋章（`medal_code`）。订单**发货时**把该勋章永久授予买家（新表 `mp_owned_medals`，`(user_id, code)` 唯一），购买的勋章不随成长值回落而变灰；勋章仍不发放任何额度/折扣，纯粹是荣誉展示。购买时只扣 SC、不授予（发货才交付），取消只可能发生在待处理订单，因此不存在回收路径。
+- 新表 `mp_owned_medals`（user_id+code 唯一索引、order_id、created_at；无数据库默认值），注册 AutoMigrate，fresh 与 upgrade 两条路径都建表；`mp_sc_shop_items` 新增 `medal_code`（varchar(32) NOT NULL，无数据库默认值）。
+- 写入口径：商品创建/编辑时 `medal_code` 先 trim + 转小写，非空必须命中已配置的勋章（`medal_code must match a configured medal`），长度 ≤32（`medal_code must not exceed 32 characters`）；发货在 `FulfillSCOrder` 同一事务内授予，重复发货因订单已非 pending 而 409，唯一索引保证不会重复授予。
+- 读口径：`GET /api/user/growth` 的勋章视图新增 `purchased` 字段；`earned` = 成长值达标 **或** 已购买，`earned_medals` 同步计入。停用的勋章仍然对所有人隐藏。
+- 页面：运营 SC 商店商品抽屉新增「赠予荣誉勋章（可选）」+ 说明，前端校验与后端一致；用户 SC 商店商品卡显示「含荣誉勋章」标签与「发货后点亮、不随成长值回落」说明；成长页勋章卡对购买获得的勋章显示「SC 商店购买」标签并替换门槛说明。
+- 三方言实测 SQLite 3.50.4 / MySQL 8.0.46 / PostgreSQL 16.16（临时 Docker，测后清理）：新增 `TestSCMedalShop`（未知/超长 code 拒绝、绑定归一化、购买不授予、发货授予并计入成长视图、重复发货 409 且不重复授予、取消不授予、他人不可见、解绑后不再授予），`TestSCMigrationMatrix` 增加 `medal_code` 列与 `mp_owned_medals` 表/唯一索引校验，`TestSC*` + `TestGrowth*` 三方言 62.4s 通过；`go build ./...`、`go vet ./model ./controller ./router ./middleware` 通过。
+- 前端新增 4 例（商品表单绑定映射/归一化与超长拦截 2 例、成长页购买勋章标签 1 例，并补齐既有表单与 PUT 载荷断言）；site 全量 191 文件 / 1511 测试通过；typecheck/build 通过。
+- 遗留：勋章仍不能作为可转让/可过期商品；奖章商店没有独立的运营发货队列（复用 SC 订单）；靓号、`auto-convert`、视频按秒计费仍未做。
+
 ## 暂停点与后续待办（2026-12-19 当前工作树提交）
 
 当前分支 `feature/sharellm-parity` 已累计提交 29 批对齐工作；第二十七批后暂停，第二十八批（成长值调整）、第二十九批（荣誉勋章）恢复推进。剩余未对齐的大项（建议按此顺序推进）：
 
 ### 1) 成长/权益深化
 - 免费模型窗口已做（第三十批）：每周一次、时长可配、等级门槛、列表内模型走既有免费模型路径；marketplace 请求不参与（卖家补贴口径仍未定）。窗口续期/加成（`free-benefit/renew-quote|renew`）待做。
-- 荣誉勋章已做（第二十九批，纯展示）；奖章商店（SC 支付/履约/发货）、自动转换（`auto-convert`）、窗口重置/续期/加成（`free-benefit/reset|renew-quote|renew`）等仍未做。
+- 荣誉勋章已做（第二十九批，纯展示）；奖章商店已做（第三十一批：SC 商品绑定勋章，发货时永久授予）；自动转换（`auto-convert`）、窗口续期/加成（`free-benefit/renew-quote|renew`）仍未做。
 
 ### 2) 渠道靓号（Vanity Numbers）
 - 7 档定价 option（`vanity_setting.*_price_sc`）、号码模式识别（豹子/顺子/ABAB/回文/谐音/整百等）、SC 购买扣款/占用、绑定卖家渠道/展示到调用方与公开页、我的靓号页、运营配置页；需先定“渠道编号”在当前 listing/vendor 模型中的落点。

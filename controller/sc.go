@@ -40,6 +40,9 @@ type scShopItemView struct {
 	Enabled     bool   `json:"enabled"`
 	SortOrder   int    `json:"sort_order"`
 	ImageUrl    string `json:"image_url"`
+	// MedalCode binds the item to a configured medal; fulfilling an order for
+	// it grants that medal to the buyer. Empty for an ordinary good.
+	MedalCode string `json:"medal_code"`
 }
 
 type scShopResponse struct {
@@ -65,6 +68,9 @@ type scShopItemCreateRequest struct {
 	Enabled     bool   `json:"enabled"`
 	SortOrder   int    `json:"sort_order"`
 	ImageUrl    string `json:"image_url"`
+	// MedalCode binds the item to a configured medal; fulfilling an order for
+	// it grants that medal to the buyer. Empty for an ordinary good.
+	MedalCode string `json:"medal_code"`
 }
 
 type scShopItemUpdateRequest struct {
@@ -75,6 +81,7 @@ type scShopItemUpdateRequest struct {
 	Enabled     *bool   `json:"enabled"`
 	SortOrder   *int    `json:"sort_order"`
 	ImageUrl    *string `json:"image_url"`
+	MedalCode   *string `json:"medal_code"`
 }
 
 type scOrderActionRequest struct {
@@ -180,6 +187,17 @@ func validateSCShopImageUrl(raw string) (string, error) {
 		return "", common.NewMessage("image_url must not exceed {{max}} characters", map[string]any{"max": model.SCShopMaxImageURLRunes})
 	}
 	return imageURL, nil
+}
+
+// validateSCShopItemMedalCode normalizes the optional medal binding: lower-case,
+// trimmed, at most 32 characters. Whether the medal exists is checked by the
+// model against the configured medal list.
+func validateSCShopItemMedalCode(raw string) (string, error) {
+	code := strings.ToLower(strings.TrimSpace(raw))
+	if utf8.RuneCountInString(code) > model.GrowthMaxMedalCodeRunes {
+		return "", common.NewMessage("medal_code must not exceed {{max}} characters", map[string]any{"max": model.GrowthMaxMedalCodeRunes})
+	}
+	return code, nil
 }
 
 // respondSCError maps model errors to HTTP statuses and English messages.
@@ -406,9 +424,15 @@ func AdminCreateSCShopItem(c *gin.Context) {
 		common.ApiErrorStatus(c, http.StatusBadRequest, err)
 		return
 	}
+	medalCode, err := validateSCShopItemMedalCode(request.MedalCode)
+	if err != nil {
+		common.ApiErrorStatus(c, http.StatusBadRequest, err)
+		return
+	}
 	item, err := model.CreateSCShopItem(model.SCShopItem{
 		Name: name, Description: description, PriceSC: request.PriceSC,
 		Stock: request.Stock, Enabled: request.Enabled, SortOrder: request.SortOrder, ImageUrl: imageURL,
+		MedalCode: medalCode,
 	})
 	if err != nil {
 		respondSCError(c, err, "", "Failed to save SC shop item")
@@ -474,6 +498,14 @@ func AdminUpdateSCShopItem(c *gin.Context) {
 			return
 		}
 		update.ImageUrl = &imageURL
+	}
+	if request.MedalCode != nil {
+		medalCode, err := validateSCShopItemMedalCode(*request.MedalCode)
+		if err != nil {
+			common.ApiErrorStatus(c, http.StatusBadRequest, err)
+			return
+		}
+		update.MedalCode = &medalCode
 	}
 	update.Enabled = request.Enabled
 	item, err := model.UpdateSCShopItem(itemID, update)

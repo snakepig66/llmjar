@@ -51,6 +51,7 @@ function makeItem(overrides: Partial<SCShopItem> = {}): SCShopItem {
     enabled: true,
     sort_order: 2,
     image_url: 'https://cdn.example.com/sc.png',
+    medal_code: '',
     created_at: 1_700_000_000,
     updated_at: 1_700_000_000,
     ...overrides,
@@ -550,6 +551,7 @@ describe('ScShopOpsPage', () => {
         enabled: true,
         sort_order: 2,
         image_url: 'https://cdn.example.com/sc.png',
+        medal_code: '',
       })
     })
     expect(await screen.findByText(itemsCopy.toast.updated)).toBeTruthy()
