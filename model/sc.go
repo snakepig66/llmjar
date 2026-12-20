@@ -66,6 +66,8 @@ const (
 	SCReasonShopPurchase = "shop_purchase"
 	// SCReasonShopRefund marks a cancelled order refund.
 	SCReasonShopRefund = "shop_refund"
+	// SCReasonVanityPurchase marks a vanity number purchase debit.
+	SCReasonVanityPurchase = "vanity_purchase"
 	// SCReasonReviewRemove marks an SC debit for a seller removing a bad review.
 	SCReasonReviewRemove = "review_remove"
 

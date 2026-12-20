@@ -14,6 +14,7 @@ import { GrowthAdjustSection } from './GrowthAdjustSection'
 import { GrowthFreeWindowSection } from './GrowthFreeWindowSection'
 import { GrowthMedalsSection } from './GrowthMedalsSection'
 import { GrowthTiersSection } from './GrowthTiersSection'
+import { VanityConfigSection } from './VanityConfigSection'
 
 const page = copy.pages.adminGrowth
 
@@ -24,6 +25,7 @@ export function GrowthTiersOpsPage() {
       <div className="space-y-6">
         <GrowthTiersSection />
         <GrowthFreeWindowSection />
+        <VanityConfigSection />
         <GrowthMedalsSection />
         <GrowthAdjustSection />
       </div>

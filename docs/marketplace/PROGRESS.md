@@ -1723,6 +1723,24 @@ T+7（已按 T+7 实现）；流式截断不收费（已实现）；改倍率不
 - 前端新增 4 例（商品表单绑定映射/归一化与超长拦截 2 例、成长页购买勋章标签 1 例，并补齐既有表单与 PUT 载荷断言）；site 全量 191 文件 / 1511 测试通过；typecheck/build 通过。
 - 遗留：勋章仍不能作为可转让/可过期商品；奖章商店没有独立的运营发货队列（复用 SC 订单）；靓号、`auto-convert`、视频按秒计费仍未做。
 
+---
+
+## ShareLLM 全量对齐 · 第三十二批（2026-12-21）
+
+### 渠道靓号 v1（task-57）
+- 口径：靓号是**渠道的可记编号**（4–12 位纯数字），全站唯一，用 SC 购买，可绑定到自己的一个渠道；绑定后渠道列表显示「渠道名 · 靓号」。它不改变路由、计费或供应，只是公开编号。
+- 定价由运营按「号码规律分档」配置，默认关闭：`growth.vanity_config = {enabled, tiers:[{code,name,patterns[],min_len,price_sc}]}`。规律词表：豹子（repdigit）/顺子（straight）/回文（palindrome）/ABAB/重复块（repeated）/整百（round）/普通（plain）；同一规律只能属于一档，位数不足该档时不适用，价格 0 的档位等于不售卖。开启时至少一档必须有价，前端不自行定价。
+- 新表 `mp_vanity_numbers`（number 唯一索引、user_id 索引、listing_id、tier_code、pattern、price_sc、created_at，全部无数据库默认值），注册 AutoMigrate，fresh 与 upgrade 两条路径都建表。
+- API：
+  - `GET /api/user/vanity/quote?number=`（UserAuth，PAT `wallet:read`）→ 规律/分档/价格/是否可售（不写入）；
+  - `GET /api/user/vanity`（`wallet:read`）→ 本人号码；`GET /api/user/vanity/showcase`（`wallet:read`）→ 已绑定的公开号码；
+  - `POST /api/user/vanity/purchase {number, listing_id}`（`wallet:write`）：不可售/规律没有定价 400、渠道不属于本人 400、渠道已有靓号 400、号码被占 409、SC 不足 402；SC 扣款与号码占用在同一事务提交，账本 ref 为 `vanity:<number>`（`(user_id, reason, ref)` 唯一索引兜住重复扣款）；
+  - `GET/PUT /api/growth/vanity-config`（RootAuth，`option:read` / `option:write`）并审计 `growth.vanity.config`（只记 enabled 与档数）。
+- 页面：分享页 `/console/listings` 新增「渠道靓号」面板（号码输入 + 绑定渠道选择 + 后端报价 + 购买 + 我的号码表），渠道名优先显示靓号；运营页 `/console/ops/growth-tiers` 新增「渠道靓号定价」（开关 + 每档标识/名称/规律多选/最少位数/价格 + 增删），前端校验与后端一致。
+- 三方言实测 SQLite 3.50.4 / MySQL 8.0.46 / PostgreSQL 16.16（临时 Docker，测后清理）：新增 `TestVanityPatternDetection`（14 个号码分类）、`TestVanityConfigValidationAndPurchase`（9 类非法配置、报价、购买扣款与账本、重复购买 409、不可售、余额不足 402 不占用、渠道归属与重复绑定、公开展示）与迁移矩阵新增 `mp_vanity_numbers` 列/唯一索引校验；`TestVanity|TestGrowth|TestSC` 三方言 60.1s 通过；`go build ./...`、`go vet`（含自定义分析器）通过。
+- 前端新增 7 例（靓号面板 3 例、号码校验与错误翻译 2 例、运营定价保存与拦截 2 例）；site 全量 192 文件 / 1518 测试通过；typecheck/build 通过。
+- 遗留：靓号暂不能转让/回收（退款口径未定），未在公开广场卡片上展示（当前只在渠道列表与靓号公开展示接口）；视频按秒计费、`auto-convert`、窗口续期、模型目录扩充仍未做。
+
 ## 暂停点与后续待办（2026-12-19 当前工作树提交）
 
 当前分支 `feature/sharellm-parity` 已累计提交 29 批对齐工作；第二十七批后暂停，第二十八批（成长值调整）、第二十九批（荣誉勋章）恢复推进。剩余未对齐的大项（建议按此顺序推进）：
@@ -1732,7 +1750,7 @@ T+7（已按 T+7 实现）；流式截断不收费（已实现）；改倍率不
 - 荣誉勋章已做（第二十九批，纯展示）；奖章商店已做（第三十一批：SC 商品绑定勋章，发货时永久授予）；自动转换（`auto-convert`）、窗口续期/加成（`free-benefit/renew-quote|renew`）仍未做。
 
 ### 2) 渠道靓号（Vanity Numbers）
-- 7 档定价 option（`vanity_setting.*_price_sc`）、号码模式识别（豹子/顺子/ABAB/回文/谐音/整百等）、SC 购买扣款/占用、绑定卖家渠道/展示到调用方与公开页、我的靓号页、运营配置页；需先定“渠道编号”在当前 listing/vendor 模型中的落点。
+- 已做（第三十二批）：运营按规律分档定价（`growth.vanity_config`，默认关闭）、号码分类（豹子/顺子/回文/ABAB/重复/整百/普通）、SC 购买扣款与占用、绑定自己的渠道并在渠道列表展示、公开号码展示接口、分享页购买面板与运营定价页。转让/回收未做。
 
 ### 3) 卖家/分享者侧剩余
 - Codex/Claude/Gemini/Grok/Antigravity 等 OAuth 凭据接入（当前仅 WorkBuddy OAuth + API Key/多 Key 分组；Codex 仅有渠道级 refresh 代码，未接入 marketplace 供给）。

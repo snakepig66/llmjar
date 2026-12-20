@@ -27,6 +27,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/constant"
 )
 
@@ -330,6 +331,9 @@ type sellerListingView struct {
 	CheckinAt     *time.Time `json:"checkin_at,omitempty"`
 	CheckinResult string     `json:"checkin_result,omitempty"`
 	WBAccount     string     `json:"wb_account,omitempty"`
+	// VanityNumber is the 靓号 bound to this channel, if any; the site shows it
+	// instead of the raw listing id.
+	VanityNumber string `json:"vanity_number,omitempty"`
 }
 
 // sellerVerificationView surfaces the latest verify probe's per-model results
@@ -672,6 +676,11 @@ func listSellerListings(c *gin.Context) {
 	}
 	latest := latestVerifyProbes(db, ids)
 	overrides := loadListingModelOverrides(db, ids, time.Now())
+	vanityNumbers, err := model.VanityNumbersByListing(ids)
+	if err != nil {
+		common.ApiErrorStatus(c, http.StatusInternalServerError, errors.New("failed to query vanity numbers"))
+		return
+	}
 	out := make([]sellerListingView, 0, len(rows))
 	for i := range rows {
 		view := toSellerListingView(&rows[i])
@@ -680,6 +689,7 @@ func listSellerListings(c *gin.Context) {
 			view.Verification = probeVerificationView(p)
 		}
 		view.PauseReason = listingPauseReasonForList(db, rows[i])
+		view.VanityNumber = vanityNumbers[rows[i].ID]
 		out = append(out, view)
 	}
 	common.ApiSuccess(c, out)

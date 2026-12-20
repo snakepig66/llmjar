@@ -56,6 +56,7 @@ import { ListingBatchBar } from '@/features/seller/ListingBatchBar'
 import { ListingEditDrawer } from '@/features/seller/ListingEditDrawer'
 import { ListingHealthCard } from '@/features/seller/ListingHealthCard'
 import { SellerOnboardingPanel } from '@/features/seller/SellerOnboardingPanel'
+import { VanityPanel } from '@/features/seller/VanityPanel'
 import { MultiplierSlider } from '@/features/seller/MultiplierSlider'
 import {
   isSellerActive,
@@ -119,7 +120,10 @@ function windowRate(milli: number | undefined, requests: number | undefined): st
 }
 
 function channelName(listing: SellerListing): string {
-  return listing.label?.trim() || vendorName(listing.vendor)
+  const base = listing.label?.trim() || vendorName(listing.vendor)
+  // A bought vanity number is the public identity of the channel, so it is
+  // shown next to the seller's own label.
+  return listing.vanity_number ? `${base} · ${listing.vanity_number}` : base
 }
 
 function pauseTitle(listing: SellerListing): string {
@@ -727,6 +731,12 @@ export function SellerListingsPage() {
           >
             {page.payoutReminderAction}
           </Link>
+        </div>
+      ) : null}
+
+      {rows.length > 0 ? (
+        <div className="mt-6">
+          <VanityPanel />
         </div>
       ) : null}
 

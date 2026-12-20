@@ -361,6 +361,7 @@ func migrateDB() error {
 		&GrowthMedal{},
 		&OwnedMedal{},
 		&FreeWindow{},
+		&VanityNumber{},
 		&Application{},
 		&IPBan{},
 		&IPBanSlot{},

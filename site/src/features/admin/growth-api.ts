@@ -640,3 +640,203 @@ export async function saveAdminGrowthFreeWindow(
 export async function resetAdminGrowthFreeWindow(userId: number): Promise<void> {
   await api.post('/growth/free-window/reset', { user_id: userId })
 }
+
+const vanityCopy = copy.pages.adminVanity
+
+function record(raw: unknown): Record<string, unknown> {
+  return raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+}
+
+function parseInteger(raw: string, min: number, max: number): number | null {
+  const trimmed = raw.trim()
+  if (!INTEGER_RE.test(trimmed)) return null
+  const parsed = Number(trimmed)
+  if (!Number.isSafeInteger(parsed) || parsed < min || parsed > max) return null
+  return parsed
+}
+
+export const VANITY_PATTERN_CODES = [
+  'repdigit',
+  'straight',
+  'abab',
+  'palindrome',
+  'repeated',
+  'round',
+  'plain',
+] as const
+
+export interface VanityTierRowForm {
+  code: string
+  name: string
+  patterns: string[]
+  minLen: string
+  price: string
+}
+
+export interface VanityConfigFormState {
+  enabled: boolean
+  rows: VanityTierRowForm[]
+}
+
+export type VanityTierField = 'code' | 'name' | 'patterns' | 'minLen' | 'price'
+
+export type VanityTierRowErrors = Partial<Record<VanityTierField, string>>
+
+export interface VanityConfigFieldErrors {
+  general?: string
+  rows: VanityTierRowErrors[]
+}
+
+export interface VanityConfigValidation {
+  payload: VanityConfigPayload | null
+  errors: VanityConfigFieldErrors
+}
+
+export interface VanityTierPayload {
+  code: string
+  name: string
+  patterns: string[]
+  min_len: number
+  price_sc: number
+}
+
+export interface VanityConfigPayload {
+  enabled: boolean
+  tiers: VanityTierPayload[]
+}
+
+export const VANITY_MIN_LEN = 4
+export const VANITY_MAX_LEN = 12
+export const VANITY_MAX_TIERS = 12
+export const VANITY_MAX_PRICE_SC = 1_000_000_000_000
+
+/** 后端配置 -> 可编辑表单；数字字段以字符串编辑，保存时严格解析。 */
+export function vanityConfigFormFromConfig(config: VanityConfigPayload): VanityConfigFormState {
+  return {
+    enabled: config.enabled,
+    rows: config.tiers.map((tier) => ({
+      code: tier.code,
+      name: tier.name,
+      patterns: [...tier.patterns],
+      minLen: String(tier.min_len),
+      price: String(tier.price_sc),
+    })),
+  }
+}
+
+export function vanityConfigSignature(config: VanityConfigPayload): string {
+  return JSON.stringify([config.enabled, config.tiers])
+}
+
+export function newVanityTierRow(): VanityTierRowForm {
+  return { code: '', name: '', patterns: [], minLen: String(VANITY_MIN_LEN), price: '' }
+}
+
+/** 校验与后端一致：≤12 档、code 小写唯一、名称 1–50、规律非空且不重复、
+ * min_len 4–12、价格 0–1e12，开启时至少一档有价。 */
+export function validateVanityConfigForm(
+  form: VanityConfigFormState,
+): VanityConfigValidation {
+  const validation = vanityCopy.validation
+  const rowErrors: VanityTierRowErrors[] = form.rows.map(() => ({}))
+
+  if (form.rows.length > VANITY_MAX_TIERS) {
+    return { payload: null, errors: { general: validation.tierCount, rows: rowErrors } }
+  }
+
+  const tiers: VanityTierPayload[] = []
+  const seenCodes = new Set<string>()
+  const seenPatterns = new Set<string>()
+  let hasError = false
+  let priced = 0
+
+  form.rows.forEach((row, index) => {
+    const errors = rowErrors[index] as VanityTierRowErrors
+    const code = row.code.trim().toLowerCase()
+    if (code === '') errors.code = validation.codeRequired
+    else if (code.length > 32) errors.code = validation.codeTooLong
+    else if (seenCodes.has(code)) errors.code = validation.codeDuplicate
+    seenCodes.add(code)
+
+    const name = row.name.trim()
+    if (name === '') errors.name = validation.nameRequired
+    else if (name.length > 50) errors.name = validation.nameTooLong
+
+    const patterns = row.patterns.filter((pattern) => pattern.trim() !== '')
+    if (patterns.length === 0) {
+      errors.patterns = validation.patternsRequired
+    } else if (patterns.some((pattern) => seenPatterns.has(pattern))) {
+      errors.patterns = validation.patternsDuplicate
+    }
+    for (const pattern of patterns) seenPatterns.add(pattern)
+
+    const minLen = parseInteger(row.minLen, VANITY_MIN_LEN, VANITY_MAX_LEN)
+    if (minLen === null) errors.minLen = validation.minLen
+
+    const price = parseInteger(row.price, 0, VANITY_MAX_PRICE_SC)
+    if (price === null) errors.price = validation.price
+    if (price !== null && price > 0) priced += 1
+
+    if (
+      Object.keys(errors).length > 0 ||
+      minLen === null ||
+      price === null ||
+      patterns.length === 0
+    ) {
+      hasError = true
+      return
+    }
+    tiers.push({ code, name, patterns, min_len: minLen, price_sc: price })
+  })
+
+  if (hasError) return { payload: null, errors: { rows: rowErrors } }
+  if (form.enabled && priced === 0) {
+    return { payload: null, errors: { general: validation.needsPricedTier, rows: rowErrors } }
+  }
+  return { payload: { enabled: form.enabled, tiers }, errors: { rows: rowErrors } }
+}
+
+export const adminVanityConfigQuery = () =>
+  queryOptions({
+    queryKey: [...GROWTH_QUERY_PREFIX, 'admin', 'vanity-config'],
+    queryFn: async (): Promise<VanityConfigPayload> => {
+      const raw = record(await api.get('/growth/vanity-config'))
+      return {
+        enabled: raw.enabled === true,
+        tiers: Array.isArray(raw.tiers)
+          ? raw.tiers.map((tier) => {
+              const row = record(tier)
+              return {
+                code: String(row.code ?? ''),
+                name: String(row.name ?? ''),
+                patterns: Array.isArray(row.patterns) ? row.patterns.map(String) : [],
+                min_len: Number(row.min_len ?? 0),
+                price_sc: Number(row.price_sc ?? 0),
+              }
+            })
+          : [],
+      }
+    },
+    staleTime: 10_000,
+  })
+
+export async function saveAdminVanityConfig(
+  payload: VanityConfigPayload,
+): Promise<VanityConfigPayload> {
+  const raw = record(await api.put('/growth/vanity-config', payload))
+  return {
+    enabled: raw.enabled === true,
+    tiers: Array.isArray(raw.tiers)
+      ? raw.tiers.map((tier) => {
+          const row = record(tier)
+          return {
+            code: String(row.code ?? ''),
+            name: String(row.name ?? ''),
+            patterns: Array.isArray(row.patterns) ? row.patterns.map(String) : [],
+            min_len: Number(row.min_len ?? 0),
+            price_sc: Number(row.price_sc ?? 0),
+          }
+        })
+      : [],
+  }
+}

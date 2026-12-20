@@ -369,6 +369,12 @@ func TestGrowthAccessTokenScopes(t *testing.T) {
 		"GET /api/growth/free-window":        "option:read",
 		"PUT /api/growth/free-window":        "option:write",
 		"POST /api/growth/free-window/reset": "option:write",
+		"GET /api/user/vanity":               "wallet:read",
+		"GET /api/user/vanity/quote":         "wallet:read",
+		"GET /api/user/vanity/showcase":      "wallet:read",
+		"POST /api/user/vanity/purchase":     "wallet:write",
+		"GET /api/growth/vanity-config":      "option:read",
+		"PUT /api/growth/vanity-config":      "option:write",
 	}
 	for key, scope := range expected {
 		rule, ok := middleware.AccessTokenRouteRule(key)

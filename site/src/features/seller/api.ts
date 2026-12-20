@@ -124,6 +124,8 @@ export interface SellerListing {
   resume_at?: string
   /** Per-model outcome of the latest verify probe. */
   verification?: SellerVerification | null
+  /** 靓号：绑定到该渠道的公开编号（有则站点优先展示它）。 */
+  vanity_number?: string
   /** WorkBuddy OAuth account name; set only on WorkBuddy authorized listings. */
   wb_account?: string
   /** Daily check-in switch for WorkBuddy listings. */

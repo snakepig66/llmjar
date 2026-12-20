@@ -123,6 +123,7 @@ func setupGrowthTestEnv(t *testing.T, kind, dsn string) *growthTestEnv {
 		&model.GrowthMedal{},
 		&model.OwnedMedal{},
 		&model.FreeWindow{},
+		&model.VanityNumber{},
 	))
 
 	common.OptionMapRWMutex.Lock()
@@ -856,6 +857,12 @@ func verifyGrowthSchema(t *testing.T, db *gorm.DB, dialect string) {
 		[]string{"id", "user_id", "delta", "reason", "operator_id", "ref", "created_at"},
 		[]string{"user_id", "delta", "operator_id", "created_at"},
 		[]string{"reason", "ref"}, "")
+	require.True(t, db.Migrator().HasTable(&model.VanityNumber{}), dialect+": mp_vanity_numbers table missing")
+	require.True(t, db.Migrator().HasIndex(&model.VanityNumber{}, "idx_vanity_number"), dialect+": unique index idx_vanity_number missing")
+	verifySCTableColumns(t, db, dialect, "mp_vanity_numbers", &model.VanityNumber{},
+		[]string{"id", "number", "user_id", "listing_id", "tier_code", "pattern", "price_sc", "created_at"},
+		[]string{"user_id", "listing_id", "price_sc", "created_at"},
+		[]string{"number", "tier_code", "pattern"}, "")
 	require.True(t, db.Migrator().HasTable(&model.OwnedMedal{}), dialect+": mp_owned_medals table missing")
 	require.True(t, db.Migrator().HasIndex(&model.OwnedMedal{}, "idx_owned_medal_user_code"), dialect+": unique index idx_owned_medal_user_code missing")
 	verifySCTableColumns(t, db, dialect, "mp_owned_medals", &model.OwnedMedal{},

@@ -75,6 +75,7 @@ let freeWindow: Record<string, unknown> = {
 let freeWindowSaveError: string | null = null
 let freeWindowResetError: string | null = null
 let freeWindowResets: number[] = []
+let vanityConfig: Record<string, unknown> = { enabled: false, tiers: [] }
 let recorded: RecordedRequest[] = []
 
 const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -133,6 +134,18 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
       : []
     medals = next
     return jsonResponse({ success: true, data: { medals } })
+  }
+
+  if (method === 'GET' && parsed.pathname === '/api/growth/vanity-config') {
+    return jsonResponse({ success: true, data: vanityConfig })
+  }
+
+  if (method === 'PUT' && parsed.pathname === '/api/growth/vanity-config') {
+    vanityConfig = {
+      enabled: body?.enabled === true,
+      tiers: Array.isArray(body?.tiers) ? body.tiers : [],
+    }
+    return jsonResponse({ success: true, data: vanityConfig })
   }
 
   if (method === 'GET' && parsed.pathname === '/api/growth/free-window') {
@@ -265,6 +278,7 @@ beforeEach(() => {
   freeWindowSaveError = null
   freeWindowResetError = null
   freeWindowResets = []
+  vanityConfig = { enabled: false, tiers: [] }
   recorded = []
   fetchMock.mockClear()
   vi.stubGlobal('fetch', fetchMock)
@@ -741,5 +755,81 @@ describe('ops free window configuration', () => {
     expect(
       (windowField(windowCopy.reset.userId) as HTMLInputElement).value,
     ).toBe('')
+  })
+})
+
+describe('ops vanity number pricing', () => {
+  const vanityCopy = copy.pages.adminVanity
+
+  function vanitySection(): HTMLElement {
+    const heading = screen.getByRole('heading', { name: vanityCopy.title })
+    const section = heading.closest('section')
+    if (!section) throw new Error('vanity section missing')
+    return section as HTMLElement
+  }
+
+  it('adds a tier, prices a pattern and saves the configuration', async () => {
+    renderPage()
+    const section = vanitySection()
+    await within(section).findByText(vanityCopy.count(0))
+
+    fireEvent.click(within(section).getByRole('button', { name: vanityCopy.add }))
+    const row = within(section).getByRole('group', { name: vanityCopy.rowLabel(1) })
+    fireEvent.change(within(row).getByLabelText(vanityCopy.fields.code), {
+      target: { value: 'Legend' },
+    })
+    fireEvent.change(within(row).getByLabelText(vanityCopy.fields.name), {
+      target: { value: '豹子号' },
+    })
+    fireEvent.change(within(row).getByLabelText(vanityCopy.fields.minLen), {
+      target: { value: '4' },
+    })
+    fireEvent.change(within(row).getByLabelText(vanityCopy.fields.price), {
+      target: { value: '500' },
+    })
+    fireEvent.click(within(row).getByLabelText(vanityCopy.patterns.repdigit))
+    fireEvent.click(within(section).getByRole('switch', { name: vanityCopy.enabled }))
+    fireEvent.click(within(section).getByRole('button', { name: vanityCopy.save }))
+
+    await waitFor(() => {
+      const put = recorded.find(
+        (call) => call.method === 'PUT' && call.pathname === '/api/growth/vanity-config',
+      )
+      expect(put?.body).toEqual({
+        enabled: true,
+        tiers: [{ code: 'legend', name: '豹子号', patterns: ['repdigit'], min_len: 4, price_sc: 500 }],
+      })
+    })
+    expect(await screen.findByText(vanityCopy.saved)).toBeTruthy()
+  })
+
+  it('blocks a duplicate code, a duplicate pattern and an unpriced enabled config', async () => {
+    renderPage()
+    const section = vanitySection()
+    await within(section).findByText(vanityCopy.count(0))
+    fireEvent.click(within(section).getByRole('button', { name: vanityCopy.add }))
+    fireEvent.click(within(section).getByRole('button', { name: vanityCopy.add }))
+
+    const first = within(section).getByRole('group', { name: vanityCopy.rowLabel(1) })
+    const second = within(section).getByRole('group', { name: vanityCopy.rowLabel(2) })
+    for (const row of [first, second]) {
+      fireEvent.change(within(row).getByLabelText(vanityCopy.fields.code), {
+        target: { value: 'dup' },
+      })
+      fireEvent.change(within(row).getByLabelText(vanityCopy.fields.name), {
+        target: { value: 'A' },
+      })
+      fireEvent.click(within(row).getByLabelText(vanityCopy.patterns.round))
+    }
+    fireEvent.click(within(section).getByRole('switch', { name: vanityCopy.enabled }))
+    fireEvent.click(within(section).getByRole('button', { name: vanityCopy.save }))
+
+    expect(await within(second).findByText(vanityCopy.validation.codeDuplicate)).toBeTruthy()
+    expect(within(second).getByText(vanityCopy.validation.patternsDuplicate)).toBeTruthy()
+    expect(
+      recorded.filter(
+        (call) => call.method === 'PUT' && call.pathname === '/api/growth/vanity-config',
+      ),
+    ).toHaveLength(0)
   })
 })
