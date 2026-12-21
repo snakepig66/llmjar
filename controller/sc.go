@@ -298,6 +298,7 @@ func GetSCShop(c *gin.Context) {
 			Id: items[i].Id, Name: items[i].Name, Description: items[i].Description,
 			PriceSC: items[i].PriceSC, Stock: items[i].Stock, Enabled: items[i].Enabled,
 			SortOrder: items[i].SortOrder, ImageUrl: items[i].ImageUrl,
+			MedalCode: items[i].MedalCode,
 		})
 	}
 	common.ApiSuccess(c, scShopResponse{Balance: account.Balance, Items: views})

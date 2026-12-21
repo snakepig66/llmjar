@@ -2258,6 +2258,14 @@ func TestSCMedalShop(t *testing.T) {
 	}))
 	assert.Equal(t, "veteran", item.MedalCode, "the binding is trimmed and lower-cased")
 
+	// The buyer's shop view carries the binding, so the site can show that the
+	// item delivers a badge.
+	shop := adSlotsDecodeSuccess[struct {
+		Items []scShopItemView `json:"items"`
+	}](t, adSlotsRequest(env.router, http.MethodGet, "/api/user/sc-shop", env.buyerToken, ""))
+	require.Len(t, shop.Items, 1)
+	assert.Equal(t, "veteran", shop.Items[0].MedalCode)
+
 	scSetBalance(t, env.buyerID, 100)
 	purchase := scPurchaseResponseOf(t, env, env.buyerToken, item.Id, 1)
 
