@@ -108,6 +108,20 @@ describe('admin model pool page', () => {
     expect(screen.queryByRole('switch')).toBeNull()
   })
 
+  it('filters the pool from a ?q= deep link', async () => {
+    window.history.replaceState({}, '', '/console/ops/models?q=glm-5.3-')
+    try {
+      renderPool()
+
+      const searchInput = await screen.findByPlaceholderText('搜索模型 ID、厂商...')
+      expect((searchInput as HTMLInputElement).value).toBe('glm-5.3-')
+      expect(await screen.findByText('没有匹配筛选条件的模型')).toBeTruthy()
+      expect(screen.queryByText('deepseek-chat')).toBeNull()
+    } finally {
+      window.history.replaceState({}, '', '/')
+    }
+  })
+
   it('shows only the base-price fields in the edit drawer and keeps other fields on submit', async () => {
     renderPool()
 

@@ -46,6 +46,12 @@ import { vendorLabel, vendorLogo } from '@/features/market/vendors'
 import { requireRootRole } from '@/app/routes/console/ops/-root-only'
 import { parseYuanToMicro } from '@/features/console/format'
 
+/** Initial filter from `?q=`: the channel test's failed row deep-links here. */
+function initialModelSearch(): string {
+  if (typeof window === 'undefined') return ''
+  return new URLSearchParams(window.location.search).get('q') ?? ''
+}
+
 function formatContext(tokens?: number): string {
   if (!tokens) return '—'
   if (tokens >= 1_000_000) return `${+(tokens / 1_000_000).toFixed(1)}M`
@@ -107,7 +113,7 @@ function ModelPoolPage() {
   const models = useQuery(adminPoolModelsQuery())
   const prices = useQuery(adminPricesQuery())
 
-  const [search, setSearch] = useState('')
+  const [search, setSearch] = useState(initialModelSearch)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editing, setEditing] = useState<AdminPoolModel | null>(null)
   const [form, setForm] = useState<PoolModelForm>(emptyForm)
